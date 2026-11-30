@@ -157,6 +157,31 @@
    * Returns { action, weight, reps, headline, reasons[], basis } — never applied without user approval.
    */
   WT.recommend = function (exId, plan, excludeSessionId) {
+    const rec = recommendBase(exId, plan, excludeSessionId);
+    return adaptRecommendation(rec);
+  };
+  /**
+   * Adaptive layer: when recent performance shows accumulated fatigue (see WT.bodyInsights), a
+   * load increase becomes "hold" with the reason stated. Never changes anything else.
+   */
+  function adaptRecommendation(rec) {
+    if (!rec || rec.action !== 'increase' || !WT.adaptivePlan) return rec;
+    const a = WT.adaptivePlan();
+    if (!a.adjust || !a.adjust.holdProgression) return rec;
+    if (!rec.basis) return rec;
+    const w = rec.stages ? (rec.basis.sets.find((x) => x.g === 0 && x.k === 0) || {}).w : rec.basis.sets && rec.basis.sets.length ? Math.max(...rec.basis.sets.map((x) => x.w || 0)) : null;
+    const u = WT.db.profile.unit;
+    return Object.assign({}, rec, {
+      action: 'hold',
+      adaptive: true,
+      suggested: rec.weight,
+      weight: w > 0 ? w : rec.weight,
+      stages: rec.stages ? rec.stages.map((st, k) => { const prev = (rec.basis.sets || []).find((x) => x.g === 0 && x.k === k); return { w: prev ? prev.w : st.w, r: st.r }; }) : undefined,
+      headline: w > 0 ? `Hold ${WT.fmtNum(w)} ${u} this week` : rec.headline,
+      reasons: rec.reasons.concat(`Normally the next step would be ${rec.headline}. Forge is holding loads for now because recent performance suggests accumulated fatigue (${a.strength && a.strength.n >= 2 ? `${a.strength.down} of ${a.strength.n} tracked lifts declined over 3 weeks` : 'several recent sets fell short of their targets'}). You can still apply the increase — or turn adaptive training off in Settings.`),
+    });
+  }
+  function recommendBase(exId, plan, excludeSessionId) {
     const ex = WT.ex(exId);
     if (!ex) return null;
     const tt = WT.trackType(ex);
@@ -367,7 +392,7 @@
       reasons: [`Last time ${when}: ${lastStr} — some sets fell short of ${lastMin} reps${workSets.length < targetSets ? ` and only ${workSets.length} of ${targetSets} sets were completed` : ''}.`, 'Repeat this weight and aim to hit the minimum on every set. If it happens again, the app will suggest backing off.'],
       basis,
     };
-  };
+  }
 
   /**
    * Estimated 1RM from staged sets, using only fresh stages: the first stage of a drop set (later
@@ -755,11 +780,13 @@
         if (p.experience === 'beginner') v *= 0.5;
         if (opts.fatigued) v *= 0.4; // muscle hammered in the last 48h
         if (opts.position != null) v *= opts.position < 0.5 ? 1.25 : 0.7; // early in the session → heavier
+        if (opts.bias) v *= opts.bias.heavyBias || 1; // adaptive layer (fatigue → fewer heavy sets)
       } else if (k === 'burnout') {
         if (!p.burnouts) v = 0;
         v *= comp ? 0.35 : 1; // burnouts favour safer isolation / bodyweight work
         if (ex.tags.includes('spinal-load')) v = 0;
         if (opts.position != null) v *= opts.position >= 0.5 ? 1.3 : 0.6; // finishers come late
+        if (opts.bias) v *= opts.bias.burnoutBias || 1;
       }
       w[k] = v;
     });
@@ -790,7 +817,7 @@
       const ex = WT.ex(i.exId);
       const pos = n > 1 ? items.indexOf(i) / (n - 1) : 0;
       const fatigued = ctx && ctx.fatigue ? (ctx.fatigue[ex.primary] || 0) >= 8 : false;
-      const w = WT.intensityWeights(ex, { position: i.slot && i.slot.heavy ? 0 : pos, fatigued });
+      const w = WT.intensityWeights(ex, { position: i.slot && i.slot.heavy ? 0 : pos, fatigued, bias: ctx && ctx.adapt ? ctx.adapt.adjust : null });
       ['heavy', 'burnout'].forEach((k) => used[k] >= cap[k] && (w[k] = 0));
       i.intensity = drawWeighted(w, rnd);
       if (used[i.intensity] != null) used[i.intensity]++;
@@ -856,6 +883,7 @@
       excluded: new Set(p.excluded),
       favorites: new Set(p.favorites),
       emphasis: new Set(p.emphasisTags || []),
+      adapt: WT.adaptivePlan ? WT.adaptivePlan(settings) : null,
     };
   }
 
@@ -1080,6 +1108,7 @@
       const ex = WT.ex(i.exId);
       if (!ex) return 5;
       if (type === 'cardio') return ex.pattern === 'run' || ex.pattern === 'steady' ? 0 : 2;
+      if (i.slot && i.slot.cardio) return 5; // conditioning finisher closes a strength session
       if (i.intensity === 'heavy') return ex.category === 'compound' ? 0 : 0.5;
       if (i.intensity === 'burnout') return 4;
       if (WT.region(ex) === 'core' && type !== 'core') return 3;
@@ -1089,7 +1118,7 @@
     const sorted = items.map((it, idx) => ({ it, idx })).sort((a, b) => rank(a.it) - rank(b.it) || a.idx - b.idx).map((x) => x.it);
     let blocks = sorted.map((i) => [i]);
     if (supersets && type !== 'cardio') {
-      const pool = sorted.filter((i) => i.intensity !== 'heavy' && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio');
+      const pool = sorted.filter((i) => i.intensity !== 'heavy' && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio' && !(i.slot && i.slot.cardio && type !== 'cardio'));
       const paired = new Set();
       const pairs = [];
       pool.forEach((a, ai) => {
@@ -1141,7 +1170,7 @@
     return out;
   };
 
-  function fitDuration(items, duration) {
+  function fitDuration(items, duration, noGrow) {
     if (!duration) return;
     let est = WT.estimateMinutes(items);
     // Too long: trim sets from the end (burnouts/isolations first), never below 2
@@ -1157,7 +1186,7 @@
     }
     // Too short: add a set to compounds (max 4 / 5)
     guard = 0;
-    while (est < duration - 10 && guard++ < 20) {
+    while (!noGrow && est < duration - 10 && guard++ < 20) {
       const cand = items.find((i) => {
         const ex = WT.ex(i.exId);
         return ex && ex.category === 'compound' && i.sets < 4 && WT.trackType(ex) !== 'cardio';
@@ -1182,9 +1211,24 @@
     const notes = [];
 
     // Rank slots: essentials first, then weight + priority bonus − fatigue penalty
-    const tmpl = templateFor(type, settings.targets).map((s, i) => {
+    const adj = ctx.adapt ? ctx.adapt.adjust : null;
+    const applied = [];
+    const base = templateFor(type, settings.targets);
+    // Adaptive: a sustained rise in weight and body fat adds ONE conditioning finisher to session types
+    // where it fits (full body, legs). It replaces the lowest-ranked optional slot — never adds a workout.
+    if (adj && adj.conditioning && (type === 'full' || type === 'legs') && n >= 4)
+      base.push(W(S('Conditioning finisher', ['cardio'], ['conditioning', 'plyo'], { cardio: true }), 12));
+    let biased = false;
+    const tmpl = base.map((s, i) => {
       let w = s.weight;
       if (!s.essential) {
+        // Adaptive balance: muscle groups behind on 2-week volume rank higher, groups well ahead lower.
+        if (adj && adj.groupBias && !focused && !s.cardio) {
+          const gs = [...new Set(s.m.map((m) => (WT.MUSCLES[m] || {}).group))];
+          const bv = gs.reduce((a, g) => a + (adj.groupBias[g] || 0), 0) / gs.length;
+          if (Math.abs(bv) > 0.2) biased = true;
+          w += bv;
+        }
         if (s.m.some((m) => ctx.prioritize.has(m))) w += 1.5;
         const fat = Math.max(...s.m.map((m) => ctx.fatigue[m] || 0));
         if (fat >= 8 && !focused) w -= 2.5;
@@ -1248,7 +1292,14 @@
       Object.assign(i, WT.prescribe(WT.ex(i.exId), i.intensity));
     });
     let arranged = WT.arrange(items, settings.supersets, type);
-    fitDuration(arranged, settings.duration);
+    const vf = adj && adj.volumeFactor < 1 ? adj.volumeFactor : 1;
+    fitDuration(arranged, settings.duration, vf < 1);
+    if (vf < 1) {
+      const removed = reduceVolume(arranged, vf);
+      if (removed) applied.push(`Volume reduced by ${removed} set${removed === 1 ? '' : 's'} (about ${Math.round((1 - vf) * 100)}%) while performance recovers.`);
+    }
+    if (arranged.some((i) => i.slot && i.slot.cardio) && type !== 'cardio') applied.push('Added a short conditioning finisher at the end.');
+    if (biased) applied.push('Slot priorities were nudged toward muscle groups that are behind on recent volume.');
 
     if (items.length < n) notes.push(`Only ${items.length} suitable exercises were found with your equipment and exclusions.`);
     const supersetCount = new Set(arranged.filter((i) => i.superset).map((i) => i.superset)).size;
@@ -1265,8 +1316,42 @@
       notes,
       exercises: arranged,
       estimatedMin: WT.estimateMinutes(arranged),
+      adapt: describeAdaptation(ctx, settings, arranged, applied),
     };
   };
+
+  /** Remove sets (isolation / burnout / late items first, never below 2 or 3 for heavy) to hit factor × total. */
+  function reduceVolume(items, factor) {
+    const work = items.filter((i) => !i.locked && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio');
+    const total = work.reduce((a, i) => a + i.sets, 0);
+    const target = Math.round(total * factor);
+    let removed = 0, guard = 0;
+    while (total - removed > target && guard++ < 40) {
+      const order = work.slice().reverse().sort((a, b) => (WT.ex(a.exId).category === 'compound') - (WT.ex(b.exId).category === 'compound') || (b.intensity === 'burnout') - (a.intensity === 'burnout'));
+      const c = order.find((i) => i.sets > (i.intensity === 'heavy' ? 3 : 2));
+      if (!c) break;
+      c.sets--;
+      removed++;
+    }
+    return removed;
+  }
+
+  /** Explanation block attached to a generated workout — only statements backed by data. */
+  function describeAdaptation(ctx, settings, items, applied) {
+    const a = ctx.adapt;
+    if (!a) return null;
+    const out = { off: !!a.off, scenario: a.scenario || null, title: a.title || null, reasons: [], applied };
+    if (a.off) {
+      out.reasons.push(WT.db.profile.adaptive === false ? 'Adaptive training is off in Settings. This workout uses your settings and history only.' : 'Generated without adaptive adjustments (your override).');
+      return out;
+    }
+    (a.explanations || []).forEach((e) => out.reasons.push(e.text));
+    // Goal emphasis that actually shows up in this workout
+    const pri = [...ctx.prioritize].filter((m) => items.some((i) => (WT.ex(i.exId) || {}).primary === m));
+    if (pri.length) out.reasons.push(`${pri.map(WT.muscleName).join(', ')} ${pri.length === 1 ? 'is a priority' : 'are priorities'} from your goals, so ${pri.length === 1 ? 'it gets' : 'they get'} extra selection weight.`);
+    if (a.adjust && a.adjust.heavyBias > 1 && settings.intensityMode !== 'manual') out.reasons.push('Heavy sets are slightly more likely on compound lifts to support muscle retention.');
+    return out;
+  }
   WT.intensityTally = (items) => {
     const t = { heavy: 0, regular: 0, burnout: 0, standard: 0 };
     items.forEach((i) => (t[i.intensity] = (t[i.intensity] || 0) + 1));

@@ -495,8 +495,15 @@
     });
     matchMedia('(prefers-color-scheme: light)').addEventListener('change', WT.applyTheme);
     setInterval(tick, 250);
+    if (WT.bodyImportFromHash) WT.bodyImportFromHash();
     if (!location.hash) history.replaceState(null, '', WT.db.active ? '#/workout' : '#/dashboard');
     WT.render();
+    // Apple Health: import new measurements on every open, and whenever Forge comes back to the foreground.
+    if (WT.bodyAutoSync) {
+      setTimeout(() => WT.bodyAutoSync('open'), 400);
+      document.addEventListener('visibilitychange', () => !document.hidden && WT.bodyAutoSync('resume'));
+      window.addEventListener('online', () => WT.bodyAutoSync('online'));
+    }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   };

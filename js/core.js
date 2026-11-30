@@ -174,11 +174,13 @@
     proteinTarget: 150,
     showMacros: true,
     homeProtein: true,
+    // Body composition: let sustained body + strength trends adjust generated workouts (see js/body.js)
+    adaptive: true,
   });
 
   /* ───────── Store ───────── */
   const KEY = 'wt.data.v1';
-  const DATA_VERSION = 5;
+  const DATA_VERSION = 6;
   const fresh = () => ({
     version: DATA_VERSION,
     profile: WT.defaultProfile(),
@@ -188,6 +190,7 @@
     active: null,
     draft: null,
     nutrition: { entries: [], foods: [] },
+    body: { samples: [], sync: {} },
     createdAt: new Date().toISOString(),
   });
 
@@ -218,6 +221,8 @@
     // v3 → v4: food & protein log. v4 → v5: branded products — library entries gain brand / flavor / aliases /
     // status / source, log entries gain a confidence level. Purely additive; workout data is untouched.
     out.nutrition = normalizeNutrition(out.nutrition);
+    // v5 → v6: body-composition samples imported from Apple Health. Purely additive.
+    out.body = normalizeBody(out.body);
     if (!(+out.profile.proteinTarget > 0)) out.profile.proteinTarget = 150;
     // v2 → v3: multi-stage sets (drop / build-up). Existing sets need no change — a set without
     // `stages` is a plain set. Only sanitise staged sets so later code can rely on their shape.
@@ -233,6 +238,13 @@
     n.entries = Array.isArray(n.entries) ? n.entries : [];
     n.foods = Array.isArray(n.foods) ? n.foods : [];
     return n;
+  }
+  function normalizeBody(b) {
+    if (WT.body && WT.body.normalize) return WT.body.normalize(b);
+    b = b && typeof b === 'object' ? b : {};
+    b.samples = Array.isArray(b.samples) ? b.samples : [];
+    b.sync = b.sync || {};
+    return b;
   }
   const normalizeStagedSet = (e) => (set) => {
     if (!set || set.stages == null) return;
@@ -324,6 +336,11 @@
       const fids = new Set(nut.foods.map((f) => f.id));
       const fnames = new Set(nut.foods.map((f) => String(f.name).toLowerCase()));
       nIn.foods.forEach((f) => !fids.has(f.id) && !fnames.has(String(f.name).toLowerCase()) && nut.foods.push(f));
+      // Body measurements: merged with the same duplicate rules as a Health sync
+      const bIn = normalizeBody(JSON.parse(JSON.stringify(data.body || {})));
+      WT.db.body = normalizeBody(WT.db.body);
+      if (WT.body && WT.body.merge) WT.body.merge(bIn.samples);
+      if (!WT.db.body.sync.url && bIn.sync && bIn.sync.url) WT.db.body.sync.url = bIn.sync.url;
     } else {
       WT.db = migrate(data);
     }

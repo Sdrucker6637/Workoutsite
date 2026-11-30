@@ -125,6 +125,85 @@
     });
   };
 
+  /**
+   * Trend chart: several series on ONE y-axis (never dual-axis — comparisons are indexed to a common base).
+   * series: [{ label, color, style: 'dots' | 'line', points: [{x, y}] }]
+   * opts: { height, fmt(y) → tick/tooltip text, zero: draw a baseline at 0, tipDate: fn(date) }
+   * Dots are recessive (raw daily readings); lines carry the trend. Crosshair tooltip lists every series.
+   */
+  WT.trendChart = function (el, series, opts) {
+    opts = opts || {};
+    const H = opts.height || 220;
+    const c = setup(el, H);
+    const pad = { l: 46, r: 14, t: 14, b: 28 };
+    const fmt = opts.fmt || ((v) => WT.fmtNum(v));
+    const ser = series.map((s) => Object.assign({}, s, { pts: s.points.filter((p) => p.y != null && isFinite(p.y)).map((p) => ({ x: new Date(p.x).getTime(), y: p.y })) })).filter((s) => s.pts.length);
+    if (!ser.length) return;
+    const all = [].concat(...ser.map((s) => s.pts));
+    let yMin = Math.min(...all.map((p) => p.y)), yMax = Math.max(...all.map((p) => p.y));
+    if (opts.zero) {
+      yMin = Math.min(yMin, 0);
+      yMax = Math.max(yMax, 0);
+    }
+    const padY = (yMax - yMin) * 0.12 || Math.max(0.5, Math.abs(yMax) * 0.02);
+    const ticks = niceTicks(yMin - padY, yMax + padY, 4);
+    yMin = ticks[0];
+    yMax = ticks[ticks.length - 1];
+    let xMin = Math.min(...all.map((p) => p.x)), xMax = Math.max(...all.map((p) => p.x));
+    if (xMin === xMax) {
+      xMin -= 3 * 864e5;
+      xMax += 3 * 864e5;
+    }
+    const X = (x) => pad.l + ((x - xMin) / (xMax - xMin)) * (c.w - pad.l - pad.r);
+    const Y = (y) => pad.t + (1 - (y - yMin) / (yMax - yMin)) * (H - pad.t - pad.b);
+    ticks.forEach((t) => {
+      node(c.svg, 'line', { x1: pad.l, x2: c.w - pad.r, y1: Y(t), y2: Y(t), class: opts.zero && t === 0 ? 'ref-line' : 'grid-line' });
+      node(c.svg, 'text', { x: pad.l - 8, y: Y(t) + 4, 'text-anchor': 'end', class: 'axis-text' }, fmt(t, true));
+    });
+    const span = xMax - xMin;
+    const dfmt = span > 300 * 864e5 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' };
+    [xMin, xMin + span / 2, xMax].forEach((x, i) => node(c.svg, 'text', { x: X(x), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === 2 ? 'end' : 'middle', class: 'axis-text' }, WT.fmtDate(x, dfmt)));
+    ser.forEach((s) => {
+      const color = s.color || 'var(--accent)';
+      if (s.style === 'dots') s.pts.forEach((p) => node(c.svg, 'circle', { cx: X(p.x), cy: Y(p.y), r: 2.6, fill: color, opacity: 0.35 }));
+      else {
+        // Break the line across gaps longer than 10 days so missing weeks aren't drawn as data.
+        let d = '';
+        s.pts.forEach((p, i) => (d += (i && p.x - s.pts[i - 1].x <= 10 * 864e5 ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(p.y).toFixed(1) + ' '));
+        node(c.svg, 'path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+        const last = s.pts[s.pts.length - 1];
+        node(c.svg, 'circle', { cx: X(last.x), cy: Y(last.y), r: 4, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 });
+      }
+    });
+    const cross = node(c.svg, 'line', { y1: pad.t, y2: H - pad.b, stroke: 'var(--text-3)', 'stroke-width': 1, opacity: 0 });
+    const hit = node(c.svg, 'rect', { x: pad.l, y: 0, width: c.w - pad.l - pad.r, height: H, fill: 'transparent' });
+    const nearest = (s, x) => s.pts.reduce((b, p) => (Math.abs(p.x - x) < Math.abs(b.x - x) ? p : b), s.pts[0]);
+    const move = (ev) => {
+      const r = c.svg.getBoundingClientRect();
+      const mx = ((ev.clientX - r.left) / r.width) * c.w;
+      const x = xMin + ((mx - pad.l) / (c.w - pad.l - pad.r)) * (xMax - xMin);
+      const main = ser.find((s) => s.style !== 'dots') || ser[0];
+      const p = nearest(main, x);
+      cross.setAttribute('x1', X(p.x));
+      cross.setAttribute('x2', X(p.x));
+      cross.setAttribute('opacity', 0.5);
+      const rows = ser
+        .map((s) => {
+          const q = nearest(s, p.x);
+          return Math.abs(q.x - p.x) <= 4 * 864e5 ? `<span style="color:${s.color || 'var(--accent)'}">●</span> ${s.label}: <b>${fmt(q.y)}</b>` : '';
+        })
+        .filter(Boolean)
+        .join('<br>');
+      showTip(c, (X(p.x) / c.w) * r.width, (Y(p.y) / H) * r.height, `<span class="faint">${WT.fmtDate(p.x, { month: 'short', day: 'numeric', year: 'numeric' })}</span><br>${rows}`);
+    };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => {
+      cross.setAttribute('opacity', 0);
+      hideTip(c);
+    });
+  };
+
   /** Vertical bar chart. bars: [{label, value, tip}] ; opts.ref = reference line value */
   WT.barChart = function (el, bars, opts) {
     opts = opts || {};

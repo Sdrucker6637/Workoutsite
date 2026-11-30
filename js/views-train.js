@@ -101,6 +101,7 @@
         <div class="section-title"><h2>This week</h2><span class="footnote t2 tnum">${week.strength} of ${p.strengthPerWeek} workouts${p.runsPerWeek ? ` · ${runs} of ${p.runsPerWeek} runs` : ''}</span></div>
         <div class="week">${days.join('')}</div>
       </section>
+      ${WT.bodyHomeCard ? WT.bodyHomeCard() : ''}
       ${WT.foodHomeSummary ? WT.foodHomeSummary() : ''}
       <section class="section">
         <div class="section-title"><h2>Recent</h2>${ss.length ? `<a class="btn-link footnote" href="#/history">See all</a>` : ''}</div>
@@ -189,6 +190,7 @@
           <div class="row" style="gap:2px"><button class="icon-btn" data-act="rerollIntensity" title="Re-roll intensities" aria-label="Re-roll intensities">${I('zap', 17)}</button><button class="icon-btn" data-act="regenerate" title="Regenerate" aria-label="Regenerate">${I('refresh', 17)}</button><button class="icon-btn" data-act="clearDraft" title="Discard" aria-label="Discard plan">${I('x', 18)}</button></div></div>
         <div class="plan-list fade-in">${planRows(d)}</div>
         <div class="row between mt12"><button class="btn btn-plain btn-sm" data-act="openAdd" data-ctx="draft" style="margin-left:-10px">${I('plus', 15)}Add exercise</button>${(d.notes || []).length ? `<span class="footnote t3">${esc(d.notes[d.notes.length - 1])}</span>` : ''}</div>
+        ${WT.adaptPanel ? WT.adaptPanel(d) : ''}
         <div class="sticky-cta"><button class="btn btn-primary btn-lg btn-block" data-act="startDraft">Start workout</button></div>
       </section>`;
     }

@@ -410,8 +410,13 @@
   V.progress = function () {
     const st = WT.stats();
     const u = WT.db.profile.unit;
-    if (!st.count) return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Charts appear after your first workout. Everything here comes from sets you’ve logged.</p></div><a class="btn btn-primary btn-lg" href="#/generate">${I('sparkles', 18)}Generate workout</a></div>`;
+    const tabs = [['strength', 'Strength'], ['frequency', 'Frequency'], ['volume', 'Volume'], ['body', 'Body']];
+    if (!st.count && !WT.ui.prog.tab && WT.body.hasData()) WT.ui.prog.tab = 'body';
     const tab = WT.ui.prog.tab || 'strength';
+    if (tab === 'body')
+      return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Body composition from Apple Health, alongside your training.</p></div>
+        ${H.seg(tabs, tab, 'progTab', '', 'full')}<div class="mt24">${WT.bodyView()}</div></div>`;
+    if (!st.count) return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Charts appear after your first workout. Everything here comes from sets you’ve logged.</p></div>${H.seg(tabs, tab, 'progTab', '', 'full')}<div class="mt24"><a class="btn btn-primary btn-lg" href="#/generate">${I('sparkles', 18)}Generate workout</a></div></div>`;
     const tracked = WT.trackedExercises().filter((t) => WT.trackType(t.ex) !== 'cardio');
     if (!WT.ui.prog.ex || !tracked.find((t) => t.ex.id === WT.ui.prog.ex)) WT.ui.prog.ex = tracked[0] ? tracked[0].ex.id : null;
     const ex = WT.ui.prog.ex && WT.ex(WT.ui.prog.ex);
@@ -450,7 +455,7 @@
 
     return `<div class="page">
       <div class="head"><h1 class="large-title">Progress</h1><p class="sub tnum">${plural(st.count, 'workout')} · ${WT.fmtNum(st.totalSets)} sets · ${st.totalVolume >= 10000 ? WT.fmtNum(Math.round(st.totalVolume / 1000)) + 'k' : WT.fmtNum(st.totalVolume)} ${u} lifted</p></div>
-      ${H.seg([['strength', 'Strength'], ['frequency', 'Frequency'], ['volume', 'Volume']], tab, 'progTab', '', 'full')}
+      ${H.seg(tabs, tab, 'progTab', '', 'full')}
       <div class="mt24">${top}</div>
       <section class="section">
         <div class="section-title"><h2>Personal records</h2></div>
@@ -463,6 +468,7 @@
       </section></div>`;
   };
   V.progressAfter = function () {
+    if (WT.ui.prog.tab === 'body') return WT.bodyAfter();
     const st = WT.stats();
     const u = WT.db.profile.unit;
     const wEl = document.getElementById('weeksChart');
@@ -540,6 +546,7 @@
         ${H.li({ title: 'Show calories, carbs and fat', sub: 'Secondary estimates — no targets', trail: H.toggle(p.showMacros !== false, 'pfToggleOn', 'data-k="showMacros"') })}
         ${H.li({ title: 'Protein on Home', trail: H.toggle(p.homeProtein !== false, 'pfToggleOn', 'data-k="homeProtein"') })}
         ${H.li({ act: 'foodMine', title: 'My foods', sub: 'Saved foods and favorites', trail: `<span class="footnote t2">${(WT.db.nutrition.foods || []).length}</span>`, chev: true })}`, 'Food logging is independent of workouts. Every value is an estimate.', 'nutrition')}
+      ${WT.bodySettingsGroup()}
       ${grp('Data', `
         ${H.li({ act: 'exportJson', title: 'Export backup', sub: `Last backup: ${p.lastBackup ? WT.fmtRelDay(p.lastBackup) : 'never'}`, trail: `<span class="t3">${I('download', 16)}</span>` })}
         <label class="li" style="cursor:pointer"><div class="grow"><div class="ti">Import or restore</div><div class="su">From a Forge JSON backup</div></div><span class="t3">${I('upload', 16)}</span><input type="file" accept="application/json,.json" data-in="importFile" hidden></label>
@@ -720,7 +727,7 @@
       el.value = '';
       WT.openSheet(() => ({
         title: 'Restore backup',
-        body: `<p class="t2">This backup contains ${plural(data.history.length, 'workout')}, ${plural((data.customExercises || []).length, 'custom exercise')} ${((data.nutrition && data.nutrition.entries) || []).length} food ${((data.nutrition && data.nutrition.entries) || []).length === 1 ? 'entry' : 'entries'} and ${plural(((data.nutrition && data.nutrition.foods) || []).length, 'saved product')}.</p>
+        body: `<p class="t2">This backup contains ${plural(data.history.length, 'workout')}, ${plural((data.customExercises || []).length, 'custom exercise')} ${((data.nutrition && data.nutrition.entries) || []).length} food ${((data.nutrition && data.nutrition.entries) || []).length === 1 ? 'entry' : 'entries'} and ${plural(((data.nutrition && data.nutrition.foods) || []).length, 'saved product')}${((data.body && data.body.samples) || []).length ? `, plus ${data.body.samples.length} body measurements` : ''}.</p>
           <div class="list inset mt16">
             ${H.li({ act: 'doImport', attrs: 'data-mode="merge"', title: 'Merge', sub: 'Add workouts, food entries and saved products that aren’t here yet. Keeps your settings.' })}
             ${H.li({ act: 'doImport', attrs: 'data-mode="replace"', title: 'Replace everything', sub: 'Restore exactly as backed up.', cls: 'danger' })}
