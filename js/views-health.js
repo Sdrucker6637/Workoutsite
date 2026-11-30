@@ -18,7 +18,7 @@
   function syncState() {
     const s = WT.db.health.sync;
     const configured = !!B.resolveSource(s.url);
-    if (!configured) return { tone: 'off', label: 'Not connected', sub: B.hasData() ? 'Measurements were imported by paste or backup. Connect Apple Health to import automatically.' : 'Connect Apple Health to import RENPHO measurements automatically.' };
+    if (!configured) return { tone: 'off', label: 'Not connected', sub: B.hasHealth() ? 'Measurements were imported by paste or backup. Connect Apple Health to import automatically.' : 'Connect Apple Health to import RENPHO measurements automatically.' };
     if (s.lastStatus === 'error') return { tone: 'bad', label: 'Last sync failed', sub: `${s.lastError || 'Unknown error'} · last success ${WT.relTime(s.lastSuccess)}` };
     if (s.lastStatus === 'empty' || (s.lastSuccess && !s.everReceived))
       return { tone: 'warn', label: 'Connected — no measurements received', sub: `${s.lastError ? s.lastError + ' ' : ''}Check Settings → Health → Data Access & Devices → Shortcuts (Weight, Body Fat %, Lean Body Mass, BMI on), and that the shortcut ran while the iPhone was unlocked.` };
@@ -49,7 +49,7 @@
     } else if (why === 'manual') {
       WT.toast(r.status === 'unchanged' ? 'Up to date — no new measurements' : r.status === 'empty' ? 'Connected, but no measurements were sent' : r.status === 'error' ? r.error : 'Set up Apple Health first', r.status === 'error' ? 'error' : '');
       if (!quiet) WT.rerender();
-    } else if (!quiet && WT.ui.route === 'progress' && WT.ui.prog.tab === 'body') WT.rerender();
+    } else if (!quiet && WT.ui.route === 'progress' && (WT.ui.prog || {}).tab === 'body') WT.rerender();
   };
   A.bodySync = () => WT.bodyAutoSync('manual');
 
@@ -64,8 +64,8 @@
       text = m[1];
     }
     const r = B.importText(text, 'link');
-    history.replaceState(null, '', '#/progress');
-    WT.ui.prog.tab = 'body';
+    history.replaceState(null, '', '#/progress/body');
+    WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
     setTimeout(() => WT.toast(r.received ? `Imported ${r.added} new measurement${r.added === 1 ? '' : 's'} (${r.duplicates} already here)` : 'The link contained no measurements', r.received ? 'good' : 'error'), 300);
     return r;
   };
@@ -96,10 +96,16 @@
     const statusRow = `<div class="sync-row">${dot(st.tone)}<div class="grow"><div class="strong">${esc(st.label)}</div><div class="footnote t2">${esc(st.sub)}</div></div>
       ${B.resolveSource(WT.db.health.sync.url) ? `<button class="btn btn-secondary btn-sm" data-act="bodySync">${I('refresh', 14)}Sync</button>` : `<button class="btn btn-primary btn-sm" data-act="bodySetup">Connect</button>`}</div>
       ${B.resolveSource(WT.db.health.sync.url) || B.hasData() ? `<button class="btn-link footnote mt8" data-act="bodyDiag" style="margin-left:21px">Diagnostics</button>` : ''}`;
-    if (!has)
-      return `${statusRow}
-        <div class="empty mt24"><h3>No body measurements yet</h3><p>Weigh in with RENPHO (app open so it writes to Apple Health), and Forge imports the readings the next time it opens. Nothing is entered by hand.</p>
-        <div class="mt16 row wrap" style="gap:8px"><button class="btn btn-primary" data-act="bodySetup">Set up Apple Health</button><button class="btn btn-plain" data-act="bodyPaste">Paste measurements</button></div></div>`;
+    if (!B.hasHealth()) {
+      // Manual-only (or no) body data: Progress → Body keeps its own charts. Say so when manual weigh-ins are
+      // already enough to shape workouts, since the adaptive layer reads them too.
+      const ins = has ? WT.bodyInsights() : null;
+      const trendNote = ins && ins.data.sufficient ? `<p class="footnote t2 mt8"><b>Trend from your weigh-ins:</b> ${esc(ins.title)}. ${WT.db.profile.bodyAdaptive === false ? 'Adaptive training is off.' : 'It shapes generated workouts — see “Why this workout”.'}</p>` : '';
+      return `<div class="section-title"><h2>Apple Health</h2><span class="footnote t3">RENPHO and other smart scales</span></div>${statusRow}
+        <p class="footnote t2 mt8" style="line-height:1.55">Weigh in with RENPHO (app open so it writes to Apple Health) and Forge imports the readings when it opens — no typing. Body-fat and lean-mass trends then shape your workouts.</p>
+        ${trendNote}
+        <div class="mt12 row wrap" style="gap:8px"><button class="btn btn-secondary btn-sm" data-act="bodyPaste">Paste measurements</button></div>`;
+    }
     const ins = WT.bodyInsights();
     const sums = {};
     B.availableTypes().forEach((t) => (sums[t] = B.summary(t)));
@@ -151,10 +157,10 @@
         <div class="section-title"><h2>Monthly averages</h2></div>
         ${periodTable('month', 6)}
       </section>
-      <section class="section">
-        <div class="section-title"><h2>Recent readings</h2><button class="btn-link footnote" data-act="bodyPaste">Paste</button></div>
+      ${B.hasHealth() ? `<section class="section">
+        <div class="section-title"><h2>Recent Apple Health readings</h2><button class="btn-link footnote" data-act="bodyPaste">Paste</button></div>
         ${recentReadings()}
-      </section>
+      </section>` : ''}
       <p class="footnote t3 mt24" style="line-height:1.6">Weight is measured by the scale. Body fat %, lean mass and skeletal muscle are bioelectrical-impedance <em>estimates</em>: they shift with hydration, meals and time of day, and aren’t direct measurements of fat or muscle. BMI is calculated from weight and height. Forge uses rolling averages and 4-week trends, never single readings. Not medical advice.</p>`;
   }
 
@@ -314,7 +320,7 @@
     const r = B.importText(t, 'paste');
     if (!r.received) return WT.toast(r.rejected ? `Nothing imported — ${r.rejectedSample[0].reason}` : 'No measurements found', 'error');
     WT.closeSheet(true);
-    WT.ui.prog.tab = 'body';
+    WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
     WT.rerender();
     WT.toast(`Imported ${r.added} new · ${r.duplicates} already here${r.rejected ? ` · ${r.rejected} skipped` : ''}`, 'good');
   };
@@ -341,7 +347,7 @@
       ${H.li({ act: 'bodyPaste', title: 'Paste measurements', sub: 'Manual fallback' })}
       ${H.li({ title: 'Adaptive training', sub: 'Let body-composition and strength trends adjust generated workouts', trail: H.toggle(p.adaptive !== false, 'pfBodyAdaptive') })}
       ${B.hasData() ? H.li({ act: 'bodyRemoveAll', title: 'Remove body data', sub: `${B.samples().length} measurements stored`, cls: 'danger' }) : ''}`;
-    return `<div class="group" id="body"><div class="list-head">Body composition</div><div class="list inset">${rows}</div><div class="list-foot">Imported from Apple Health — never typed in. Every adjustment is explained on the generated workout and can be overridden.</div></div>`;
+    return `<div class="group" id="health"><div class="list-head">Apple Health &amp; adaptive training</div><div class="list inset">${rows}</div><div class="list-foot">Imported from Apple Health — never typed in. Every adjustment is explained on the generated workout and can be overridden.</div></div>`;
   };
 
   /* ───────── Diagnostics: one row per stage of RENPHO → Health → Shortcut → gist → Forge ───────── */
@@ -409,21 +415,21 @@
 
   /* ───────── Home card ───────── */
   WT.bodyHomeCard = function () {
-    if (!B.hasData()) return '';
+    if (!B.hasHealth()) return '';
     const s = B.summary('weight');
     if (!s) return '';
     const ins = WT.bodyInsights();
     const f = B.summary('fat');
     return `<section class="section">
-      <div class="section-title"><h2>Body</h2><a class="btn-link footnote" href="#/progress" data-act="bodyOpen">Details</a></div>
-      <a class="panel body-card" href="#/progress" data-act="bodyOpen">
+      <div class="section-title"><h2>Body</h2><a class="btn-link footnote" href="#/progress/body" data-act="bodyOpen">Details</a></div>
+      <a class="panel body-card" href="#/progress/body" data-act="bodyOpen">
         <div><div class="v tnum">${B.fmt('weight', s.a7 != null ? s.a7 : s.latest.v, { noUnit: true })}<small>${B.unitLabel('weight')}</small></div><div class="k">${s.a7 != null ? '7-day avg' : 'Latest'}${s.change30 != null ? ` · ${B.fmt('weight', s.change30, { delta: true })} / 30d` : ''}</div></div>
         ${f ? `<div><div class="v tnum">${B.fmt('fat', f.a7 != null ? f.a7 : f.latest.v, { noUnit: true })}<small>%</small></div><div class="k">Body fat (est.)</div></div>` : ''}
         <div class="grow" style="min-width:0"><div class="strong ellipsis">${esc(ins.title)}</div><div class="footnote t2">Weighed ${WT.fmtRelDay(s.latest.t).toLowerCase()}</div></div>
       </a></section>`;
   };
   A.bodyOpen = () => {
-    WT.ui.prog.tab = 'body';
-    WT.go('progress');
+    WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
+    WT.go('progress', 'body');
   };
 })();

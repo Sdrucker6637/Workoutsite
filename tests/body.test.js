@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true, writable: true });
-for (const f of ['exercises.js', 'core.js', 'engine.js', 'health.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
+for (const f of ['exercises.js', 'core.js', 'feedback.js', 'engine.js', 'health.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, B = WT.health;
 let fails = 0, passes = 0;
 const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('  FAIL:', msg); } };
@@ -97,7 +97,7 @@ console.log('Merge / duplicates / incremental');
   ok(B.samples().length === 91, 'merging the same backup twice adds no duplicates');
   reset();
   WT.importData(exported, 'replace');
-  ok(B.samples().length === 91 && WT.db.version === 6, 'replace restore keeps body data (data v6)');
+  ok(B.samples().length === 91 && WT.db.version === 8, 'replace restore keeps Apple Health data (data v8)');
 }
 
 /* ═════════ Averages ═════════ */
@@ -245,26 +245,14 @@ function sample(type, N, settings) {
   ok(e.heavy / e.n < f.heavy / f.n * 0.85, `E: fewer heavy sets (${(e.heavy / e.n).toFixed(2)} vs ${(f.heavy / f.n).toFixed(2)})`);
   ok(e.last.adapt.applied.some((t) => /Volume reduced/.test(t)) && e.last.adapt.reasons.some((t) => /accumulated fatigue/.test(t)), 'E: explanation names fatigue and the volume change');
   // Progression: an earned increase becomes a hold under fatigue, unchanged otherwise
-  const setup = () => WT.db.history.push({ id: 'top', type: 'arms', title: 'Arms', startedAt: iso(at(1, 17)), endedAt: iso(at(1, 18)), durationSec: 3600, totals: { sets: 3, volume: 1 }, prs: [], exercises: [{ uid: 'x', exId: 'db-curl', name: 'Curl', intensity: 'regular', targetSets: 3, repMin: 8, repMax: 12, sets: [0, 1, 2].map(() => ({ w: '30', r: '12', done: true })) }] });
+  // Two sessions at the top of the range: Forge raises weight only after a confirmed repeat.
+  const setup = () => [4, 1].forEach((d) => WT.db.history.push({ id: 'top' + d, type: 'arms', title: 'Arms', startedAt: iso(at(d, 17)), endedAt: iso(at(d, 18)), durationSec: 3600, totals: { sets: 3, volume: 1 }, prs: [], exercises: [{ uid: 'x' + d, exId: 'db-curl', name: 'Curl', intensity: 'regular', targetSets: 3, repMin: 8, repMax: 12, sets: [0, 1, 2].map(() => ({ w: '30', r: '12', done: true })) }] }));
   scenario('flat', null, flat); setup(); B.invalidate();
   const r1 = WT.recommend('db-curl', { repMin: 8, repMax: 12, sets: 3, intensity: 'regular' });
   ok(r1.action === 'increase' && r1.weight === 35, 'normal: top of range → increase to 35');
   scenario('E', null, falling); setup(); B.invalidate();
   const r2 = WT.recommend('db-curl', { repMin: 8, repMax: 12, sets: 3, intensity: 'regular' });
   ok(r2.action === 'hold' && r2.weight === 30 && r2.adaptive && /accumulated fatigue/.test(r2.reasons.join(' ')) && r2.suggested === 35, 'fatigue: increase held at 30 with the reason and the original suggestion kept');
-  // Balance: lots of chest/back/legs, no shoulders → shoulders behind
-  reset();
-  // Two weeks hitting chest, back, legs, arms and core — but never shoulders
-  const noShoulders = [['db-bench-press', 50], ['db-row', 55], ['goblet-squat', 60], ['db-curl', 25], ['cable-pushdown', 40], ['ab-wheel', 0], ['hanging-knee-raise', 0]];
-  training(13, flat, { lifts: noShoulders });
-  const bal = WT.bodyInsights().balance;
-  ok(bal.enough && bal.bias.shoulders > 0.5 && bal.behind.some((x) => x.g === 'shoulders'), 'balance: neglected shoulders get a positive bias');
-  ok(WT.bodyInsights().explanations.some((x) => x.id === 'balance' && /Shoulders/.test(x.text)), 'balance explanation names the group and its numbers');
-  const balW = sample('full', 200);
-  reset();
-  training(13, flat, { lifts: [['db-bench-press', 50], ['db-row', 55], ['goblet-squat', 60], ['db-curl', 25], ['cable-pushdown', 40], ['ab-wheel', 0], ['db-lateral-raise', 15], ['face-pull', 30]] });
-  const noBal = sample('full', 200);
-  ok((balW.groups.shoulders || 0) > (noBal.groups.shoulders || 0), `balance: shoulders appear more often when behind (${balW.groups.shoulders || 0} vs ${noBal.groups.shoulders || 0})`);
   // Recommendations actually change with the data
   const pick = (ins) => [ins.scenario, ins.adjust.volumeFactor, ins.adjust.conditioning, ins.adjust.holdProgression].join();
   ok(new Set([S.A1, S.A2, S.B, S.C, S.D, S.E, S.N].map(pick)).size >= 6, 'different histories → different adaptive plans');
@@ -277,7 +265,7 @@ console.log('Unintended consequences');
   const log = (w, daysAgo, repsOf, wOf) => {
     const t = at(daysAgo, 17);
     WT.db.history.push({ id: WT.uid(), type: w.type, title: w.title, startedAt: iso(t), endedAt: iso(new Date(t.getTime() + 3600e3)), durationSec: 3600, totals: { sets: w.exercises.reduce((a, i) => a + i.sets, 0), volume: 1 }, prs: [],
-      exercises: w.exercises.map((i) => ({ uid: WT.uid(), exId: i.exId, name: i.exId, intensity: i.intensity, targetSets: i.sets, repMin: i.repMin, repMax: i.repMax, sets: Array.from({ length: i.sets }, () => ({ w: String(wOf ? wOf(i) : 30), r: String(repsOf ? repsOf(i) : i.repMax), done: true, time: WT.trackType(WT.ex(i.exId)) === 'cardio' ? '30' : undefined })) })) });
+      exercises: w.exercises.map((i) => ({ uid: WT.uid(), exId: i.exId, name: i.exId, intensity: i.intensity, targetSets: i.sets, repMin: i.repMin, repMax: i.repMax, sets: Array.from({ length: i.sets }, () => ({ w: String(wOf ? wOf(i) : Math.round(60 / (1 + (repsOf ? repsOf(i) : i.repMax) / 30))), r: String(repsOf ? repsOf(i) : i.repMax), done: true, time: WT.trackType(WT.ex(i.exId)) === 'cardio' ? '30' : undefined })) })) });
     B.invalidate();
   };
   const run = (daysAgo) => log({ type: 'cardio', title: 'Run', exercises: [Object.assign({ exId: 'outdoor-run' }, WT.prescribe(WT.ex('outdoor-run'), 'standard'))] }, daysAgo);
@@ -310,18 +298,12 @@ console.log('Unintended consequences');
   console.log('    2-week set share, adaptive vs fixed:', Object.keys(sa).map((g) => `${g} ${(sa[g] * 100).toFixed(0)}/${(sn[g] * 100).toFixed(0)}%`).join(' · '));
   ok(A.essentialsMissing === 0, 'loop: every full-body session keeps legs + chest + back');
   ok(A.maxGroupInSession <= 3, 'loop: no muscle group takes more than 3 of 6 slots in a session (max ' + A.maxGroupInSession + ')');
-  ok(sa.shoulders > sn.shoulders, 'loop: lagging shoulders get more volume with balance on');
-  const minA = Math.min(...Object.values(sa)), minN = Math.min(...Object.values(sn));
-  ok(minA >= minN, `loop: the least-trained group is not worse off (${(minA * 100).toFixed(1)}% vs ${(minN * 100).toFixed(1)}%)`);
-  ok(Object.keys(sa).every((g) => sa[g] >= 0.06), 'loop: no group starved below 6% of sets');
+  // Week-level balance belongs to the generator (trainingAnalysis); the body layer must not distort it.
+  const maxShift = Math.max(...Object.keys(sn).map((g) => Math.abs((sa[g] || 0) - sn[g])));
+  ok(maxShift <= 0.04, `loop: body layer leaves the generator's muscle balance intact (largest shift ${(maxShift * 100).toFixed(1)} pts)`);
+  ok(Object.keys(sn).every((g) => (sa[g] || 0) >= sn[g] - 0.025), 'loop: the body layer starves no group relative to the generator alone');
   ok(sa.chest + sa.arms + sa.shoulders + sa.back >= sn.chest + sn.arms + sn.shoulders + sn.back - 0.04, 'loop: upper-body share (your goals) is preserved');
   ok(A.volumeCuts === 0, 'loop: steady training never triggers a volume reduction');
-
-  // 2. Relative balance: training half as often, evenly, flags nothing
-  reset();
-  for (const d of [13, 9, 5]) log(WT.generate(Object.assign(WT.defaultSettings('full'), { adaptive: false })), d);
-  const bal = WT.bodyInsights().balance;
-  ok(bal.behind.length <= 1, 'balance is relative: low but even training does not flag every group (' + bal.behind.map((x) => x.g) + ')');
 
   // 3. Conditioning cap: weight + fat rising, 2 runs planned and done → at most one finisher a week
   reset();

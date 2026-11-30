@@ -2,7 +2,7 @@
  * Progress → Body, Settings, "Why this workout", Home card, regressions.
  * Serve the repo (python3 -m http.server 8765) or set URL=file:///…/index.html, then: node tests/body-ui.test.js */
 const { chromium, devices } = require('playwright');
-const URL = process.env.URL || 'http://localhost:8765/';
+const { URL, serve } = require('./serve');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
 const DAY = 864e5;
@@ -21,6 +21,7 @@ const GIST = '0123456789abcdef0123456789abcdef';
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  await serve(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -38,12 +39,12 @@ const GIST = '0123456789abcdef0123456789abcdef';
 
   await page.goto(URL);
   await page.evaluate(() => localStorage.clear());
-  await page.goto(URL + '#/progress');
+  await page.goto(URL + '#/progress/body');
   await page.waitForTimeout(300);
 
   console.log('Empty state');
-  await page.click('[data-act="progTab"][data-v="body"]');
-  ok(await page.locator('text=No body measurements yet').isVisible(), 'Body tab reachable with no workouts; empty state');
+  ok(await page.locator('.section-title h2', { hasText: 'Apple Health' }).isVisible(), 'Body tab shows the Apple Health section with no data');
+  ok(await page.locator('text=Manual entries are optional').isVisible(), 'manual body tracking stays optional below it');
   ok(await page.locator('text=Not connected').isVisible(), 'connection status shown');
   await shot('empty');
 
@@ -107,7 +108,7 @@ const GIST = '0123456789abcdef0123456789abcdef';
   mode = 'ok';
 
   console.log('Foreground refresh (not only launch)');
-  await page.goto(URL + '#/progress');
+  await page.goto(URL + '#/progress/body');
   await page.waitForTimeout(600);
   await page.evaluate(() => (WT.health.AUTO_INTERVAL = 0));
   const n0 = (await db()).health.samples.length;
@@ -139,7 +140,7 @@ const GIST = '0123456789abcdef0123456789abcdef';
   console.log('Privacy');
   await page.goto(URL + '#/settings');
   await page.waitForTimeout(200);
-  await page.click('#body [data-act="bodySetup"]');
+  await page.click('#health [data-act="bodySetup"]');
   ok(await page.locator('.callout', { hasText: 'unlisted, not private' }).isVisible(), 'setup states unlisted ≠ private and revision history');
   const url0 = (await db()).health.sync.url;
   await page.fill('#bodyUrl', 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789');
@@ -173,7 +174,7 @@ const GIST = '0123456789abcdef0123456789abcdef';
   console.log('Settings & Home');
   await page.goto(URL + '#/settings');
   await page.waitForTimeout(200);
-  ok(await page.locator('#body .list-head', { hasText: 'Body composition' }).isVisible(), 'Settings: body composition group');
+  ok(await page.locator('#health .list-head', { hasText: 'Apple Health' }).isVisible(), 'Settings: Apple Health group');
   await page.click('[data-act="pfBodyAdaptive"]');
   ok((await db()).profile.bodyAdaptive === false, 'adaptive training can be switched off');
   await page.click('[data-act="pfBodyAdaptive"]');
@@ -185,7 +186,7 @@ const GIST = '0123456789abcdef0123456789abcdef';
   console.log('Permissions case');
   content = 'forge-health|1|' + new Date().toISOString();
   await page.evaluate(() => { WT.health.removeAll(); });
-  await page.goto(URL + '#/progress');
+  await page.goto(URL + '#/progress/body');
   await page.click('[data-act="bodySync"]').catch(() => {});
   await page.waitForTimeout(700);
   ok(await page.locator('text=no measurements received').first().isVisible(), 'empty payload → Health permission guidance');

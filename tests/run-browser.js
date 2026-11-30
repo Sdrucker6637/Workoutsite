@@ -1,6 +1,6 @@
 /* Runs every browser suite over real HTTP (service worker, offline cache and image loading need it).
  * Serves the repo from this process on 127.0.0.1:8765, runs each suite against it, then stops.
- *   node tests/run-browser.js            # all suites
+ *   node tests/run-browser.js            # all browser suites except migration (needs an old-version worktree)
  *   node tests/run-browser.js body-ui    # just one */
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -17,12 +17,13 @@ const server = http.createServer((req, res) => {
     res.end(req.method === 'HEAD' ? undefined : buf);
   });
 });
-const suites = process.argv.slice(2).length ? process.argv.slice(2) : ['e2e', 'features', 'settypes', 'food', 'body-ui'];
+// migration.test.js needs a worktree of an older version on :8766 and runs separately (see README).
+const suites = process.argv.slice(2).length ? process.argv.slice(2) : ['e2e', 'features', 'settypes', 'food', 'diary', 'scan', 'v6', 'offline', 'customize', 'body-ui'];
 server.listen(PORT, '127.0.0.1', async () => {
   const results = [];
   for (const s of suites) {
     const code = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.join(__dirname, s + '.test.js')], { env: Object.assign({}, process.env, { URL: `http://localhost:${PORT}/` }), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, [path.join(__dirname, s + '.test.js')], { env: Object.assign({}, process.env, { URL: `http://localhost:${PORT}/`, REAL_SERVER: '1' }), stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       child.stdout.on('data', (d) => (out += d));
       child.stderr.on('data', (d) => (out += d));

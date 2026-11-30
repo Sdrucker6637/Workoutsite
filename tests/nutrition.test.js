@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
-for (const f of ['exercises.js', 'core.js', 'engine.js', 'foods.js', 'products.js', 'nutrition.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
+for (const f of ['exercises.js', 'core.js', 'feedback.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, N = WT.nut;
 let fails = 0, passes = 0;
 const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('  FAIL:', msg); } };
@@ -46,7 +46,7 @@ for (const [t, id, qty, unit, [lo, hi]] of cases) {
   console.log(`  ${t.padEnd(32)} → ${it.name} · ${N.fmtAmount(it.qty, it.unit)} · ≈${P(it)} g${it.note ? '  [' + it.note + ']' : ''}`);
 }
 const ballpark = one('2 Ball Park hot dogs');
-ok(/^Ball Park hot dog/.test(ballpark.name) && ballpark.generic && ballpark.conf === 'estimated' && /not label data/.test(ballpark.note), 'brand without product data → generic, labelled as an estimate');
+ok(ballpark.ambiguous && !ballpark.per && ballpark.brand === 'Ball Park' && ballpark.candidates.every((c) => c.nodata) && ballpark.fallback && ballpark.fallback.foodId === 'hot-dog', 'brand without product data → asks (its lines, or a labelled generic estimate) instead of substituting');
 const snick = one('1 Snickerdoodle protein shake');
 ok(/^Snickerdoodle protein shake$/.test(snick.name) && snick.generic && /generic/i.test(snick.note), 'unknown flavor → clearly labelled generic estimate');
 
@@ -113,11 +113,14 @@ const pids = new Set();
 WT.PRODUCTS.forEach((x) => {
   ok(!pids.has(x.id), 'unique product id ' + x.id); pids.add(x.id);
   ok(x.brand && x.line && x.cat && x.unit && x.serv, `${x.id}: brand, product, category, serving`);
-  ok(typeof x.p === 'number' && x.p >= 0, `${x.id}: protein is a number`);
+  // protein no source showed is null (with a note saying so) — never filled in
+  ok((typeof x.p === 'number' && x.p >= 0) || (x.p === null && /protein/i.test(x.note || '')), `${x.id}: protein is a number (or null, explained)`);
   ['cal', 'c', 'f'].forEach((k) => ok(x[k] === null || (typeof x[k] === 'number' && x[k] >= 0), `${x.id}.${k} number or null (unknown)`));
-  ok(['verified', 'estimated'].includes(x.status), `${x.id}: status`);
+  ok(['verified', 'reference', 'estimated'].includes(x.status), `${x.id}: status`);
+  if (x.upc) x.upc.forEach((u) => ok(WT.lookup ? true : /^\d{12,13}$/.test(u.code) && u.from, `${x.id}: barcode ${u.code} with where it was printed`));
   ok(x.src && x.src.name && /^https:\/\//.test(x.src.url), `${x.id}: source with URL`);
-  ok(/^\d{4}-\d{2}-\d{2}$/.test(x.checked), `${x.id}: last-checked date`);
+  // a product checked against its source carries the date; one added without a check says so (null), never a fake date
+  ok(x.checked === null ? x.status === 'estimated' : /^\d{4}-\d{2}-\d{2}$/.test(x.checked), `${x.id}: last-checked date (or null for unchecked estimates)`);
   if (x.status === 'verified') ok(x.src.kind === 'manufacturer', `${x.id}: verified only from a manufacturer source`);
 });
 console.log('  products:', WT.PRODUCTS.length, '· verified:', WT.PRODUCTS.filter((x) => x.status === 'verified').length);
@@ -142,21 +145,23 @@ prod('2 Oscar Mayer beef hot dogs', 'oscar-mayer-beef-franks', 2, 'frank', 10, '
 prod('3 tablespoons Oikos Triple Zero Greek yogurt', 'oikos-triple-zero', 3, 'tbsp', 5, 'verified'); // 15 g per 150 g cup, ≈15 g per tbsp
 ok(/converted/.test(one('3 tablespoons Oikos Triple Zero Greek yogurt').note), 'tablespoon conversion is flagged as ≈');
 prod('1 Chobani Complete yogurt', 'chobani-complete-cup', 1, 'cup', 15, 'estimated');
-prod('1 serving Barilla Protein+ pasta', 'barilla-protein-plus', 1, 'serving', 17, 'verified');
-prod('1 serving Jif peanut butter', 'jif-creamy', 1, 'serving', 7, 'verified');
-prod('2 tbsp jif', 'jif-creamy', 2, 'tbsp', 7);
+prod('1 serving Barilla Protein+ pasta', 'barilla-protein-plus', 1, 'serving', 10, 'reference'); // label serving: 2 oz dry
+prod('1 serving Jif creamy peanut butter', 'jif-creamy', 1, 'serving', 7, 'verified');
+prod('2 tbsp jif creamy', 'jif-creamy', 2, 'tbsp', 7);
+amb('1 serving Jif peanut butter', ['jif-creamy']); // Jif also makes crunchy, natural, reduced fat… — asks
 prod('premier protein shake', 'premier-protein-shake', 1, 'bottle', 30, 'verified');
 ok(one('premier vanilla shake').name === 'Premier Protein Protein Shake · Vanilla', 'typed flavor shown when the source lists it');
 prod('core power', 'fairlife-core-power', 1, 'bottle', 26);
 prod('2 core power elite shakes', 'fairlife-core-power-elite', 2, 'bottle', 84);
 prod('fairlife nutrition plan', 'fairlife-nutrition-plan', 1, 'bottle', 30);
-prod('a cup of fairlife milk', 'fairlife-2-milk', 1, 'cup', 13, 'estimated');
+prod('a cup of fairlife 2% milk', 'fairlife-2-milk', 1, 'cup', 13, 'estimated');
+amb('a cup of fairlife milk', ['fairlife-2-milk']); // 2%, whole, fat free or chocolate? — asks
 prod('oikos pro', 'oikos-pro-yogurt', 1, 'cup', 20);
 prod('kraft singles', 'kraft-singles-american', 1, 'slice', 4);
 prod('2 quest cookie dough bars', 'quest-bar-cccd', 2, 'bar', 42);
 prod('kodiak power cakes', 'kodiak-power-cakes', 1, 'serving', 15);
 prod('1 pioneer pastures vanilla shake', 'pioneer-a2-shake', 1, 'bottle', 30, 'verified');
-ok(one('100 g barilla protein plus').qty === 100 && P(one('100 g barilla protein plus')) === 17, 'weight converts using label grams');
+ok(one('100 g barilla protein plus').qty === 100 && Math.abs(P(one('100 g barilla protein plus')) - 17.9) < 0.2, 'weight converts using label grams (10 g per 56 g ≈ Barilla’s 17 g per 100 g)');
 
 section('Generic words never land on a brand');
 for (const t of ['a cup of milk', 'beef hot dog', 'greek yogurt', 'protein shake', 'protein bar', 'protein pasta', 'peanut butter', 'american cheese', 'cookie dough', 'vanilla shake']) {
@@ -174,8 +179,9 @@ const om = amb('2 Oscar Mayer hot dogs', ['oscar-mayer-beef-franks', 'oscar-maye
 ok(om.qty === 2 && om.fallback && om.fallback.foodId === 'hot-dog' && P(om.fallback) === 10, 'quantity kept; generic estimate offered as a choice');
 const cand = om.candidates[0];
 ok(cand.name && cand.serving && typeof cand.p === 'number' && cand.status, 'candidates show name, serving, protein and status');
-const flav = amb('quest cookies and cream bar', ['quest-bar-cccd']);
-ok(flav.variant === 'Cookies Cream' || flav.variant === 'Cookies And Cream', 'unlisted flavor is named, not assumed: ' + flav.variant);
+prod('quest cookies and cream bar', 'quest-bar-cookies-cream', 1, 'bar', 21, 'reference'); // its own label now
+const flav = amb('quest smores bar', ['quest-bar-cccd']);
+ok(flav.variant === "S'mores", 'unlisted flavor is named the way the brand names it, not assumed: ' + flav.variant);
 const pp = amb('1 Pioneer Pastures Snickerdoodle protein shake', ['pioneer-a2-shake']);
 ok(pp.variant === 'Snickerdoodle' && pp.brand === 'Pioneer Pastures', 'Snickerdoodle is not in the data — asks (variant noted)');
 ok(one('1 Snickerdoodle protein shake').conf === 'estimated', 'no brand, no saved product → generic estimate');
@@ -227,7 +233,7 @@ N.relog(libW, N.dayKey());
 ok(libW.uses === 3 && libW.lastUsed, 'repeated logging counts uses');
 ok(N.recent().some((e) => e.name === libW.name), 'shows in recent');
 // a confident verified match is auto-saved too, without being a favorite
-const jif = one('2 tbsp jif');
+const jif = one('2 tbsp jif creamy');
 N.addItems([jif]);
 const libJ = N.remember(jif);
 ok(libJ && libJ.productId === 'jif-creamy' && !libJ.fav && libJ.status === 'verified' && libJ.source.url.includes('jif.com'), 'verified product saved with its source, not starred');
@@ -259,8 +265,10 @@ ok(/search_terms=oikos\+pro/.test(N.offUrl('oikos pro')) && /^https:\/\/world\.o
 section('Unrecognized foods are never silently logged');
 const unk = one('a plate of zorbleberries');
 ok(unk.unknown === true && !unk.per, 'unknown item flagged, no made-up protein');
-const typo = one('chiken brest');
-ok(typo.unknown && typo.suggestions.length && typo.suggestions[0].id === 'chicken-breast', 'typo → suggestion "Chicken breast" first: ' + JSON.stringify(typo.suggestions.map((s) => s.id)));
+const typo0 = one('chiken brest');
+ok(typo0.foodId === 'chicken-breast' && /Read “brest” as “breast”/.test(typo0.note) && N.confidence(typo0).level !== 'high', 'close typo → corrected, said so, never an exact match');
+const typo = one('chikkn brst');
+ok(typo.unknown && typo.suggestions.some((x) => x.id === 'chicken-breast'), 'bad typo → unknown, "Chicken breast" suggested: ' + JSON.stringify((typo.suggestions || []).map((s) => s.id)));
 const res = N.resolveAs(typo, 'chicken-breast');
 ok(!res.unknown && res.foodId === 'chicken-breast' && P(res) === 53, 'resolving a suggestion gives the estimate');
 
@@ -270,9 +278,9 @@ const today = N.dayKey();
 const yesterday = N.addDays(today, -1);
 let added = N.addItems(N.parse('2 chicken breasts, a protein shake'), today);
 ok(added.length === 2 && WT.db.nutrition.entries.length === 2, 'logged 2 entries');
-ok(N.rp(N.dayTotals(today).p) === 131, 'daily total = 106 + 25 (' + N.rp(N.dayTotals(today).p) + ')');
+ok(N.rp(N.dayTotals(today).p) === 130, 'daily total = 105 (USDA cooked breast) + 25 (' + N.rp(N.dayTotals(today).p) + ')');
 N.addItems(N.parse('3 eggs'), yesterday);
-ok(N.entriesFor(yesterday).length === 1 && N.rp(N.dayTotals(yesterday).p) === 18, 'past day logged separately');
+ok(N.entriesFor(yesterday).length === 1 && N.rp(N.dayTotals(yesterday).p) === 19, 'past day logged separately (3 large eggs ≈ 19 g)');
 ok(N.dayTotals(N.addDays(today, -2)).n === 0, 'empty day has n = 0');
 // edit protein (sets per-unit) and quantity (scales)
 const e = added[0];
@@ -333,7 +341,7 @@ section('Migration, export and restore');
 const v3 = { version: 3, profile: { name: 'Me', unit: 'kg' }, history: [{ id: 'w1', type: 'push', title: 'Push', startedAt: '2026-10-01T17:00:00Z', exercises: [{ exId: 'db-bench-press', sets: [{ w: '40', r: '10', done: true }] }] }], customExercises: [{ id: 'c1', name: 'Mine', primary: 'chest', secondary: [], equipment: ['bw'], intensities: ['standard'], intensity: 'standard', tags: [] }], overrides: {} };
 mem['wt.data.v1'] = JSON.stringify(v3);
 WT.load();
-ok(WT.db.version === 6, 'migrated to v6');
+ok(WT.db.version === 8, 'migrated to v8');
 ok(JSON.stringify(WT.db.history) === JSON.stringify(v3.history), 'workout history byte-identical after migration');
 ok(WT.db.customExercises.length === 1 && WT.db.profile.unit === 'kg' && WT.db.profile.name === 'Me', 'custom exercises and settings kept');
 ok(Array.isArray(WT.db.nutrition.entries) && WT.db.nutrition.entries.length === 0 && WT.db.profile.proteinTarget === 150, 'empty food log + default 150 g target');

@@ -55,8 +55,30 @@
   };
   const db = () => (WT.db.health = B.normalize(WT.db.health));
   B.samples = (type) => db().samples.filter((s) => !type || s.type === type).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
-  B.hasData = () => db().samples.length > 0;
-  B.availableTypes = () => Object.keys(B.TYPES).filter((t) => db().samples.some((s) => s.type === t));
+  /**
+   * Manual entries from Progress → Body (js/analytics.js keeps them in WT.db.body: one weigh-in per day,
+   * body fat and waist among the measurements), as canonical samples. They're optional; they only fill
+   * days that have no Apple Health reading of the same type, so nothing is counted twice.
+   */
+  const MANUAL_MEASURE = { fat: 'bodyfat', waist: 'waist' };
+  B.manual = function (type) {
+    const m = (WT.db && WT.db.body) || {};
+    const noon = (d) => { const [y, mo, da] = String(d).split('-').map(Number); return new Date(y, mo - 1, da, 12).toISOString(); };
+    if (type === 'weight')
+      return (Array.isArray(m.weights) ? m.weights : []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') && +x.v > 0).map((x) => ({ type, v: x.u === 'kg' ? +x.v : +x.v * KG_PER_LB, t: noon(x.date), src: 'Manual', manual: true }));
+    const key = MANUAL_MEASURE[type];
+    if (!key) return [];
+    return (Array.isArray(m.measures) ? m.measures : []).filter((x) => x.type === key && /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') && +x.v > 0).map((x) => ({ type, v: type === 'waist' && x.u !== 'cm' ? +x.v * 2.54 : +x.v, t: noon(x.date), src: 'Manual', manual: true }));
+  };
+  /** Apple Health samples plus manual entries on days Apple Health has none, oldest first. */
+  B.points = function (type) {
+    const hk = B.samples(type);
+    const days = new Set(hk.map((x) => B.dayKey(x.t)));
+    return hk.concat(B.manual(type).filter((x) => !days.has(B.dayKey(x.t)))).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  };
+  B.hasData = () => db().samples.length > 0 || Object.keys(B.TYPES).some((t) => B.manual(t).length);
+  B.hasHealth = () => db().samples.length > 0;
+  B.availableTypes = () => Object.keys(B.TYPES).filter((t) => B.points(t).length);
 
   /* ═════════════════════ UNITS ═════════════════════ */
   const unit = () => (WT.db && WT.db.profile && WT.db.profile.unit) || 'lb';
@@ -275,6 +297,33 @@
     WT.save(true);
   };
 
+  /* ═════════════════════ SHARED WITH MANUAL BODY TRACKING ═════════════════════ */
+  /**
+   * WT.body (js/analytics.js) drives the Overview card, weight insights and Progress → Body summaries from
+   * manual weigh-ins. Extend it so a day with an Apple Health weight but no manual one shows up there too.
+   * Those entries carry `health: true` and an `hk-` id: they're read-only (delete them in Apple Health).
+   */
+  B.linkManual = function () {
+    if (!WT.body || typeof WT.body.weights !== 'function' || WT.body.manualWeights) return;
+    const manualWeights = WT.body.weights;
+    WT.body.manualWeights = manualWeights;
+    WT.body.weights = function () {
+      const m = manualWeights();
+      const have = new Set(m.map((x) => x.date));
+      const hk = {};
+      B.samples('weight').forEach((x) => {
+        const k = B.dayKey(x.t);
+        if (have.has(k)) return;
+        (hk[k] = hk[k] || { sum: 0, n: 0, at: x.t }).sum += x.v;
+        hk[k].n++;
+        hk[k].at = x.t;
+      });
+      const extra = Object.entries(hk).map(([k, d]) => ({ id: 'hk-' + k, date: k, v: d.sum / d.n, u: 'kg', at: d.at, health: true }));
+      return m.concat(extra).sort((a, b) => a.date.localeCompare(b.date) || String(a.at).localeCompare(String(b.at)));
+    };
+  };
+  B.linkManual();
+
   /* ═════════════════════ SYNC (Shortcut → GitHub Gist → Forge) ═════════════════════ */
   /** Resolve what the user pasted (gist URL, gist id, or any HTTPS URL returning the payload). */
   /**
@@ -397,7 +446,7 @@
   /** One value per local day (mean of that day's readings) — multiple weigh-ins on a day don't over-count. */
   B.daily = function (type) {
     const map = {};
-    B.samples(type).forEach((s) => {
+    B.points(type).forEach((s) => {
       const k = B.dayKey(s.t);
       (map[k] = map[k] || { k, sum: 0, n: 0, first: s.t, last: s.t }).sum += s.v;
       map[k].n++;
@@ -501,7 +550,7 @@
 
   /** Latest reading + 7/30-day averages + 30-day change for a type. */
   B.summary = function (type, now) {
-    const s = B.samples(type);
+    const s = B.points(type);
     if (!s.length) return null;
     const last = s[s.length - 1];
     const a7 = B.windowAvg(type, 7, now, 3);
@@ -595,37 +644,6 @@
     return { sessions28: ss.length, strength28: strength, strength21, perWeek, target: p.strengthPerWeek || 3, consistency: perWeek / (p.strengthPerWeek || 3), entries14: entries, missed14: missed, hardShare: rated >= 4 ? hard / rated : null, setsRecent: sets(14, 0), setsPrior: sets(28, 14) };
   };
 
-  /** Two-week sets per muscle group against weekly targets → bounded selection bias for balance. */
-  B.balance = function (now) {
-    const hist = WT.db.history.filter((s) => new Date(s.endedAt || s.startedAt).getTime() > (now ? new Date(now).getTime() : Date.now()) - 14 * DAY);
-    if (hist.filter((s) => s.type !== 'cardio').length < 3) return { bias: {}, behind: [], ahead: [], enough: false };
-    const load = WT.muscleLoad(24 * 14, now ? new Date(now).getTime() : undefined);
-    const groups = {};
-    Object.entries(WT.MUSCLES).forEach(([m, info]) => {
-      if (info.group === 'cardio') return;
-      const g = (groups[info.group] = groups[info.group] || { done: 0, target: 0 });
-      g.done += load[m] || 0;
-      g.target += WT.weeklyTarget(m) * 2;
-    });
-    // Balance is RELATIVE: each group's share of its target compared with the median group. Training
-    // less often lowers every group equally and changes nothing; only lopsided training shifts slots.
-    const bias = {}, behind = [], ahead = [];
-    const ratios = Object.fromEntries(Object.entries(groups).map(([g, v]) => [g, v.target ? v.done / v.target : 1]));
-    const sortedR = Object.values(ratios).sort((a, b) => a - b);
-    const med = sortedR.length % 2 ? sortedR[sortedR.length >> 1] : (sortedR[sortedR.length / 2 - 1] + sortedR[sortedR.length / 2]) / 2;
-    Object.entries(groups).forEach(([g, v]) => {
-      const rel = med > 0 ? ratios[g] / med : 1;
-      bias[g] = WT.clamp((1 - rel) * 2.5, -1.5, 2);
-      if (rel < 0.6) {
-        // Clearly neglected: an extra nudge so goal-priority bonuses elsewhere can't keep crowding it out.
-        bias[g] += 1;
-        behind.push({ g, done: v.done, target: v.target });
-      }
-      if (rel > 1.6) ahead.push({ g, done: v.done, target: v.target });
-    });
-    return { bias, behind, ahead, enough: true, median: med };
-  };
-
   /** Weekly strength index (100 = each lift's first week in the range) for charting against body data. */
   B.strengthIndex = function (weeks) {
     weeks = weeks || 26;
@@ -650,7 +668,7 @@
   /* ═════════════════════ INSIGHTS & ADAPTIVE PLAN ═════════════════════ */
   let cache = null;
   B.invalidate = () => (cache = null);
-  const NEUTRAL = () => ({ volumeFactor: 1, conditioning: 0, heavyBias: 1, burnoutBias: 1, holdProgression: false, resistanceFirst: false, groupBias: {} });
+  const NEUTRAL = () => ({ volumeFactor: 1, conditioning: 0, heavyBias: 1, burnoutBias: 1, holdProgression: false, resistanceFirst: false });
   const DIR_WORD = { down: 'decreasing', up: 'increasing', stable: 'stable' };
   const fmtCh = (t) => (t && t.change != null ? `${B.fmt(t.type, t.change, { delta: true })} over 4 weeks` : '');
 
@@ -688,9 +706,7 @@
     }
     const strength = B.strength(now);
     const training = B.training(now);
-    const balance = B.balance(now);
     const adjust = NEUTRAL();
-    adjust.groupBias = balance.bias;
     const findings = [];
     const explanations = [];
     const wd = B.daily('weight');
@@ -803,9 +819,8 @@
     if (scenario !== 'insufficient' && scenario !== 'fatigue') explanations.push({ id: 'body', text: summary });
     else if (!data.sufficient) explanations.push({ id: 'body', text: B.hasData() ? `Body data: not enough readings for a trend yet (${data.recentDays} day${data.recentDays === 1 ? '' : 's'} in the last 4 weeks). No body-based adjustments.` : 'Body data: none yet, so no body-based adjustments.' });
     if (fatigued) explanations.push({ id: 'fatigue', text: findings[0].text });
-    if (balance.enough && balance.behind.length) explanations.push({ id: 'balance', text: `${balance.behind.map((x) => WT.GROUPS[x.g]).join(', ')} ${balance.behind.length === 1 ? 'is' : 'are'} behind on 2-week volume (${balance.behind.map((x) => `${WT.fmtNum(Math.round(x.done))}/${x.target} sets`).join(', ')}), so ${balance.behind.length === 1 ? 'it gets' : 'they get'} more weight where the workout type allows.` });
 
-    return { scenario, title, summary, confidence, findings, explanations, adjust, trends, strength, training, balance, data, at: now.toISOString() };
+    return { scenario, title, summary, confidence, findings, explanations, adjust, trends, strength, training, data, at: now.toISOString() };
   }
 
   /** The adjustments to apply for a generator call (neutral when the user turned adaptation off). */

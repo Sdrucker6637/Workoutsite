@@ -1,13 +1,14 @@
 /* Tests for exercise demonstrations and the More options panel.
  * Serve the repo on :8765 (python3 -m http.server 8765), then: node tests/features.test.js */
 const { chromium } = require('playwright');
-const URL = process.env.URL || 'http://localhost:8765/';
+const { URL, serve } = require('./serve');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
 
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  await serve(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -121,7 +122,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await page.tap('.sheet-head [data-act="closeSheet"]');
 
   console.log('Active workout');
-  await page.evaluate(() => { WT.db.draft.exercises[0].exId = 'db-bench-press'; WT.save(true); });
+  // a plain set: the random plan may have given this slot a drop / build-up set, whose editor logs stages instead
+  await page.evaluate(() => { Object.assign(WT.db.draft.exercises[0], { exId: 'db-bench-press', intensity: 'standard' }); WT.save(true); });
   await page.goto(URL + '#/generate'); await page.waitForTimeout(200);
   await page.tap('.sticky-cta [data-act="startDraft"]');
   await page.waitForSelector('.cur');

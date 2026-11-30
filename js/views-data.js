@@ -14,7 +14,7 @@
       .filter((ex) => {
         if (q && !(ex.name.toLowerCase().includes(q) || WT.muscleName(ex.primary).toLowerCase().includes(q))) return false;
         if (f.group && WT.MUSCLES[ex.primary].group !== f.group) return false;
-        if (f.equip && !ex.equipment.includes(f.equip)) return false;
+        if (f.equip === 'none' ? !WT.isEquipmentFree(ex) : f.equip && !ex.equipment.includes(f.equip)) return false;
         if (f.cat && ex.category !== f.cat) return false;
         if (f.avail === 'mine' && (!WT.hasEquipment(ex) || WT.isRestricted(ex))) return false;
         if (f.avail === 'excluded' && !(p.excluded.includes(ex.id) || WT.isRestricted(ex))) return false;
@@ -34,7 +34,7 @@
         const excl = p.excluded.includes(ex.id) || WT.isRestricted(ex);
         return `<div class="li lib-row">${H.demo(ex.id, 'sm')}<button class="grow" style="text-align:left;min-width:0" data-act="exDetail" data-id="${ex.id}">
             <div class="ti ellipsis">${esc(ex.name)}</div>
-            <div class="su ellipsis">${WT.muscleName(ex.primary)} · ${ex.equipment.map((q) => WT.EQUIPMENT[q]).join(', ')}${excl ? ' · <span style="color:var(--danger)">Excluded</span>' : ''}</div></button>
+            <div class="su ellipsis">${WT.muscleName(ex.primary)} · ${WT.isEquipmentFree(ex) ? 'No equipment' : ex.equipment.map((q) => WT.EQUIPMENT[q]).join(', ')}${excl ? ' · <span style="color:var(--danger)">Excluded</span>' : ''}</div></button>
           <button class="icon-btn sm star ${fav ? 'on' : ''}" data-act="favToggle" data-id="${ex.id}" aria-pressed="${fav}" aria-label="Favorite">${starSvg(fav)}</button></div>`;
       })
       .join('');
@@ -49,7 +49,7 @@
       <div class="search"><span>${I('search', 16)}</span><input class="input" placeholder="Search exercises" value="${esc(f.q)}" data-in="libSearch" autocomplete="off" id="libSearch" aria-label="Search exercises"></div>
       <div class="filters">
         ${sel('group', 'Muscle', Object.entries(WT.GROUPS))}
-        ${sel('equip', 'Equipment', Object.entries(WT.EQUIPMENT))}
+        ${sel('equip', 'Equipment', [['none', 'No equipment']].concat(Object.entries(WT.EQUIPMENT)))}
         ${sel('cat', 'Type', [['compound', 'Compound'], ['isolation', 'Isolation'], ['cardio', 'Cardio']])}
         ${sel('avail', 'Show', [['mine', 'Available to me'], ['all', 'All exercises'], ['excluded', 'Excluded'], ['custom', 'My exercises']]).replace('<option value="">Show</option>', '')}
         <button class="chip sm ${f.fav ? 'on' : ''}" data-act="libFav" style="height:32px">${I('star', 13)}Favorites</button>
@@ -120,11 +120,13 @@
               <div><div class="k">Recommended</div><div class="v">${ex.sets} × ${ex.repMin}–${ex.repMax}${unitTxt}</div></div>
               <div><div class="k">Rest</div><div class="v">${ex.rest ? WT.fmtClock(ex.rest) : '—'}</div></div>
               <div><div class="k">Level</div><div class="v">${WT.cap(ex.difficulty)}</div></div>
-              <div><div class="k">Equipment</div><div class="v">${ex.equipment.map((q) => WT.EQUIPMENT[q]).join(', ')}</div></div>
+              <div><div class="k">Equipment</div><div class="v">${WT.isEquipmentFree(ex) ? 'None' : ex.equipment.filter((q) => q !== 'bw').map((q) => WT.EQUIPMENT[q]).join(', ')}</div></div>
               <div><div class="k">Type</div><div class="v">${WT.cap(ex.category)}</div></div>
               <div><div class="k">Intensity</div><div class="v row wrap" style="gap:4px 10px">${ex.intensities.filter((k) => k !== 'standard').map((k) => H.intensity(k)).join('') || '<span class="t3">Standard only</span>'}</div></div>
             </div>
             ${WT.isRestricted(ex) ? `<div class="callout warn mt16">${I('ban', 15)}<span>Blocked by your restrictions in Settings.</span></div>` : ''}
+            ${variationsHtml(ex)}
+            ${notesHtml(ex)}
             ${historyHtml}`,
           foot: `<button class="btn btn-plain btn-sm" data-act="exEdit" data-id="${id}">Edit</button>
             <button class="btn btn-plain btn-sm" data-act="exExclude" data-id="${id}" ${excl ? '' : 'style="color:var(--danger)"'}>${excl ? 'Include' : 'Exclude'}</button>
@@ -138,6 +140,54 @@
       },
       { wide: true }
     );
+  };
+  /** Modifications (same exercise) and progressions (next exercise down / up) in the detail sheet. */
+  function variationsHtml(ex) {
+    const mods = (ex.mods || []).slice().sort((a, b) => a.level - b.level);
+    const link = (id, label) => (id && WT.ex(id) ? `<button class="btn-link" data-act="exDetail" data-id="${id}">${esc(WT.ex(id).name)}</button> <span class="t3">${label}</span>` : '');
+    const prog = [link(ex.easier, 'easier'), link(ex.harder, 'harder')].filter(Boolean).join('<span class="t3"> · </span>');
+    if (!mods.length && !prog) return '';
+    return `<div class="section-title mt32"><h2>Variations</h2>${WT.isEquipmentFree(ex) ? '<span class="footnote t3">No equipment</span>' : ''}</div>
+      ${mods.length ? `<div class="list inset">${mods.map((m) => H.li({ title: `${esc(m.name)} ${m.level < 0 ? '<span class="lvl easier">Easier</span>' : m.level > 0 ? '<span class="lvl harder">Harder</span>' : ''}${m.wrist ? '<span class="lvl">Wrist-friendly</span>' : ''}${m.needs ? `<span class="lvl">Uses a ${esc(WT.EQUIPMENT[m.needs].toLowerCase())}</span>` : ''}`, sub: esc(m.cue) })).join('')}</div>` : ''}
+      ${prog ? `<p class="footnote mt12">Progressions: ${prog}</p>` : ''}`;
+  }
+  /** What Forge has learned about this exercise from your notes, and a place to add a standing note. */
+  function notesHtml(ex) {
+    const prefs = WT.learnedPrefs();
+    const eff = WT.prefEffect(ex, prefs);
+    const mine = WT.db.learn.notes.filter((n) => n.exId === ex.id);
+    return `<div class="section-title mt32"><h2>Your notes</h2></div>
+      ${eff.reasons.length ? `<div class="list inset">${eff.reasons.map((r) => H.li({ lead: `<span class="t3">${I('note', 15)}</span>`, title: esc(r) })).join('')}</div><p class="footnote t3 mt8">${eff.avoid ? 'Not suggested in generated workouts for now.' : 'Generated workouts take this into account.'} Manage in Settings → Learned from notes.</p>` : `<p class="footnote t3">Notes you write about this exercise — here or during a workout — shape future workouts: comfort, difficulty, what you enjoy.</p>`}
+      ${mine.length ? `<div class="list inset mt12">${mine.map((n) => H.li({ title: esc(n.text), sub: WT.fmtRelDay(n.at), trail: `<button class="icon-btn sm" data-act="exNoteDelete" data-id="${n.id}" aria-label="Delete note">${I('x', 15)}</button>` })).join('')}</div>` : ''}
+      <div class="row mt12" style="gap:8px"><input class="input" id="exNoteIn" placeholder="e.g. Hard on my wrists · Too easy · Love these" data-ex="${ex.id}"><button class="btn btn-secondary" data-act="exNoteAdd" data-id="${ex.id}">Add</button></div>`;
+  }
+  A.exNoteAdd = (d) => {
+    const el = document.getElementById('exNoteIn');
+    const text = el && el.value.trim();
+    if (!text) return WT.toast('Write a note first', 'error');
+    WT.db.learn.notes.push({ id: WT.uid(), exId: d.id, text, at: new Date().toISOString() });
+    WT.save();
+    const n = WT.parseNote(text, { exId: d.id }).length;
+    WT.toast(n ? 'Noted — future workouts will adapt' : 'Note saved');
+    WT.refreshSheet();
+  };
+  A.exNoteDelete = (d) => {
+    WT.db.learn.notes = WT.db.learn.notes.filter((n) => n.id !== d.id);
+    WT.save();
+    WT.refreshSheet();
+    if (WT.ui.route === 'settings') WT.rerender();
+  };
+  A.forgetSignal = (d) => {
+    const l = WT.db.learn;
+    if (!l.forgotten.includes(d.k)) l.forgotten.push(d.k);
+    WT.save();
+    WT.rerender();
+    WT.toast('Forgotten — it won’t affect workouts');
+  };
+  A.forgetReset = () => {
+    WT.db.learn.forgotten = [];
+    WT.save();
+    WT.rerender();
   };
   A.saveVideo = (d) => {
     const url = document.getElementById('vidUrl').value.trim();
@@ -333,7 +383,7 @@
           })
           .join('');
         return `<div class="section" style="margin-top:28px;${e.skipped ? 'opacity:.5' : ''}">
-          <div class="row between base"><button class="headline" data-act="exDetail" data-id="${e.exId}" style="text-align:left">${esc(e.name || (def || {}).name || e.exId)}</button>${prIds.has(e.exId) ? `<span class="badge-pr">PR</span>` : e.skipped ? '<span class="footnote t3">Skipped</span>' : ''}</div>
+          <div class="row between base"><button class="headline" data-act="exDetail" data-id="${e.exId}" style="text-align:left">${esc(def ? WT.itemName(e) : e.name || e.exId)}</button>${prIds.has(e.exId) ? `<span class="badge-pr">PR</span>` : e.skipped ? '<span class="footnote t3">Skipped</span>' : ''}</div>
           <div class="row wrap footnote t2 mt4" style="gap:4px 12px">${e.intensity && e.intensity !== 'standard' && WT.INTENSITY_INFO[e.intensity] ? H.intensity(e.intensity) : ''}<span class="tnum">Target ${WT.STAGED[e.intensity] ? `${e.targetSets || '?'} × ${e.stageCount || '?'} stages` : `${e.targetSets || '?'} × ${e.repMin}–${e.repMax}`}</span>${e.effort ? `<span>${{ easy: 'Felt easy', good: 'Felt solid', hard: 'Felt hard' }[e.effort]}</span>` : ''}</div>
           ${rows ? `<table class="table mt8"><tbody>${rows}</tbody></table>` : ''}
           ${e.notes ? `<p class="footnote t2 mt8">${esc(e.notes)}</p>` : ''}</div>`;
@@ -358,8 +408,8 @@
   }
   A.histMenu = (d) =>
     WT.openSheet(() => ({
-      title: 'Workout',
-      body: `<div class="list inset">${H.li({ act: 'histNotes', attrs: `data-id="${d.id}"`, title: 'Edit notes' })}${H.li({ act: 'histDelete', attrs: `data-id="${d.id}"`, title: 'Delete workout', cls: 'danger' })}</div>`,
+      title: WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? 'Run' : 'Workout',
+      body: `<div class="list inset">${WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? H.li({ act: 'runEdit', attrs: `data-id="${d.id}"`, title: 'Edit run', sub: 'Distance, time, date, effort and notes' }) : ''}${H.li({ act: 'histNotes', attrs: `data-id="${d.id}"`, title: 'Edit notes' })}${H.li({ act: 'histDelete', attrs: `data-id="${d.id}"`, title: 'Delete workout', cls: 'danger' })}</div>`,
     }));
   A.histRepeat = (d) => {
     const s = WT.db.history.find((x) => x.id === d.id);
@@ -406,93 +456,21 @@
     }, true);
   };
 
-  /* ═════════════════════ PROGRESS ═════════════════════ */
-  V.progress = function () {
-    const st = WT.stats();
-    const u = WT.db.profile.unit;
-    const tabs = [['strength', 'Strength'], ['frequency', 'Frequency'], ['volume', 'Volume'], ['body', 'Body']];
-    if (!st.count && !WT.ui.prog.tab && WT.health.hasData()) WT.ui.prog.tab = 'body';
-    const tab = WT.ui.prog.tab || 'strength';
-    if (tab === 'body')
-      return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Body composition from Apple Health, alongside your training.</p></div>
-        ${H.seg(tabs, tab, 'progTab', '', 'full')}<div class="mt24">${WT.bodyView()}</div></div>`;
-    if (!st.count) return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Charts appear after your first workout. Everything here comes from sets you’ve logged.</p></div>${H.seg(tabs, tab, 'progTab', '', 'full')}<div class="mt24"><a class="btn btn-primary btn-lg" href="#/generate">${I('sparkles', 18)}Generate workout</a></div></div>`;
-    const tracked = WT.trackedExercises().filter((t) => WT.trackType(t.ex) !== 'cardio');
-    if (!WT.ui.prog.ex || !tracked.find((t) => t.ex.id === WT.ui.prog.ex)) WT.ui.prog.ex = tracked[0] ? tracked[0].ex.id : null;
-    const ex = WT.ui.prog.ex && WT.ex(WT.ui.prog.ex);
-    const hist = ex ? WT.exerciseHistory(ex.id) : [];
-    const pr = ex ? WT.personalRecords(ex.id) : null;
-    const loaded = hist.some((h) => h.metrics.topWeight > 0);
-
-    let top;
-    if (tab === 'strength') {
-      let delta = '';
-      if (hist.length > 1 && loaded) {
-        const ch = Math.round(hist[hist.length - 1].metrics.e1rm - hist[0].metrics.e1rm);
-        delta = `<span class="${ch > 0 ? 'accent' : 't3'} strong">${ch > 0 ? '+' : ''}${ch} ${u}</span> <span class="t3">since ${WT.fmtDate(hist[0].date, { month: 'short', day: 'numeric' })}</span>`;
-      }
-      top = ex
-        ? `<div class="row between wrap" style="gap:10px"><select class="pill-select" data-in="progEx" aria-label="Exercise">${tracked.map((t) => `<option value="${t.ex.id}" ${t.ex.id === ex.id ? 'selected' : ''}>${esc(t.ex.name)}</option>`).join('')}</select><span class="footnote tnum">${delta}</span></div>
-           <div class="footnote t3 mt16">${loaded ? 'Estimated 1-rep max' : 'Best reps'}</div>
-           <div id="progChart" class="mt8"></div>
-           <div class="summary mt24">
-             ${pr.heaviest ? `<div class="metric"><div class="v">${WT.fmtNum(pr.heaviest.w)}<small>× ${pr.heaviest.r}</small></div><div class="k">Heaviest set</div></div>` : `<div class="metric"><div class="v">${pr.reps ? pr.reps.r : '—'}</div><div class="k">Most reps</div></div>`}
-             ${pr.e1rm ? `<div class="metric"><div class="v">${WT.fmtNum(Math.round(pr.e1rm.v))}<small>${u}</small></div><div class="k">Best est. 1RM</div></div>` : '<div></div>'}
-             <div class="metric"><div class="v">${hist.length}</div><div class="k">Sessions</div></div>
-           </div>`
-        : `<p class="t2">Log a strength exercise to see its progression.</p>`;
-    } else if (tab === 'frequency') {
-      top = `<div class="row between base"><span class="footnote t3">Workouts per week</span><span class="footnote t2 tnum">${WT.fmtNum(WT.round(st.avgPerWeek, 1))} per week on average</span></div><div id="weeksChart" class="mt12"></div>`;
-    } else {
-      const thisW = st.weeks[st.weeks.length - 1].volume, lastW = st.weeks[st.weeks.length - 2].volume;
-      top = `<div class="row between base"><span class="footnote t3">Volume per week (${u})</span><span class="footnote t2 tnum">This week ${WT.fmtNum(thisW)} · last ${WT.fmtNum(lastW)}</span></div><div id="volChart" class="mt12"></div>`;
-    }
-
-    const groupRows = Object.entries(st.groupSets)
-      .filter(([g]) => g !== 'cardio')
-      .map(([g, v]) => ({ g, perWeek: v / (30 / 7), target: Object.keys(WT.MUSCLES).filter((m) => WT.MUSCLES[m].group === g).reduce((a, m) => a + WT.weeklyTarget(m), 0) }));
-    const maxG = Math.max(...groupRows.map((r) => Math.max(r.perWeek, r.target)), 1);
-
-    return `<div class="page">
-      <div class="head"><h1 class="large-title">Progress</h1><p class="sub tnum">${plural(st.count, 'workout')} · ${WT.fmtNum(st.totalSets)} sets · ${st.totalVolume >= 10000 ? WT.fmtNum(Math.round(st.totalVolume / 1000)) + 'k' : WT.fmtNum(st.totalVolume)} ${u} lifted</p></div>
-      ${H.seg(tabs, tab, 'progTab', '', 'full')}
-      <div class="mt24">${top}</div>
-      <section class="section">
-        <div class="section-title"><h2>Personal records</h2></div>
-        ${st.prs.length ? `<div class="list inset">${st.prs.slice(0, 6).map((r) => H.li({ href: `#/history/${r.sessionId}`, title: esc((WT.ex(r.exId) || {}).name || r.exId), sub: `${r.kind} · ${WT.fmtDate(r.date, { month: 'short', day: 'numeric' })}`, trail: `<span class="strong tnum">${esc(r.value)}</span>` })).join('')}</div>` : `<p class="t2">Beat a previous best and it will be recorded here.</p>`}
-      </section>
-      <section class="section">
-        <div class="section-title"><h2>Weekly sets by muscle group</h2><span class="footnote t3">Last 30 days</span></div>
-        ${groupRows.map((r) => `<div class="bar-row"><span>${WT.GROUPS[r.g]}</span><div class="track"><i style="width:${(r.perWeek / maxG) * 100}%"></i><span class="tgt" style="left:${(r.target / maxG) * 100}%" title="Target ${r.target}"></span></div><span class="tnum t2" style="text-align:right">${WT.fmtNum(WT.round(r.perWeek, 1))} <span class="t3">/ ${r.target}</span></span></div>`).join('')}
-        <p class="footnote t3 mt8">Marker shows your weekly target, higher for priority muscles.</p>
-      </section></div>`;
-  };
-  V.progressAfter = function () {
-    if (WT.ui.prog.tab === 'body') return WT.bodyAfter();
-    const st = WT.stats();
-    const u = WT.db.profile.unit;
-    const wEl = document.getElementById('weeksChart');
-    if (wEl)
-      WT.barChart(wEl, st.weeks.map((w, i) => ({ label: i % 2 === 1 ? WT.fmtDate(w.start, { month: 'short', day: 'numeric' }) : '', value: w.count, highlight: i === 11, tip: `<b>${plural(w.count, 'workout')}</b><br><span class="faint">Week of ${WT.fmtDate(w.start, { month: 'short', day: 'numeric' })}</span>` })), { ref: WT.db.profile.strengthPerWeek, refLabel: 'Goal', height: 220 });
-    const vEl = document.getElementById('volChart');
-    if (vEl) WT.barChart(vEl, st.weeks.map((w, i) => ({ label: i % 2 === 1 ? WT.fmtDate(w.start, { month: 'short', day: 'numeric' }) : '', value: w.volume, highlight: i === 11, tip: `<b>${WT.fmtNum(w.volume)} ${u}</b><br><span class="faint">${plural(w.sets, 'set')} · week of ${WT.fmtDate(w.start, { month: 'short', day: 'numeric' })}</span>` })), { height: 220 });
-    const pEl = document.getElementById('progChart');
-    if (pEl && WT.ui.prog.ex) {
-      const ex = WT.ex(WT.ui.prog.ex);
-      const tt = WT.trackType(ex);
-      const hist = WT.exerciseHistory(ex.id);
-      const loaded = hist.some((h) => h.metrics.topWeight > 0);
-      WT.lineChart(pEl, hist.map((h) => { const y = loaded ? Math.round(h.metrics.e1rm) : h.metrics.bestReps; return { x: h.date, y, tip: `<b>${WT.fmtNum(y)} ${loaded ? u : 'reps'}</b> · ${WT.fmtDate(h.date, { month: 'short', day: 'numeric' })}<br><span class="faint">${WT.fmtSets(h.sets, tt, ex)}</span>` }; }), { height: 220 });
-      if (hist.length === 1) pEl.insertAdjacentHTML('beforeend', '<p class="footnote t3" style="text-align:center">The line starts after your next session.</p>');
-    }
-  };
-  WT.I.progEx = (el, ev) => {
+  /* Progress lives in views-progress.js */
+  WT.I.pfFdcKey = (el, ev) => {
     if (ev.type !== 'change') return;
-    WT.ui.prog.ex = el.value;
-    WT.rerender();
+    WT.db.profile.fdcKey = String(el.value || '').trim();
+    WT.save();
+    WT.toast(WT.db.profile.fdcKey ? 'USDA key saved on this device' : 'Using the shared DEMO_KEY');
   };
-  A.progTab = (d) => {
-    WT.ui.prog.tab = d.v;
+  A.clearFoodCache = () =>
+    WT.confirm('Clear foods found online?', 'They’ll no longer show up in offline search. Foods you logged stay in your diary and My foods.', 'Clear', () => {
+      WT.lookup.clearCache();
+      WT.rerender();
+    });
+  A.pfBodyUnit = (d) => {
+    WT.db.profile[d.k] = d.v;
+    WT.save();
     WT.rerender();
   };
 
@@ -523,10 +501,10 @@
         ${H.li({ title: 'Randomize intensity', sub: 'Assign each exercise independently', trail: H.toggle(p.intensityRandom !== false, 'pfIntRandom') })}
         ${
           p.intensityRandom !== false
-            ? block(`${H.oddsBar(odds)}<div class="mt8">${['heavy', 'regular', 'burnout', 'standard'].map((k) => `<div class="odds-row"><span class="int ${k}">${WT.INTENSITY_INFO[k].name}</span><input class="range" type="range" min="0" max="60" step="1" value="${odds[k]}" data-in="pfOdds" data-k="${k}" aria-label="${k} odds"><span class="tnum footnote t2" style="text-align:right" id="odds-${k}">${H.pct(odds, k)}%</span></div>`).join('')}</div>`)
-            : `${H.li({ title: '<span class="int heavy">Heavy per workout</span>', trail: H.stepper(p.intensityFixed.heavy, 'pfFixed', 'heavy', 0, 6) })}${H.li({ title: '<span class="int burnout">Burnout per workout</span>', trail: H.stepper(p.intensityFixed.burnout, 'pfFixed', 'burnout', 0, 6) })}`
+            ? block(`${H.oddsBar(odds)}<div class="mt8">${['heavy', 'regular', 'burnout', 'standard', 'drop', 'buildup'].map((k) => `<div class="odds-row"><span class="int ${k}">${WT.INTENSITY_INFO[k].name}</span><input class="range" type="range" min="0" max="60" step="1" value="${odds[k]}" data-in="pfOdds" data-k="${k}" aria-label="${k} odds"><span class="tnum footnote t2" style="text-align:right" id="odds-${k}">${H.pct(odds, k)}%</span></div>`).join('')}</div>`)
+            : `${H.li({ title: '<span class="int heavy">Heavy per workout</span>', trail: H.stepper(p.intensityFixed.heavy, 'pfFixed', 'heavy', 0, 6) })}${H.li({ title: '<span class="int burnout">Burnout per workout</span>', trail: H.stepper(p.intensityFixed.burnout, 'pfFixed', 'burnout', 0, 6) })}${H.li({ title: '<span class="int drop">Drop sets per workout</span>', trail: H.stepper(+p.intensityFixed.drop || 0, 'pfFixed', 'drop', 0, 3) })}${H.li({ title: '<span class="int buildup">Build-up sets per workout</span>', trail: H.stepper(+p.intensityFixed.buildup || 0, 'pfFixed', 'buildup', 0, 3) })}`
         }
-        ${H.li({ title: 'Allow burnout sets', trail: H.toggle(p.burnouts, 'pfToggle', 'data-k="burnouts"') })}`, p.intensityRandom !== false ? 'Heavy favours compound lifts early in a workout; burnout favours isolation work near the end. Exercises unsuited to a category never receive it. <button class="btn-link" data-act="pfOddsReset">Reset</button>' : 'The rest are regular.', 'intensity')}
+        ${H.li({ title: 'Allow burnout sets', trail: H.toggle(p.burnouts, 'pfToggle', 'data-k="burnouts"') })}`, p.intensityRandom !== false ? 'Heavy and build-up sets favour compound lifts early in a workout; burnout and drop sets favour isolation work near the end and are never put on spinal-loading, explosive or free-weight squat / hinge lifts. Drop and build-up sets need a weighted exercise, appear at most once or twice per workout, and a workout never stacks too many techniques. Set any slider to 0 to turn that type off. <button class="btn-link" data-act="pfOddsReset">Reset</button>' : 'The rest are regular.', 'intensity')}
       ${grp('Equipment', block(H.chipGroup(WT.EQUIPMENT, p.equipment, 'pfEquip', 'sm')) + `
         ${H.li({ title: 'Lightest dumbbell', trail: num('min', p.dumbbells.min, 2.5, 'dumbbells') })}
         ${H.li({ title: 'Heaviest dumbbell', trail: num('max', p.dumbbells.max, 2.5, 'dumbbells') })}
@@ -534,6 +512,7 @@
         ${H.li({ title: '2.5 lb in-between weights', trail: H.toggle(p.dumbbells.microLoad, 'pfMicro') })}
         ${H.li({ title: 'Cable stack increment', trail: num('cableStep', p.cableStep, 1) })}`, 'Weight suggestions only use dumbbells you own.')}
       ${grp('Muscles', block(`<div class="label" style="margin-bottom:10px">Prioritize</div>${H.chipGroup(muscles, p.prioritize, 'pfPrio', 'sm')}`) + block(`<div class="label" style="margin-bottom:10px">Avoid</div>${H.chipGroup(muscles, p.avoidMuscles, 'pfAvoid', 'avoid sm')}`))}
+      ${grp('Learned from notes', learnedHtml(), 'Forge reads the notes you leave on exercises and workouts — locally, nothing is sent anywhere. Temporary things (sore today) fade within days; ongoing limits stay until you note they’re better. A later note overrides an earlier one.', 'learned')}
       ${grp('Restrictions', Object.entries(WT.RESTRICTION_TAGS).map(([k, v]) => H.li({ title: esc(v), trail: H.toggle(p.restrictions.includes(k), 'toggleRestriction', `data-k="${k}"`) })).join('') + H.li({ act: 'openExcluded', title: 'Excluded exercises', trail: `<span class="footnote t2">${p.excluded.length}</span>`, chev: true }))}
       ${grp('Rest timer', `
         ${H.li({ title: '<span class="int heavy">Heavy</span>', trail: num('heavy', p.rest.heavy, 5, 'rest') })}
@@ -543,14 +522,27 @@
         ${H.li({ title: 'Sound and vibration', trail: H.toggle(p.timerSound, 'pfToggle', 'data-k="timerSound"') })}`, 'In seconds.')}
       ${grp('Nutrition', `
         ${H.li({ title: 'Daily protein target', sub: `Flexible: about ${WT.nut ? WT.nut.band(p.proteinTarget || 150).lo + '–' + WT.nut.band(p.proteinTarget || 150).hi : ''} g counts as on target`, trail: `<span class="row" style="gap:6px"><input class="input tnum" style="width:84px;text-align:right;height:34px" type="number" inputmode="numeric" min="20" max="400" step="5" data-in="pfProtein" value="${p.proteinTarget || 150}" aria-label="Daily protein target in grams"><span class="footnote t3">g</span></span>` })}
-        ${H.li({ title: 'Show calories, carbs and fat', sub: 'Secondary estimates — no targets', trail: H.toggle(p.showMacros !== false, 'pfToggleOn', 'data-k="showMacros"') })}
-        ${H.li({ title: 'Protein on Home', trail: H.toggle(p.homeProtein !== false, 'pfToggleOn', 'data-k="homeProtein"') })}
-        ${H.li({ act: 'foodMine', title: 'My foods', sub: 'Saved foods and favorites', trail: `<span class="footnote t2">${(WT.db.nutrition.foods || []).length}</span>`, chev: true })}`, 'Food logging is independent of workouts. Every value is an estimate.', 'nutrition')}
+        ${H.li({ act: 'foodTargets', title: 'Calories, carbs and fat', sub: (() => { const t = WT.nut.targets(); return t.cal ? `${WT.fmtNum(t.cal)} cal · ${t.c} g carbs · ${t.f} g fat` : 'No calorie target set'; })(), chev: true })}
+        ${H.li({ title: 'Nutrition on Home', sub: 'Calories and protein for today', trail: H.toggle(p.homeProtein !== false, 'pfToggleOn', 'data-k="homeProtein"') })}
+        ${H.li({ title: 'Online food lookup', sub: 'Search USDA FoodData Central and Open Food Facts, and look up barcodes. Free; logging never needs it.', trail: H.toggle(p.onlineLookup !== false, 'pfToggleOn', 'data-k="onlineLookup"') })}
+        ${p.onlineLookup !== false ? H.li({ title: 'USDA API key (optional)', sub: `${p.fdcKey ? 'Your own key — stored only in this browser, never in backups.' : 'Using the shared DEMO_KEY (about 30 searches an hour). A free personal key from api.data.gov raises that to 1,000.'} <a class="btn-link" href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">Get a key</a>`, trail: `<input class="input" style="width:150px;height:34px" type="password" autocomplete="off" data-in="pfFdcKey" value="${esc(p.fdcKey || '')}" placeholder="DEMO_KEY" aria-label="USDA API key">` }) : ''}
+        ${WT.lookup ? H.li({ act: 'clearFoodCache', title: 'Foods found online', sub: `${WT.lookup.cacheStats().items} saved on this device for offline search · tap to clear`, trail: `<span class="t3">${I('trash', 15)}</span>` }) : ''}
+        ${WT.nut.coverage ? (() => { const c = WT.nut.coverage(); return H.li({ act: 'foodCoverage', title: 'Branded coverage', sub: `${c.complete + c.partial} of ${c.lines} branded products have a label on this device${c.userOnly ? ` · ${c.userOnly} from your own labels` : ''}`, chev: true }); })() : ''}
+        ${H.li({ act: 'foodMine', title: 'My foods', sub: 'Saved foods, saved meals and learned matches', trail: `<span class="footnote t2">${(WT.db.nutrition.foods || []).length + (WT.db.nutrition.meals || []).length}</span>`, chev: true })}`, 'Values are tagged by source: manufacturer, USDA or restaurant reference data, your own, or estimates.', 'nutrition')}
+      ${grp('Body', `
+        ${H.li({ title: 'Body weight unit', trail: H.seg([['lb', 'lb'], ['kg', 'kg']], p.bodyUnit || 'lb', 'pfBodyUnit', 'bodyUnit', '') })}
+        ${H.li({ title: 'Measurement unit', trail: H.seg([['in', 'in'], ['cm', 'cm']], p.lengthUnit || 'in', 'pfBodyUnit', 'lengthUnit', '') })}
+        ${H.li({ act: 'logWeight', title: 'Log weight', sub: 'Optional — nothing in Forge requires it', chev: true })}`, 'Weigh-ins and measurements show in Progress → Body.', 'body')}
       ${WT.bodySettingsGroup()}
+      ${grp('Recommendations & achievements', `
+        ${H.li({ title: 'Learn from my workouts', sub: 'Exercises you skip come up less, types you prefer and how long you usually train shape suggestions. Calculated on this device only.', trail: H.toggle(p.adaptive !== false, 'pfToggleOn', 'data-k="adaptive"') })}
+        ${H.li({ title: 'Achievements', sub: 'Milestones for consistency, progress and variety', trail: H.toggle(p.achievements !== false, 'pfToggleOn', 'data-k="achievements"') })}
+        ${p.achievements !== false ? H.li({ title: 'Celebrate new achievements', sub: 'A small notification when one is earned', trail: H.toggle(p.achCelebrate !== false, 'pfToggleOn', 'data-k="achCelebrate"') }) : ''}
+        ${p.achievements !== false ? H.li({ href: '#/achievements', title: 'View achievements', trail: `<span class="footnote t2">${WT.ach.counts().earned} / ${WT.ach.counts().total}</span>`, chev: true }) : ''}`, 'Nothing about your training or meals leaves this device.')}
       ${grp('Data', `
         ${H.li({ act: 'exportJson', title: 'Export backup', sub: `Last backup: ${p.lastBackup ? WT.fmtRelDay(p.lastBackup) : 'never'}`, trail: `<span class="t3">${I('download', 16)}</span>` })}
         <label class="li" style="cursor:pointer"><div class="grow"><div class="ti">Import or restore</div><div class="su">From a Forge JSON backup</div></div><span class="t3">${I('upload', 16)}</span><input type="file" accept="application/json,.json" data-in="importFile" hidden></label>
-        ${H.li({ act: 'resetAll', title: 'Erase all data', cls: 'danger' })}`, `<span id="storageInfo">${plural(WT.db.history.length, 'workout')} and ${plural(WT.db.nutrition.entries.length, 'food entry').replace('entrys', 'entries')} stored on this device. Backups include both. No account, no server.</span>`)}
+        ${H.li({ act: 'resetAll', title: 'Erase all data', cls: 'danger' })}`, `<span id="storageInfo">${plural(WT.db.history.length, 'workout')}, ${plural(WT.db.nutrition.entries.length, 'food entry').replace('entrys', 'entries')} and ${plural((WT.db.meals.favorites || []).length, 'saved recipe')} stored on this device. Backups include workouts, runs, food, meal ideas and achievements. No account, no server.</span>`)}
       ${grp('About', `
         ${(() => {
           const M = WT.MEDIA, n = M.counts(), S = M.sources, total = Object.keys(M.map).length;
@@ -564,6 +556,33 @@
       ${grp('Install on iPhone', block(`<p class="t2" style="line-height:1.6">Open the site in Safari, tap Share, then <span class="strong" style="color:var(--text)">Add to Home Screen</span>. It runs full-screen and works offline. The home-screen app keeps its own storage, so export a backup before switching.</p>`))}
     </div>`;
   };
+  function trialsHtml() {
+    return Object.entries(WT.db.learn.trials || {})
+      .sort((a, b) => new Date(b[1].at) - new Date(a[1].at))
+      .map(([k, v]) => {
+        const [j, exId, mod] = k.split('|');
+        const ex = WT.ex(exId);
+        if (!ex) return '';
+        const m = WT.modOf(ex, mod);
+        return H.li({ title: `${v.ok ? 'Works' : 'Doesn’t work'} for your ${esc(WT.JOINT_NAMES[j] || j)}: ${esc(ex.name)}${m ? ' · ' + esc(m.name.toLowerCase()) : ''}`, sub: `Your answer · ${WT.fmtRelDay(v.at)}`, trail: `<button class="btn btn-plain btn-sm" data-act="forgetTrial" data-k="${esc(k)}">Forget</button>` });
+      })
+      .join('');
+  }
+  A.forgetTrial = (d) => {
+    delete WT.db.learn.trials[d.k];
+    WT.save();
+    WT.rerender();
+  };
+  function learnedHtml() {
+    const sig = WT.learnedSignals().slice().reverse();
+    const forgotten = WT.db.learn.forgotten.length;
+    const trials = trialsHtml();
+    if (!sig.length && !trials) return H.li({ title: '<span class="t2">Nothing yet</span>', sub: 'Try a note like “push-ups are tough on my wrists” or “too easy” on an exercise.' }) + (forgotten ? H.li({ act: 'forgetReset', title: `Restore ${plural(forgotten, 'forgotten item')}` }) : '');
+    return trials + sig.slice(0, 30).map((s) => {
+      const d = WT.describeSignal(s);
+      return H.li({ title: esc(d.title), sub: `“${esc(d.quote)}” · ${d.dur} · ${WT.fmtRelDay(s.date)}`, trail: `<button class="btn btn-plain btn-sm" data-act="forgetSignal" data-k="${esc(s.key)}">Forget</button>` });
+    }).join('') + (forgotten ? H.li({ act: 'forgetReset', title: `Restore ${plural(forgotten, 'forgotten item')}` }) : '');
+  }
   V.settingsAfter = async function () {
     const el = document.getElementById('storageInfo');
     if (el && navigator.storage && navigator.storage.persisted) {
@@ -604,7 +623,7 @@
     odds[el.dataset.k] = +el.value;
     WT.save();
     WT.ui.gen = null;
-    ['heavy', 'regular', 'burnout', 'standard'].forEach((k) => {
+    ['heavy', 'regular', 'burnout', 'standard', 'drop', 'buildup'].forEach((k) => {
       const o = document.getElementById('odds-' + k);
       if (o) o.textContent = WT.h.pct(odds, k) + '%';
     });
@@ -729,13 +748,14 @@
         title: 'Restore backup',
         body: `<p class="t2">This backup contains ${plural(data.history.length, 'workout')}, ${plural((data.customExercises || []).length, 'custom exercise')} ${((data.nutrition && data.nutrition.entries) || []).length} food ${((data.nutrition && data.nutrition.entries) || []).length === 1 ? 'entry' : 'entries'} and ${plural(((data.nutrition && data.nutrition.foods) || []).length, 'saved product')}${((data.health && data.health.samples) || []).length ? `, plus ${data.health.samples.length} Apple Health measurements` : ''}.</p>
           <div class="list inset mt16">
-            ${H.li({ act: 'doImport', attrs: 'data-mode="merge"', title: 'Merge', sub: 'Add workouts, food entries and saved products that aren’t here yet. Keeps your settings.' })}
+            ${H.li({ act: 'doImport', attrs: 'data-mode="merge"', title: 'Merge', sub: 'Add workouts, runs, food entries, saved products, custom ingredients and saved recipes that aren’t here yet. Keeps your settings.' })}
             ${H.li({ act: 'doImport', attrs: 'data-mode="replace"', title: 'Replace everything', sub: 'Restore exactly as backed up.', cls: 'danger' })}
           </div>`,
       }));
       A.doImport = (d) => {
         try {
           WT.importData(text, d.mode);
+          if (WT.ach) WT.ach.check({ silent: true }); // milestones in imported history keep their dates, without fanfare
           WT.applyTheme();
           WT.ui.gen = null;
           WT.closeSheet(true);
