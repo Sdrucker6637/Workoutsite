@@ -1,0 +1,55 @@
+# Builds and signs the "Forge Health Sync" Apple Shortcut on a macOS runner.
+# iOS only imports signed shortcuts, and Apple's signing tool (`shortcuts sign`) exists only on macOS.
+# Runs when the generator changes; commits the signed file (or the signing error) back to the branch.
+# Free for public repositories. The shortcut contains no token (it is asked for when you add it).
+name: Sign Apple Shortcut
+
+on:
+  push:
+    paths:
+      - 'tools/shortcut/**'
+      - '.github/workflows/sign-shortcut.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned shortcut
+        run: node tools/shortcut/build.js
+
+      - name: Sign
+        id: sign
+        continue-on-error: true
+        run: |
+          mkdir -p shortcuts
+          sw_vers > shortcuts/SIGNING-LOG.txt
+          set -o pipefail
+          shortcuts sign --mode anyone \
+            --input tools/shortcut/Forge-Health-Sync.unsigned.shortcut \
+            --output shortcuts/Forge-Health-Sync.shortcut 2>&1 | tee -a shortcuts/SIGNING-LOG.txt
+          test -s shortcuts/Forge-Health-Sync.shortcut
+          echo "size: $(wc -c < shortcuts/Forge-Health-Sync.shortcut) bytes" >> shortcuts/SIGNING-LOG.txt
+          echo "header: $(head -c 4 shortcuts/Forge-Health-Sync.shortcut | xxd -p)" >> shortcuts/SIGNING-LOG.txt
+          echo "result: signed" >> shortcuts/SIGNING-LOG.txt
+
+      - name: Record failure
+        if: steps.sign.outcome != 'success'
+        run: |
+          echo "result: FAILED (see above)" >> shortcuts/SIGNING-LOG.txt
+          rm -f shortcuts/Forge-Health-Sync.shortcut
+
+      - name: Commit result
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shortcuts/
+          git diff --cached --quiet && exit 0
+          git commit -m "Sign Forge Health Sync shortcut (${{ steps.sign.outcome }}) [skip ci]"
+          git push
