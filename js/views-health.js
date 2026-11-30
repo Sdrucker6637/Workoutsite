@@ -263,33 +263,46 @@
   A.bodyRange = (d) => ((ui().range = +d.v), WT.rerender());
 
   /* ───────── Setup, paste, settings ───────── */
+  // Is the signed shortcut published next to the app? null = not checked yet. Only a real file (not an
+  // HTML error page) counts, so the install link is shown only when it will work.
+  let shortcutAvail = null;
+  const SHORTCUT_FILE = 'shortcuts/Forge-Health-Sync.shortcut';
+  WT.checkShortcutFile = () =>
+    !globalThis.fetch || location.protocol === 'file:'
+      ? Promise.resolve(false)
+      : fetch(SHORTCUT_FILE, { method: 'HEAD', cache: 'no-store' })
+          .then((r) => r.ok && !/text\/html/i.test(r.headers.get('content-type') || '') && +(r.headers.get('content-length') || 1) > 0)
+          .catch(() => false);
+  const getStep = () =>
+    shortcutAvail === true
+      ? `<b><a class="btn-link" href="${SHORTCUT_FILE}">Get the shortcut</a></b> → <i>Download</i> → open it from Safari’s downloads (↓) → <i>Add Shortcut</i> → paste the token when asked. (Or AirDrop the file from the Mac that signed it.)`
+      : shortcutAvail === false
+        ? `<b>Install the shortcut</b> — the installable file isn’t published here yet. Sign it once on a Mac signed into iCloud (README → <i>Set up Apple Health sync</i>), AirDrop it to this iPhone, tap <i>Add Shortcut</i> and paste the token when asked.`
+        : `<b>Install the shortcut</b> <span class="t3">· checking whether it’s available…</span>`;
   A.bodySetup = () =>
     WT.openSheet(() => ({
       title: 'Connect Apple Health',
-      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health — only native apps can. Apple’s free <b>Shortcuts</b> app is the bridge: the <b>Forge Health Sync</b> shortcut reads your RENPHO measurements from Apple Health and saves them to a private GitHub gist it creates for you. Forge checks it whenever you open it.</p>
+      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health — only native apps can. The free <b>Forge Health Sync</b> shortcut reads your RENPHO measurements from Apple Health and saves them to a private GitHub gist it creates. Forge checks it whenever you open it.</p>
         <ol class="hk-steps mt16">
-          <li><b>Create a GitHub token</b> — <a class="btn-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → new fine-grained token</a>: any name, longest expiry, <i>Account permissions → Gists: Read and write</i>, nothing else. Copy it.</li>
-          <li id="hkGet"><b><a class="btn-link" href="shortcuts/Forge-Health-Sync.shortcut" download>Get the shortcut</a></b>, tap <i>Add Shortcut</i>, paste the token when asked. It stays in the shortcut, never in Forge.</li>
-          <li><b>Run it once</b> in Shortcuts and allow Apple Health access. It creates the gist, sends your history and copies the gist link.</li>
-          <li><b>Tap “Paste link” below.</b></li>
-          <li><b>Two automations</b> (Shortcuts → Automation → +): <i>App → RENPHO → Is Closed → Run Immediately</i>, and <i>Time of Day → 9 PM → Run Immediately</i>, each running Forge Health Sync.</li>
+          <li><b>GitHub token</b> — <a class="btn-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">create one</a>: any name, longest expiry, <i>Account permissions → Gists → Read and write</i>, nothing else. Copy it.</li>
+          <li id="hkGet">${getStep()}</li>
+          <li><b><a class="btn-link" href="shortcuts://run-shortcut?name=Forge%20Health%20Sync">Run it once</a></b> → <i>Allow</i> Apple Health (turn on all four). It creates the gist, sends your history and copies the gist link. Come back here.</li>
+          <li><b>Tap “Paste link”</b> below.</li>
+          <li><b>Two automations</b> in Shortcuts → <i>Automation</i> → <b>+</b>: <i>App</i> → RENPHO → <i>Is Closed</i> → <i>Run Immediately</i> → Forge Health Sync; and <i>Time of Day</i> → 9:00 PM → <i>Run Immediately</i> → Forge Health Sync. iOS has no way to add these for you.</li>
         </ol>
-        <p class="footnote t3 mt12">Not yet verified end to end on an iPhone — the README has a validation checklist, and Diagnostics shows each stage.</p>
+        <p class="footnote t3 mt12">Not yet verified end to end on an iPhone — Diagnostics shows each stage if something doesn’t arrive.</p>
         ${navigator.clipboard && navigator.clipboard.readText ? `<button class="btn btn-primary btn-block mt16" data-act="bodyClipLink">Paste link</button>` : ''}
         <label class="label mt16" for="bodyUrl">Gist link</label>
         <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.health.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in the gist’s revision history. Only paste the <i>gist link</i> here. Never paste your GitHub token: Forge doesn’t need it and will refuse it.</div></div>`,
+        <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in its history. Paste only the <i>gist link</i> here — never the token; Forge doesn’t need it and refuses it.</div></div>`,
       foot: `<button class="btn btn-secondary grow" data-act="bodyPaste">Paste instead</button><button class="btn btn-primary grow" data-act="bodySaveUrl">Save & sync</button>`,
-      // The signed shortcut has to be produced once on a Mac (README → Signing). Until it exists, say so
-      // rather than offering a link that fails.
-      after: (sheet) => {
-        if (!globalThis.fetch || location.protocol === 'file:') return;
-        fetch('shortcuts/Forge-Health-Sync.shortcut', { method: 'HEAD', cache: 'no-store' })
-          .then((r) => {
-            const li = sheet.querySelector('#hkGet');
-            if (!r.ok && li) li.innerHTML = '<b>Get the shortcut</b> — <span class="t2">not available yet: the shortcut must be signed once on a Mac signed into iCloud (README → Apple Health sync → Signing). Then tap <i>Add Shortcut</i> and paste the token when asked.</span>';
-          })
-          .catch(() => {});
+      after: () => {
+        if (shortcutAvail !== null) return;
+        WT.checkShortcutFile().then((v) => {
+          shortcutAvail = v;
+          const li = document.querySelector('.sheet #hkGet');
+          if (li) li.innerHTML = getStep();
+        });
       },
     }));
   WT.I.bodyUrl = () => {};

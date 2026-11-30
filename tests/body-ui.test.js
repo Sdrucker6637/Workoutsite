@@ -55,13 +55,24 @@ const GIST = '0123456789abcdef0123456789abcdef';
   await page.waitForTimeout(200);
   ok((await db()).health.samples.length === 1, 'paste imports the valid line, skips the unknown type');
 
+  console.log('Install link only when the signed file exists');
+  {
+    const p2 = await ctx.newPage();
+    await p2.route('**/shortcuts/Forge-Health-Sync.shortcut', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': '4' }, body: 'AEA1' }));
+    await p2.goto(URL + '#/progress/body');
+    await p2.waitForTimeout(300);
+    await p2.click('[data-act="bodySetup"]');
+    await p2.waitForTimeout(400);
+    ok((await p2.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 1, 'signed file published → “Get the shortcut” link shown');
+    await p2.close();
+  }
+
   console.log('Connect + automatic sync');
   await page.click('[data-act="bodySetup"]');
   ok(await page.locator('text=only native apps can').isVisible(), 'setup explains the iOS limitation');
-  await page.waitForTimeout(300);
-  const signed = require('fs').existsSync(require('path').join(__dirname, '..', 'shortcuts', 'Forge-Health-Sync.shortcut'));
-  ok(signed ? (await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'download')) !== null : await page.locator('#hkGet', { hasText: 'not available yet' }).isVisible(),
-    signed ? 'setup links the installable shortcut' : 'shortcut not signed yet → setup says so instead of a dead link');
+  await page.waitForTimeout(400);
+  ok(await page.locator('#hkGet', { hasText: 'isn’t published here yet' }).isVisible() && (await page.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 0, 'no signed file published → no install link, says how to get it');
+  ok((await page.getAttribute('.sheet a[href^="shortcuts://run-shortcut"]', 'href')) === 'shortcuts://run-shortcut?name=Forge%20Health%20Sync', '“Run it once” opens Shortcuts and runs Forge Health Sync');
   await page.fill('#bodyUrl', 'not a link');
   await page.click('[data-act="bodySaveUrl"]');
   ok(await page.locator('.toast.error').isVisible(), 'invalid link rejected');

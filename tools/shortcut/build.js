@@ -251,7 +251,13 @@ const toPlist = (obj) => `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plis
 module.exports = { workflow, NAME, TYPES, RECENT_LIMIT, FILE_GIST, FILE_LAST, toPlist };
 
 if (require.main === module) {
-  const file = path.join(__dirname, 'Forge-Health-Sync.unsigned.shortcut');
-  fs.writeFileSync(file, toPlist(workflow));
-  console.log(`Wrote ${path.relative(process.cwd(), file)} — ${actions.length} actions. Sign on macOS before installing (see header).`);
+  // Optional argument: output folder (sign-on-mac.sh rebuilds into a temporary folder to cross-check).
+  const dir = process.argv[2] ? path.resolve(process.argv[2]) : __dirname;
+  const file = path.join(dir, 'Forge-Health-Sync.unsigned.shortcut');
+  const body = toPlist(workflow);
+  fs.writeFileSync(file, body);
+  // Checksum the Mac script verifies before signing (guards against a truncated or wrong download).
+  const sum = crypto.createHash('sha256').update(body).digest('hex');
+  fs.writeFileSync(file + '.sha256', `${sum}  Forge-Health-Sync.unsigned.shortcut\n`);
+  console.log(`Wrote ${path.relative(process.cwd(), file)} — ${actions.length} actions, sha256 ${sum.slice(0, 12)}…`);
 }

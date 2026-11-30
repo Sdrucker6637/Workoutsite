@@ -60,7 +60,11 @@ ok(q && A[q.ActionIndex].WFWorkflowActionIdentifier === 'is.workflow.actions.get
   });
   ok(good, 'every variable and action output is defined before it is used ' + bad.join(', '));
 }
-ok(!/ghp_|github_pat_|Bearer [A-Za-z0-9]/.test(fs.readFileSync(file, 'utf8')), 'no token in the file');
+ok(!/ghp_|github_pat_|gho_|Bearer [A-Za-z0-9]/.test(fs.readFileSync(file, 'utf8')), 'no token in the file');
+{
+  const sum = require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  ok(fs.readFileSync(file + '.sha256', 'utf8').startsWith(sum + '  Forge-Health-Sync.unsigned.shortcut'), 'published SHA-256 matches the file (what sign-on-mac.sh verifies)');
+}
 
 /* ───────── Interpreter ───────── */
 const pad = (n) => String(n).padStart(2, '0');
@@ -308,6 +312,17 @@ function freshForge() {
   const down = Object.assign({}, env, { files: {}, github: () => ({ message: 'Server Error' }) });
   r = run(down);
   ok(/upload failed/.test(r.notes[0].title) && /Server Error/.test(r.notes[0].body) && !down.files['forge-gist-id.txt'], 'GitHub error → “upload failed” with the message; nothing remembered');
+
+  console.log('Token never leaves the shortcut');
+  {
+    const everything = JSON.stringify(WT.db) + WT.exportData() + Object.values(mem).join('') + JSON.stringify(WT.db.health.sync.log || []);
+    ok(!everything.includes(TOKEN), 'mock token absent from Forge storage, backup export and sync log');
+    const shortcutSide = JSON.stringify(env.files) + JSON.stringify(Object.values(store.gists)) + env.clipboard;
+    ok(!shortcutSide.includes(TOKEN), 'mock token absent from the gist contents, the iCloud state files and the clipboard');
+    const all = run(Object.assign({}, env, { files: {} }));
+    ok(all.notes.every((n) => !(n.title + n.body).includes(TOKEN)), 'never shown in a notification');
+    ok(all.requests.every((r) => !JSON.stringify(r.body).includes(TOKEN) && r.url.startsWith('https://api.github.com/')), 'sent only as the Authorization header to api.github.com, never in a body');
+  }
 
   console.log('Locale and unit variants Forge must accept');
   for (const [label, opts] of [['kg', { unit: 'kg' }], ['decimal comma', { comma: true }], ['body fat as a fraction', { fraction: true }]]) {
