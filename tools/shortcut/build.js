@@ -5,7 +5,8 @@
  * iOS only imports SIGNED shortcuts. Signing needs macOS:
  *   shortcuts sign --mode anyone --input tools/shortcut/Forge-Health-Sync.unsigned.shortcut \
  *                  --output shortcuts/Forge-Health-Sync.shortcut
- * (.github/workflows/sign-shortcut.yml does this on a GitHub macOS runner.)
+ * (tools/shortcut/sign-on-mac.sh does exactly this. It needs a Mac signed into iCloud — Apple refuses to sign
+ *  otherwise, so a CI server can't do it.)
  *
  * What the shortcut does (payload format: js/health.js → parse):
  *   1. Your GitHub token is asked for ONCE, when you add the shortcut (an import question). It is stored

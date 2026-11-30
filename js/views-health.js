@@ -269,7 +269,7 @@
       body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health — only native apps can. Apple’s free <b>Shortcuts</b> app is the bridge: the <b>Forge Health Sync</b> shortcut reads your RENPHO measurements from Apple Health and saves them to a private GitHub gist it creates for you. Forge checks it whenever you open it.</p>
         <ol class="hk-steps mt16">
           <li><b>Create a GitHub token</b> — <a class="btn-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → new fine-grained token</a>: any name, longest expiry, <i>Account permissions → Gists: Read and write</i>, nothing else. Copy it.</li>
-          <li><b><a class="btn-link" href="shortcuts/Forge-Health-Sync.shortcut" download>Get the shortcut</a></b>, tap <i>Add Shortcut</i>, paste the token when asked. It stays in the shortcut, never in Forge.</li>
+          <li id="hkGet"><b><a class="btn-link" href="shortcuts/Forge-Health-Sync.shortcut" download>Get the shortcut</a></b>, tap <i>Add Shortcut</i>, paste the token when asked. It stays in the shortcut, never in Forge.</li>
           <li><b>Run it once</b> in Shortcuts and allow Apple Health access. It creates the gist, sends your history and copies the gist link.</li>
           <li><b>Tap “Paste link” below.</b></li>
           <li><b>Two automations</b> (Shortcuts → Automation → +): <i>App → RENPHO → Is Closed → Run Immediately</i>, and <i>Time of Day → 9 PM → Run Immediately</i>, each running Forge Health Sync.</li>
@@ -280,6 +280,17 @@
         <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.health.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in the gist’s revision history. Only paste the <i>gist link</i> here. Never paste your GitHub token: Forge doesn’t need it and will refuse it.</div></div>`,
       foot: `<button class="btn btn-secondary grow" data-act="bodyPaste">Paste instead</button><button class="btn btn-primary grow" data-act="bodySaveUrl">Save & sync</button>`,
+      // The signed shortcut has to be produced once on a Mac (README → Signing). Until it exists, say so
+      // rather than offering a link that fails.
+      after: (sheet) => {
+        if (!globalThis.fetch || location.protocol === 'file:') return;
+        fetch('shortcuts/Forge-Health-Sync.shortcut', { method: 'HEAD', cache: 'no-store' })
+          .then((r) => {
+            const li = sheet.querySelector('#hkGet');
+            if (!r.ok && li) li.innerHTML = '<b>Get the shortcut</b> — <span class="t2">not available yet: the shortcut must be signed once on a Mac signed into iCloud (README → Apple Health sync → Signing). Then tap <i>Add Shortcut</i> and paste the token when asked.</span>';
+          })
+          .catch(() => {});
+      },
     }));
   WT.I.bodyUrl = () => {};
   /** One tap: read the gist link the shortcut copied, save it and sync. */

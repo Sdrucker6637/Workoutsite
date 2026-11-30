@@ -58,7 +58,10 @@ const GIST = '0123456789abcdef0123456789abcdef';
   console.log('Connect + automatic sync');
   await page.click('[data-act="bodySetup"]');
   ok(await page.locator('text=only native apps can').isVisible(), 'setup explains the iOS limitation');
-  ok((await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'download')) !== null, 'setup links the installable shortcut');
+  await page.waitForTimeout(300);
+  const signed = require('fs').existsSync(require('path').join(__dirname, '..', 'shortcuts', 'Forge-Health-Sync.shortcut'));
+  ok(signed ? (await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'download')) !== null : await page.locator('#hkGet', { hasText: 'not available yet' }).isVisible(),
+    signed ? 'setup links the installable shortcut' : 'shortcut not signed yet → setup says so instead of a dead link');
   await page.fill('#bodyUrl', 'not a link');
   await page.click('[data-act="bodySaveUrl"]');
   ok(await page.locator('.toast.error').isVisible(), 'invalid link rejected');
