@@ -1,7 +1,7 @@
-/* Views: Progress → Body, Apple Health sync UI, adaptive-training explanations. Logic lives in js/body.js. */
+/* Views: Progress → Body, Apple Health sync UI, adaptive-training explanations. Logic lives in js/health.js. */
 (function () {
   const WT = globalThis.WT;
-  const B = WT.body;
+  const B = WT.health;
   const I = WT.icon, esc = WT.esc, H = WT.h, A = WT.A;
   const DAY = 864e5;
   const ui = () => (WT.ui.body = WT.ui.body || { chart: 'weight', range: 90, cmp: 'weight-fat' });
@@ -16,7 +16,7 @@
     return WT.fmtRelDay(iso).replace(/^Today$/, 'today');
   };
   function syncState() {
-    const s = WT.db.body.sync;
+    const s = WT.db.health.sync;
     const configured = !!B.resolveSource(s.url);
     if (!configured) return { tone: 'off', label: 'Not connected', sub: B.hasData() ? 'Measurements were imported by paste or backup. Connect Apple Health to import automatically.' : 'Connect Apple Health to import RENPHO measurements automatically.' };
     if (s.lastStatus === 'error') return { tone: 'bad', label: 'Last sync failed', sub: `${s.lastError || 'Unknown error'} · last success ${WT.relTime(s.lastSuccess)}` };
@@ -38,7 +38,7 @@
   let lastAuto = 0;
   B.AUTO_INTERVAL = 60e3;
   WT.bodyAutoSync = async function (why) {
-    if (!B.resolveSource(WT.db.body.sync.url)) return;
+    if (!B.resolveSource(WT.db.health.sync.url)) return;
     if (why !== 'manual' && Date.now() - lastAuto < B.AUTO_INTERVAL) return;
     lastAuto = Date.now();
     const r = await B.sync({ force: why === 'manual' });
@@ -94,8 +94,8 @@
     const st = syncState();
     const has = B.hasData();
     const statusRow = `<div class="sync-row">${dot(st.tone)}<div class="grow"><div class="strong">${esc(st.label)}</div><div class="footnote t2">${esc(st.sub)}</div></div>
-      ${B.resolveSource(WT.db.body.sync.url) ? `<button class="btn btn-secondary btn-sm" data-act="bodySync">${I('refresh', 14)}Sync</button>` : `<button class="btn btn-primary btn-sm" data-act="bodySetup">Connect</button>`}</div>
-      ${B.resolveSource(WT.db.body.sync.url) || B.hasData() ? `<button class="btn-link footnote mt8" data-act="bodyDiag" style="margin-left:21px">Diagnostics</button>` : ''}`;
+      ${B.resolveSource(WT.db.health.sync.url) ? `<button class="btn btn-secondary btn-sm" data-act="bodySync">${I('refresh', 14)}Sync</button>` : `<button class="btn btn-primary btn-sm" data-act="bodySetup">Connect</button>`}</div>
+      ${B.resolveSource(WT.db.health.sync.url) || B.hasData() ? `<button class="btn-link footnote mt8" data-act="bodyDiag" style="margin-left:21px">Diagnostics</button>` : ''}`;
     if (!has)
       return `${statusRow}
         <div class="empty mt24"><h3>No body measurements yet</h3><p>Weigh in with RENPHO (app open so it writes to Apple Health), and Forge imports the readings the next time it opens. Nothing is entered by hand.</p>
@@ -115,13 +115,13 @@
     const findings = ins.findings.map((f) => `<li class="${f.kind}">${esc(f.text)}</li>`).join('');
 
     return `${statusRow}
-      <div class="panel insight mt16">
+      <div class="panel hk-insight mt16">
         <div class="kicker">Body trend · last 4 weeks${conf ? ` · ${conf}` : ''}</div>
         <h2>${esc(ins.title)}</h2>
         <p>${esc(ins.summary)}</p>
         ${findings ? `<ul class="findings">${findings}</ul>` : ''}
         <div class="trends">${trendRow(ins.trends.weight, 'Weight')}${sums.fat ? trendRow(ins.trends.fat, 'Body fat') : ''}${sums.lean || ins.data.leanDerived ? trendRow(ins.trends.lean, ins.data.leanDerived ? 'Lean (calculated)' : 'Lean mass') : ''}${trendRow({ type: 'weight', dir: ins.strength.status === 'improving' ? 'up' : ins.strength.status === 'declining' ? 'down' : ins.strength.status === 'stable' ? 'stable' : 'insufficient', reason: 'Not enough repeated lifts yet', perWeek: 0, n: 0 }, 'Strength').replace(/<span class="t3 tnum">.*?<\/span>/, ins.strength.n ? `<span class="t3 tnum">· ${ins.strength.up}↑ ${ins.strength.down}↓ of ${ins.strength.n} lifts</span>` : '')}</div>
-        <p class="footnote t3 mt12">${WT.db.profile.adaptive === false ? 'Adaptive training is off — these insights don’t change your workouts. ' : 'These trends feed the workout generator. '}<a class="btn-link" href="#/settings">Settings</a></p>
+        <p class="footnote t3 mt12">${WT.db.profile.bodyAdaptive === false ? 'Adaptive training is off — these insights don’t change your workouts. ' : 'These trends feed the workout generator. '}<a class="btn-link" href="#/settings">Settings</a></p>
       </div>
 
       <div class="btiles mt24">
@@ -261,7 +261,7 @@
     WT.openSheet(() => ({
       title: 'Connect Apple Health',
       body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health directly — only native apps can use HealthKit. Forge uses Apple’s free <b>Shortcuts</b> app as the bridge: after you weigh in, a shortcut reads the new Health samples and saves them to a secret GitHub gist that Forge checks when it opens and when you return to it. No app to install, no subscription.</p>
-        <ol class="steps mt16">
+        <ol class="hk-steps mt16">
           <li><b>Make a secret gist</b> at gist.github.com with one file named <code>forge-health.json</code>. Copy its link.</li>
           <li><b>Create a GitHub token</b> (Settings → Developer settings → Fine-grained tokens) with only <i>Gists: read and write</i>. It stays in the shortcut, never in Forge. Tokens expire — pick the longest expiry and note the date.</li>
           <li><b>Build the shortcut</b> “Forge Health Sync” — exact steps, including the empty-result and failed-upload checks, are in the README section <i>Apple Health sync</i>.</li>
@@ -270,7 +270,7 @@
         </ol>
         <p class="footnote t3 mt12">This setup hasn’t been verified end to end on an iPhone yet — the README has a validation checklist, and Diagnostics shows each stage.</p>
         <label class="label mt16" for="bodyUrl">Gist link</label>
-        <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.body.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.health.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in the gist’s revision history. Only paste the <i>gist link</i> here. Never paste your GitHub token: Forge doesn’t need it and will refuse it.</div></div>`,
       foot: `<button class="btn btn-secondary grow" data-act="bodyPaste">Paste instead</button><button class="btn btn-primary grow" data-act="bodySaveUrl">Save & sync</button>`,
     }));
@@ -283,9 +283,9 @@
       return WT.toast('That looks like a token or password. Forge only needs the gist link — keep the token in the Shortcut.', 'error');
     }
     if (v && !B.resolveSource(v)) return WT.toast('That isn’t a gist link or HTTPS URL', 'error');
-    WT.db.body.sync.url = v;
-    WT.db.body.sync.fingerprint = null;
-    WT.db.body.sync.lastStatus = null;
+    WT.db.health.sync.url = v;
+    WT.db.health.sync.fingerprint = null;
+    WT.db.health.sync.lastStatus = null;
     WT.save(true);
     WT.closeSheet(true);
     WT.rerender();
@@ -323,9 +323,9 @@
       B.removeAll();
       WT.rerender();
     }, true);
-  A.pfAdaptive = () => {
-    WT.db.profile.adaptive = WT.db.profile.adaptive === false;
-    WT.body.invalidate();
+  A.pfBodyAdaptive = () => {
+    WT.db.profile.bodyAdaptive = WT.db.profile.bodyAdaptive === false;
+    WT.health.invalidate();
     WT.save();
     WT.ui.gen = null;
     WT.rerender();
@@ -336,10 +336,10 @@
     const p = WT.db.profile;
     const rows = `
       ${H.li({ act: 'bodySetup', lead: dot(st.tone), title: 'Apple Health (via Shortcuts)', sub: esc(st.label + (st.tone === 'ok' ? '' : ' — ' + st.sub)), chev: true })}
-      ${B.resolveSource(WT.db.body.sync.url) || B.hasData() ? H.li({ act: 'bodyDiag', title: 'Sync diagnostics', sub: 'Each stage: Apple Health → Shortcut → gist → Forge', chev: true }) : ''}
-      ${B.resolveSource(WT.db.body.sync.url) ? H.li({ act: 'bodySync', title: 'Sync now', sub: 'Forge also checks automatically every time it opens', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
+      ${B.resolveSource(WT.db.health.sync.url) || B.hasData() ? H.li({ act: 'bodyDiag', title: 'Sync diagnostics', sub: 'Each stage: Apple Health → Shortcut → gist → Forge', chev: true }) : ''}
+      ${B.resolveSource(WT.db.health.sync.url) ? H.li({ act: 'bodySync', title: 'Sync now', sub: 'Forge also checks automatically every time it opens', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
       ${H.li({ act: 'bodyPaste', title: 'Paste measurements', sub: 'Manual fallback' })}
-      ${H.li({ title: 'Adaptive training', sub: 'Let body-composition and strength trends adjust generated workouts', trail: H.toggle(p.adaptive !== false, 'pfAdaptive') })}
+      ${H.li({ title: 'Adaptive training', sub: 'Let body-composition and strength trends adjust generated workouts', trail: H.toggle(p.adaptive !== false, 'pfBodyAdaptive') })}
       ${B.hasData() ? H.li({ act: 'bodyRemoveAll', title: 'Remove body data', sub: `${B.samples().length} measurements stored`, cls: 'danger' }) : ''}`;
     return `<div class="group" id="body"><div class="list-head">Body composition</div><div class="list inset">${rows}</div><div class="list-foot">Imported from Apple Health — never typed in. Every adjustment is explained on the generated workout and can be overridden.</div></div>`;
   };
@@ -347,7 +347,7 @@
   /* ───────── Diagnostics: one row per stage of RENPHO → Health → Shortcut → gist → Forge ───────── */
   const when = (iso) => (iso ? `${WT.fmtDate(iso, { month: 'short', day: 'numeric' })}, ${new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} <span class="t3">(${WT.relTime(iso)})</span>` : '<span class="t3">—</span>');
   WT.bodyDiagnostics = function () {
-    const s = WT.db.body.sync;
+    const s = WT.db.health.sync;
     const r = s.lastResult;
     const fromSync = r && r.origin === 'sync';
     const configured = !!B.resolveSource(s.url);
@@ -381,7 +381,7 @@
   };
   A.bodyDiag = () => {
     WT.closeSheet(true);
-    WT.openSheet(() => ({ title: 'Sync diagnostics', body: WT.bodyDiagnostics(), foot: B.resolveSource(WT.db.body.sync.url) ? `<button class="btn btn-secondary grow" data-act="closeSheet">Close</button><button class="btn btn-primary grow" data-act="bodyDiagSync">Check now</button>` : '' }));
+    WT.openSheet(() => ({ title: 'Sync diagnostics', body: WT.bodyDiagnostics(), foot: B.resolveSource(WT.db.health.sync.url) ? `<button class="btn btn-secondary grow" data-act="closeSheet">Close</button><button class="btn btn-primary grow" data-act="bodyDiagSync">Check now</button>` : '' }));
   };
   A.bodyDiagSync = async () => {
     await B.sync({ force: true });
@@ -393,7 +393,7 @@
     const a = d && d.adapt;
     if (!a) return '';
     const items = a.reasons.concat(a.applied || []);
-    const canToggle = WT.db.profile.adaptive !== false;
+    const canToggle = WT.db.profile.bodyAdaptive !== false;
     return `<details class="why mt16" ${H.keepOpen('why')}><summary>${I('chevR', 14)}Why this workout${a.title && !a.off ? ` <span class="t3">· ${esc(a.title)}</span>` : ''}</summary>
       <ul class="why-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       ${canToggle ? `<button class="btn btn-plain btn-sm" data-act="adaptToggle" style="margin-left:-10px">${a.off ? 'Use adaptive adjustments' : 'Generate without adjustments'}</button>` : ''}

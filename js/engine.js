@@ -1348,7 +1348,7 @@
     if (!a) return null;
     const out = { off: !!a.off, scenario: a.scenario || null, title: a.title || null, reasons: [], applied };
     if (a.off) {
-      out.reasons.push(WT.db.profile.adaptive === false ? 'Adaptive training is off in Settings. This workout uses your settings and history only.' : 'Generated without adaptive adjustments (your override).');
+      out.reasons.push(WT.db.profile.bodyAdaptive === false ? 'Adaptive training is off in Settings. This workout uses your settings and history only.' : 'Generated without adaptive adjustments (your override).');
       return out;
     }
     (a.explanations || []).forEach((e) => out.reasons.push(e.text));

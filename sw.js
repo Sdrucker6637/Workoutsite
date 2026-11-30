@@ -5,8 +5,8 @@ const VERSION = 'forge-v12';
 const MEDIA = 'forge-media-v1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/exercises.js', './js/core.js', './js/foods.js', './js/products.js', './js/nutrition.js', './js/engine.js', './js/body.js', './js/media.js', './js/icons.js', './js/charts.js',
-  './js/ui.js', './js/views-train.js', './js/views-data.js', './js/views-food.js', './js/views-body.js',
+  './js/exercises.js', './js/core.js', './js/foods.js', './js/products.js', './js/nutrition.js', './js/engine.js', './js/health.js', './js/media.js', './js/icons.js', './js/charts.js',
+  './js/ui.js', './js/views-train.js', './js/views-data.js', './js/views-food.js', './js/views-health.js',
   './fonts/inter-latin-opsz-normal.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];

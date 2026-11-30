@@ -411,7 +411,7 @@
     const st = WT.stats();
     const u = WT.db.profile.unit;
     const tabs = [['strength', 'Strength'], ['frequency', 'Frequency'], ['volume', 'Volume'], ['body', 'Body']];
-    if (!st.count && !WT.ui.prog.tab && WT.body.hasData()) WT.ui.prog.tab = 'body';
+    if (!st.count && !WT.ui.prog.tab && WT.health.hasData()) WT.ui.prog.tab = 'body';
     const tab = WT.ui.prog.tab || 'strength';
     if (tab === 'body')
       return `<div class="page"><div class="head"><h1 class="large-title">Progress</h1><p class="sub">Body composition from Apple Health, alongside your training.</p></div>
@@ -727,7 +727,7 @@
       el.value = '';
       WT.openSheet(() => ({
         title: 'Restore backup',
-        body: `<p class="t2">This backup contains ${plural(data.history.length, 'workout')}, ${plural((data.customExercises || []).length, 'custom exercise')} ${((data.nutrition && data.nutrition.entries) || []).length} food ${((data.nutrition && data.nutrition.entries) || []).length === 1 ? 'entry' : 'entries'} and ${plural(((data.nutrition && data.nutrition.foods) || []).length, 'saved product')}${((data.body && data.body.samples) || []).length ? `, plus ${data.body.samples.length} body measurements` : ''}.</p>
+        body: `<p class="t2">This backup contains ${plural(data.history.length, 'workout')}, ${plural((data.customExercises || []).length, 'custom exercise')} ${((data.nutrition && data.nutrition.entries) || []).length} food ${((data.nutrition && data.nutrition.entries) || []).length === 1 ? 'entry' : 'entries'} and ${plural(((data.nutrition && data.nutrition.foods) || []).length, 'saved product')}${((data.health && data.health.samples) || []).length ? `, plus ${data.health.samples.length} Apple Health measurements` : ''}.</p>
           <div class="list inset mt16">
             ${H.li({ act: 'doImport', attrs: 'data-mode="merge"', title: 'Merge', sub: 'Add workouts, food entries and saved products that aren’t here yet. Keeps your settings.' })}
             ${H.li({ act: 'doImport', attrs: 'data-mode="replace"', title: 'Replace everything', sub: 'Restore exactly as backed up.', cls: 'danger' })}

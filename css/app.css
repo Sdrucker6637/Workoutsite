@@ -2834,10 +2834,10 @@ button.demo:active {
 .sdot.warn { background: var(--burn); }
 .sdot.bad { background: var(--danger); }
 .li .sdot { margin-right: 4px; }
-.insight { padding: var(--sp-6); }
-.insight .kicker { font-size: var(--fs-footnote); font-weight: 560; color: var(--accent); }
-.insight h2 { font-size: var(--fs-title2); margin-top: 4px; line-height: 1.2; }
-.insight > p { color: var(--text-2); margin-top: 8px; line-height: 1.55; }
+.hk-insight { padding: var(--sp-6); }
+.hk-insight .kicker { font-size: var(--fs-footnote); font-weight: 560; color: var(--accent); }
+.hk-insight h2 { font-size: var(--fs-title2); margin-top: 4px; line-height: 1.2; }
+.hk-insight > p { color: var(--text-2); margin-top: 8px; line-height: 1.55; }
 .findings { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
 .findings li { position: relative; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
 .findings li::before { content: ''; position: absolute; left: 2px; top: 0.55em; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
@@ -2866,9 +2866,9 @@ button.demo:active {
 .btable td { text-align: right; padding: 9px 8px; border-top: 1px solid var(--line); white-space: nowrap; }
 .btable th:first-child, .btable td:first-child { text-align: left; padding-left: 0; }
 .btable td .t3 { font-size: 12px; }
-.steps { padding-left: 20px; display: grid; gap: 10px; line-height: 1.55; color: var(--text-2); }
-.steps b { color: var(--text); }
-.steps code, .why code { font-size: 12.5px; background: var(--bg-2); padding: 1px 5px; border-radius: 5px; }
+.hk-steps { padding-left: 20px; display: grid; gap: 10px; line-height: 1.55; color: var(--text-2); }
+.hk-steps b { color: var(--text); }
+.hk-steps code, details.why code { font-size: 12.5px; background: var(--bg-2); padding: 1px 5px; border-radius: 5px; }
 details.why { border-top: 1px solid var(--line); padding-top: 6px; }
 details.why > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 560; color: var(--text-2); padding: 8px 0; }
 details.why > summary::-webkit-details-marker { display: none; }

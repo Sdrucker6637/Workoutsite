@@ -3,7 +3,7 @@
  * read WT.bodyInsights().adjust; the Progress → Body screen reads everything else.
  *
  * Storage (inside WT.db, so backups include it):
- *   WT.db.body = {
+ *   WT.db.health = {
  *     samples: [{ id, type, v, t, src, imp }],   // v is canonical: kg for weight/lean/muscle, % for fat, cm for waist
  *     sync: { url, lastSuccess, lastAttempt, lastError, lastStatus, fingerprint, lastResult, everReceived },
  *   }
@@ -11,7 +11,7 @@
  */
 (function () {
   const WT = (globalThis.WT = globalThis.WT || {});
-  const B = (WT.body = WT.body || {});
+  const B = (WT.health = WT.health || {});
   const KG_PER_LB = 0.45359237;
   const DAY = 864e5;
 
@@ -53,7 +53,7 @@
     b.sync = Object.assign({ url: '', lastSuccess: null, lastAttempt: null, lastError: null, lastStatus: null, fingerprint: null, lastResult: null, everReceived: false }, b.sync || {});
     return b;
   };
-  const db = () => (WT.db.body = B.normalize(WT.db.body));
+  const db = () => (WT.db.health = B.normalize(WT.db.health));
   B.samples = (type) => db().samples.filter((s) => !type || s.type === type).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
   B.hasData = () => db().samples.length > 0;
   B.availableTypes = () => Object.keys(B.TYPES).filter((t) => db().samples.some((s) => s.type === t));
@@ -810,7 +810,7 @@
 
   /** The adjustments to apply for a generator call (neutral when the user turned adaptation off). */
   WT.adaptivePlan = function (settings) {
-    if (WT.db.profile.adaptive === false || (settings && settings.adaptive === false)) return { off: true, adjust: NEUTRAL(), explanations: [] };
+    if (WT.db.profile.bodyAdaptive === false || (settings && settings.adaptive === false)) return { off: true, adjust: NEUTRAL(), explanations: [] };
     return WT.bodyInsights();
   };
   B.NEUTRAL = NEUTRAL;
