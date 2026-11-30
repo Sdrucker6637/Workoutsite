@@ -148,8 +148,15 @@
       if (!l) return;
       const parts = l.split(/\s*[|;\t]\s*/);
       if (/^forge[- ]?health$/i.test(parts[0])) {
+        // Header: forge-health | <version> | <generated-at> [| key=value …]. Version 2 shortcuts add
+        // count=<samples found in Health> and latest=<newest sample date> for diagnostics.
         out.meta.header = true;
-        out.meta.generatedAt = parts[2] || parts[1] || null;
+        out.meta.version = /^\d+$/.test(parts[1] || '') ? +parts[1] : null;
+        out.meta.generatedAt = out.meta.version != null ? parts[2] || null : parts[1] || null;
+        parts.slice(2).forEach((kv) => {
+          const m = kv.match(/^([a-z]+)\s*=\s*(.*)$/i);
+          if (m) out.meta[m[1].toLowerCase()] = m[2].trim();
+        });
         return;
       }
       if (parts.length < 3) return out.rejected.push({ line: l.slice(0, 80), reason: 'Expected Type | Value | Unit | Date' });
@@ -215,14 +222,49 @@
   /** Parse + merge + record. Returns a result the UI can describe. */
   B.importText = function (text, origin) {
     const p = B.parse(text);
-    const m = B.merge(p.samples);
     const b = db();
-    const result = { origin: origin || 'paste', at: new Date().toISOString(), received: p.samples.length, added: m.added, duplicates: m.duplicates, rejected: p.rejected.length, rejectedSample: p.rejected.slice(0, 3), addedByType: m.addedByType, generatedAt: p.meta.generatedAt, header: p.meta.header };
+    // Before merging: the newest reading Forge already had, to detect readings that fell out of the
+    // shortcut's window (e.g. the automation didn't run for a long time) and were never sent.
+    const prev = b.samples.length ? Date.parse(b.samples[b.samples.length - 1].t) : null;
+    const times = p.samples.map((x) => Date.parse(x.t));
+    const oldest = times.length ? Math.min(...times) : null, newest = times.length ? Math.max(...times) : null;
+    const m = B.merge(p.samples);
+    const byType = {};
+    p.samples.forEach((x) => (byType[x.type] = (byType[x.type] || 0) + 1));
+    const healthCount = p.meta.count != null && /^\d+$/.test(p.meta.count) ? +p.meta.count : null;
+    const latestT = p.meta.latest ? Date.parse(String(p.meta.latest).replace(' ', 'T')) : NaN;
+    const result = {
+      origin: origin || 'paste',
+      at: new Date().toISOString(),
+      received: p.samples.length,
+      added: m.added,
+      duplicates: m.duplicates,
+      rejected: p.rejected.length,
+      rejectedSample: p.rejected.slice(0, 3),
+      addedByType: m.addedByType,
+      byType,
+      generatedAt: p.meta.generatedAt,
+      header: p.meta.header,
+      version: p.meta.version || null,
+      healthCount,
+      healthLatest: !isNaN(latestT) ? new Date(latestT).toISOString() : newest != null ? new Date(newest).toISOString() : null,
+      oldest: oldest != null ? new Date(oldest).toISOString() : null,
+      gap: prev != null && oldest != null && oldest - prev > 36 * 36e5 ? { from: new Date(prev).toISOString(), to: new Date(oldest).toISOString() } : null,
+    };
     if (p.samples.length) b.sync.everReceived = true;
+    if (m.added) {
+      b.sync.lastImportAt = result.at;
+      b.sync.lastImportCount = m.added;
+    }
     b.sync.lastResult = result;
     WT.save();
     return result;
   };
+  /** A short history of sync attempts (no payload content, no URLs) for the diagnostics screen. */
+  function logSync(entry) {
+    const b = db();
+    b.sync.log = [Object.assign({ at: new Date().toISOString() }, entry)].concat(Array.isArray(b.sync.log) ? b.sync.log : []).slice(0, 12);
+  }
   B.removeAll = function () {
     const b = db();
     b.samples = [];
@@ -235,9 +277,14 @@
 
   /* ═════════════════════ SYNC (Shortcut → GitHub Gist → Forge) ═════════════════════ */
   /** Resolve what the user pasted (gist URL, gist id, or any HTTPS URL returning the payload). */
+  /**
+   * True when the text looks like a credential rather than a link. Forge only ever needs the gist's
+   * public link: the GitHub token belongs in the Shortcut alone, never in Forge, its storage or backups.
+   */
+  B.looksLikeSecret = (src) => /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|[?&](access_)?token=|^https?:\/\/[^/\s]*:[^/\s]*@|bearer\s+\S{10,}/i.test(String(src || ''));
   B.resolveSource = function (src) {
     src = String(src || '').trim();
-    if (!src) return null;
+    if (!src || B.looksLikeSecret(src)) return null;
     let m = src.match(/^(?:https?:\/\/)?gist\.github(?:usercontent)?\.com\/(?:[^/]+\/)?([0-9a-f]{20,40})/i) || src.match(/^([0-9a-f]{20,40})$/i);
     if (m) return { kind: 'gist', id: m[1], url: `https://api.github.com/gists/${m[1]}` };
     m = src.match(/^https?:\/\/api\.github\.com\/gists\/([0-9a-f]{20,40})/i);
@@ -268,18 +315,38 @@
     const run = async () => {
       try {
         if (globalThis.navigator && navigator.onLine === false) throw Object.assign(new Error('You’re offline. Forge will check again when you reconnect.'), { soft: true });
-        const res = await fetchFn(src.url, { cache: 'no-store', headers: src.kind === 'gist' ? { Accept: 'application/vnd.github+json' } : {} });
-        if (!res.ok) throw new Error(res.status === 404 ? 'Sync source not found — check the gist link.' : res.status === 403 || res.status === 429 ? 'GitHub is rate-limiting requests. Forge will try again later.' : `Sync source returned HTTP ${res.status}.`);
+        // A plain GET with only CORS-safelisted headers: no preflight, no credentials. Unauthenticated
+        // GitHub API calls are limited to 60/hour per IP, so automatic checks are throttled by the caller.
+        let res;
+        try {
+          res = await fetchFn(src.url, { cache: 'no-store', credentials: 'omit', headers: src.kind === 'gist' ? { Accept: 'application/vnd.github+json' } : {} });
+        } catch (e) {
+          throw new Error('Couldn’t reach GitHub — check the connection (a content blocker or VPN can also block api.github.com).');
+        }
+        if (!res.ok) {
+          const hdr = (k) => (res.headers && res.headers.get ? res.headers.get(k) : null);
+          const reset = +hdr('x-ratelimit-reset');
+          if (res.status === 404) throw new Error('Gist not found — check the link in Forge, and that the gist wasn’t deleted.');
+          if (res.status === 403 || res.status === 429)
+            throw Object.assign(new Error(`GitHub rate limit reached (60 checks/hour without sign-in).${reset ? ` Resets at ${new Date(reset * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.` : ''} Forge will retry later.`), { soft: true });
+          throw new Error(`GitHub returned HTTP ${res.status}.`);
+        }
         let text;
         if (src.kind === 'gist') {
-          const g = await res.json();
+          let g;
+          try {
+            g = await res.json();
+          } catch (e) {
+            throw new Error('GitHub sent a response Forge couldn’t read.');
+          }
           const files = Object.values((g && g.files) || {});
           const f = files.find((x) => /forge[-_ ]?health/i.test(x.filename)) || files[0];
-          if (!f) throw new Error('The gist has no files.');
+          if (!f) throw new Error('The gist has no files. Add one named forge-health.json.');
+          if (g.updated_at) b.sync.gistUpdatedAt = g.updated_at;
           text = f.content || '';
           if (f.truncated && f.raw_url) {
-            const r2 = await fetchFn(f.raw_url, { cache: 'no-store' });
-            if (!r2.ok) throw new Error('Could not download the full gist file.');
+            const r2 = await fetchFn(f.raw_url, { cache: 'no-store', credentials: 'omit' }).catch(() => null);
+            if (!r2 || !r2.ok) throw new Error('The gist file is too large for one request and the full file couldn’t be downloaded.');
             text = await r2.text();
           }
         } else text = await res.text();
@@ -288,17 +355,23 @@
         b.sync.lastError = null;
         if (fp === b.sync.fingerprint && !opts.force) {
           b.sync.lastStatus = 'unchanged';
+          logSync({ status: 'unchanged' });
           WT.save();
           return { status: 'unchanged' };
         }
         const r = B.importText(text, 'sync');
         b.sync.fingerprint = fp;
+        // 'empty': the gist was read but holds no measurements. With a version-2 header that says
+        // count=0 the shortcut itself found nothing in Apple Health (permission off, or phone locked).
         b.sync.lastStatus = r.received === 0 ? 'empty' : r.added ? 'synced' : 'unchanged';
+        if (r.received === 0) b.sync.lastError = r.healthCount === 0 ? 'The shortcut ran but found no samples in Apple Health.' : r.rejected ? `None of the ${r.rejected} lines could be read (${r.rejectedSample[0].reason}).` : 'The gist file contains no measurements yet.';
+        logSync({ status: b.sync.lastStatus, received: r.received, added: r.added, rejected: r.rejected, gap: !!r.gap, error: r.received === 0 ? b.sync.lastError : null });
         WT.save();
         return Object.assign({ status: b.sync.lastStatus }, r);
       } catch (e) {
         b.sync.lastError = e.message || String(e);
         b.sync.lastStatus = 'error';
+        logSync({ status: 'error', error: b.sync.lastError });
         WT.save();
         return { status: 'error', error: b.sync.lastError, soft: !!e.soft };
       }
@@ -457,11 +530,17 @@
     (WT.trackedExercises ? WT.trackedExercises() : []).forEach(({ ex }) => {
       const tt = WT.trackType(ex);
       if (tt !== 'weight' && tt !== 'reps') return;
-      const hist = WT.exerciseHistory(ex.id).filter((h) => {
+      // Like-for-like only: plain sets, no burnout entries, and for loaded lifts only sets of ≤ 12 reps,
+      // where an estimated 1RM is meaningful. Forge randomizes intensity per exercise, so comparing a
+      // 15–20-rep burnout with an 8–12 session would otherwise look like a strength change.
+      const hist = WT.exerciseHistory(ex.id, null, 'straight').filter((h) => {
         const t = new Date(h.date).getTime();
-        return t >= priorFrom && t <= now;
+        return t >= priorFrom && t <= now && h.intensity !== 'burnout';
       });
-      const val = (h) => (h.metrics.topWeight > 0 ? h.metrics.e1rm : h.metrics.bestReps);
+      const val = (h) => {
+        if (h.metrics.topWeight > 0) return Math.max(0, ...h.sets.filter((x) => x.w > 0 && x.r > 0 && x.r <= 12).map((x) => WT.e1rm(x.w, x.r)));
+        return h.metrics.bestReps;
+      };
       const recent = hist.filter((h) => new Date(h.date).getTime() >= recentFrom).map(val).filter((v) => v > 0);
       const prior = hist.filter((h) => new Date(h.date).getTime() < recentFrom).map(val).filter((v) => v > 0);
       if (!recent.length || !prior.length) return;
@@ -491,13 +570,20 @@
     const strength = ss.filter((s) => s.type !== 'cardio').length;
     const perWeek = strength / 4;
     let entries = 0, missed = 0, hard = 0, rated = 0;
+    const topW = (e) => Math.max(0, ...(e.sets || []).filter((x) => x.done && !WT.isStagedSet(x)).map((x) => +x.w || 0));
+    const sorted = WT.sessions();
     ss.filter((s) => new Date(s.endedAt || s.startedAt).getTime() > now - 14 * DAY).forEach((s) =>
       s.exercises.forEach((e) => {
         if (e.skipped || !e.repMin) return;
         const plain = (e.sets || []).filter((x) => x.done && !WT.isStagedSet(x) && +x.r > 0);
         if (!plain.length) return;
         entries++;
-        if (plain.filter((x) => +x.r < e.repMin).length >= Math.ceil(plain.length / 2)) missed++;
+        if (plain.filter((x) => +x.r < e.repMin).length >= Math.ceil(plain.length / 2)) {
+          // Falling short right after moving up in weight is expected (Forge says so when it suggests the
+          // increase), so it isn't counted as a sign of fatigue.
+          const before = sorted.filter((x) => new Date(x.startedAt) < new Date(s.startedAt)).reverse().map((x) => x.exercises.find((y) => y.exId === e.exId && !y.skipped)).find(Boolean);
+          if (!(before && topW(e) > topW(before))) missed++;
+        }
         if (e.effort) {
           rated++;
           if (e.effort === 'hard') hard++;
@@ -505,7 +591,8 @@
       })
     );
     const sets = (from, to) => WT.db.history.filter((s) => { const t = new Date(s.endedAt || s.startedAt).getTime(); return t > now - from * DAY && t <= now - to * DAY; }).reduce((a, s) => a + ((s.totals && s.totals.sets) || 0), 0);
-    return { sessions28: ss.length, strength28: strength, perWeek, target: p.strengthPerWeek || 3, consistency: perWeek / (p.strengthPerWeek || 3), entries14: entries, missed14: missed, hardShare: rated >= 4 ? hard / rated : null, setsRecent: sets(14, 0), setsPrior: sets(28, 14) };
+    const strength21 = ss.filter((s) => s.type !== 'cardio' && new Date(s.endedAt || s.startedAt).getTime() > now - 21 * DAY).length;
+    return { sessions28: ss.length, strength28: strength, strength21, perWeek, target: p.strengthPerWeek || 3, consistency: perWeek / (p.strengthPerWeek || 3), entries14: entries, missed14: missed, hardShare: rated >= 4 ? hard / rated : null, setsRecent: sets(14, 0), setsPrior: sets(28, 14) };
   };
 
   /** Two-week sets per muscle group against weekly targets → bounded selection bias for balance. */
@@ -520,18 +607,23 @@
       g.done += load[m] || 0;
       g.target += WT.weeklyTarget(m) * 2;
     });
+    // Balance is RELATIVE: each group's share of its target compared with the median group. Training
+    // less often lowers every group equally and changes nothing; only lopsided training shifts slots.
     const bias = {}, behind = [], ahead = [];
+    const ratios = Object.fromEntries(Object.entries(groups).map(([g, v]) => [g, v.target ? v.done / v.target : 1]));
+    const sortedR = Object.values(ratios).sort((a, b) => a - b);
+    const med = sortedR.length % 2 ? sortedR[sortedR.length >> 1] : (sortedR[sortedR.length / 2 - 1] + sortedR[sortedR.length / 2]) / 2;
     Object.entries(groups).forEach(([g, v]) => {
-      const ratio = v.target ? v.done / v.target : 1;
-      bias[g] = WT.clamp((1 - ratio) * 2.5, -1.5, 2);
-      if (ratio < 0.5) {
+      const rel = med > 0 ? ratios[g] / med : 1;
+      bias[g] = WT.clamp((1 - rel) * 2.5, -1.5, 2);
+      if (rel < 0.6) {
         // Clearly neglected: an extra nudge so goal-priority bonuses elsewhere can't keep crowding it out.
         bias[g] += 1;
         behind.push({ g, done: v.done, target: v.target });
       }
-      if (ratio > 1.4) ahead.push({ g, done: v.done, target: v.target });
+      if (rel > 1.6) ahead.push({ g, done: v.done, target: v.target });
     });
-    return { bias, behind, ahead, enough: true };
+    return { bias, behind, ahead, enough: true, median: med };
   };
 
   /** Weekly strength index (100 = each lift's first week in the range) for charting against body data. */
@@ -641,7 +733,7 @@
       } else if (w === 'up' && has(trends.fat) && f === 'up') {
         scenario = 'gaining-fat';
         title = 'Weight and body fat rising';
-        summary = `Weight ${fmtCh(trends.weight)} and body-fat estimate ${fmtCh(trends.fat)}. Forge is adding one short conditioning finisher to full-body and leg sessions — not more workouts.${training.consistency < 0.75 ? ` Your recent consistency (${WT.fmtNum(WT.round(training.perWeek, 1))} sessions/week vs ${training.target} planned) is worth addressing first.` : ''}`;
+        summary = `Weight ${fmtCh(trends.weight)} and body-fat estimate ${fmtCh(trends.fat)}. Forge adds a short conditioning finisher to full-body and leg sessions — not more workouts, and no more than your planned runs + 1 conditioning sessions per week.${training.consistency < 0.75 ? ` Your recent consistency (${WT.fmtNum(WT.round(training.perWeek, 1))} sessions/week vs ${training.target} planned) is worth addressing first.` : ''}`;
         adjust.conditioning = 1;
       } else if (w === 'up' && (l === 'up' || (has(trends.fat) && f !== 'up'))) {
         scenario = 'lean-gain';
@@ -661,7 +753,31 @@
 
     // Scenario E — performance declining across lifts: accumulated fatigue. Applies with or without body data.
     const missRate = training.entries14 >= 4 ? training.missed14 / training.entries14 : 0;
-    const fatigued = s === 'declining' || (missRate >= 0.35 && training.missed14 >= 3);
+    // Fatigue needs recent training to explain it: a dip after a run of missed sessions is detraining,
+    // which calls for showing up, not for less volume.
+    const trainingEnough = training.strength21 >= Math.max(3, Math.round(training.target * 3 * 0.5));
+    const declining = s === 'declining' || (missRate >= 0.35 && training.missed14 >= 3);
+    const fatigued = declining && trainingEnough;
+    if (declining && !trainingEnough)
+      findings.unshift({ kind: 'caution', text: `Strength has dipped, but you’ve done ${training.strength21} strength session${training.strength21 === 1 ? '' : 's'} in the last 3 weeks (plan: ${training.target}/week). That points to missed training rather than fatigue, so volume isn’t reduced.` });
+    // Cap conditioning: runs + finishers in the last 7 days may exceed the planned runs by at most one.
+    if (adjust.conditioning) {
+      const plan = WT.db.profile.runsPerWeek || 0;
+      const exposures = WT.db.history.filter((x) => {
+        const t = new Date(x.endedAt || x.startedAt).getTime();
+        if (!(t > now.getTime() - 7 * DAY && t <= now.getTime())) return false;
+        return x.type === 'cardio' || (x.exercises || []).some((e) => !e.skipped && WT.ex(e.exId) && (WT.ex(e.exId).primary === 'cardio' || WT.ex(e.exId).tags.includes('conditioning')) && (e.sets || []).some((y) => y.done));
+      }).length;
+      adjust.conditioningRecent = exposures;
+      if (exposures >= plan + 1) {
+        adjust.conditioning = 0;
+        findings.push({ kind: 'info', text: `No conditioning finisher today: you’ve already had ${exposures} cardio or conditioning session${exposures === 1 ? '' : 's'} this week (plan: ${plan} runs + 1).` });
+      }
+    }
+    if (fatigued && adjust.conditioning) {
+      adjust.conditioning = 0;
+      findings.push({ kind: 'info', text: 'Weight and body fat are rising, but no conditioning finisher is added while performance is recovering.' });
+    }
     if (fatigued) {
       adjust.volumeFactor = scenario === 'retention' ? 0.9 : 0.85;
       adjust.heavyBias = Math.min(adjust.heavyBias, scenario === 'retention' ? 1 : 0.6);

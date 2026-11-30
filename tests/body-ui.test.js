@@ -106,6 +106,50 @@ const GIST = '0123456789abcdef0123456789abcdef';
   ok(await page.locator('text=Last sync failed').isVisible() && (await db()).body.samples.length === before + 1, 'failed sync: status shown, data intact');
   mode = 'ok';
 
+  console.log('Foreground refresh (not only launch)');
+  await page.goto(URL + '#/progress');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => (WT.body.AUTO_INTERVAL = 0));
+  const n0 = (await db()).body.samples.length;
+  const r0 = requests;
+  content = payload(30, [`Weight|190.6|lb|${new Date(Date.now() - 90e3).toISOString()}|RENPHO`]);
+  // Simulate iOS sending Forge to the background and bringing it back (no reload)
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  ok(requests === r0, 'no request while hidden');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForTimeout(700);
+  ok(requests > r0 && (await db()).body.samples.length === n0 + 1, 'returning to the foreground fetches and imports the new reading');
+  ok(await page.locator('.toast', { hasText: 'Imported 1 new measurement' }).count() >= 1, 'foreground import announced');
+  await page.evaluate(() => (WT.body.AUTO_INTERVAL = 60e3));
+  const r1 = requests;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(300);
+  ok(requests === r1, 'repeated foreground events are throttled (GitHub allows 60 checks/hour)');
+
+  console.log('Diagnostics');
+  await page.click('[data-act="bodyDiag"]');
+  await page.waitForTimeout(200);
+  const diag = await page.locator('.sheet').innerText();
+  ok(/1 · Apple Health/.test(diag) && /2 · Shortcut → gist upload/.test(diag) && /3 · Forge reads the gist/.test(diag) && /4 · Forge import/.test(diag), 'diagnostics show all four stages');
+  ok(/Newest sample found/.test(diag) && /Last new data imported/.test(diag) && /New measurements then\s*1/.test(diag), 'latest Health sample, last import time and count shown');
+  ok(/shortcut v1 — no count/.test(diag) || /Samples found/.test(diag), 'Health sample count (or a note that the v1 header lacks it)');
+  ok(!diag.includes(GIST), 'diagnostics never print the gist link');
+  await page.click('[data-act="closeSheet"]');
+
+  console.log('Privacy');
+  await page.goto(URL + '#/settings');
+  await page.waitForTimeout(200);
+  await page.click('#body [data-act="bodySetup"]');
+  ok(await page.locator('.callout', { hasText: 'unlisted, not private' }).isVisible(), 'setup states unlisted ≠ private and revision history');
+  const url0 = (await db()).body.sync.url;
+  await page.fill('#bodyUrl', 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789');
+  await page.click('[data-act="bodySaveUrl"]');
+  ok(await page.locator('.toast.error', { hasText: 'looks like a token' }).isVisible(), 'pasting a token is refused with an explanation');
+  ok((await db()).body.sync.url === url0 && (await page.inputValue('#bodyUrl')) === '', 'token is not stored and is cleared from the field');
+  await page.click('[data-act="closeSheet"]');
+  const backup = await page.evaluate(() => WT.exportData());
+  ok(!/github_pat_|ghp_|Bearer|Authorization/i.test(backup), 'backup contains no token or auth header');
+
   console.log('Workouts use the trend');
   await page.goto(URL + '#/generate');
   await page.click('[data-act="genType"][data-k="full"]');

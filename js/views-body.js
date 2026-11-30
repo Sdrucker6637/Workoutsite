@@ -21,19 +21,25 @@
     if (!configured) return { tone: 'off', label: 'Not connected', sub: B.hasData() ? 'Measurements were imported by paste or backup. Connect Apple Health to import automatically.' : 'Connect Apple Health to import RENPHO measurements automatically.' };
     if (s.lastStatus === 'error') return { tone: 'bad', label: 'Last sync failed', sub: `${s.lastError || 'Unknown error'} · last success ${WT.relTime(s.lastSuccess)}` };
     if (s.lastStatus === 'empty' || (s.lastSuccess && !s.everReceived))
-      return { tone: 'warn', label: 'Connected — no measurements received', sub: 'The shortcut ran but sent no Health samples. On iPhone: Settings → Health → Data Access & Devices → Shortcuts → turn on Weight, Body Fat %, Lean Body Mass and BMI.' };
+      return { tone: 'warn', label: 'Connected — no measurements received', sub: `${s.lastError ? s.lastError + ' ' : ''}Check Settings → Health → Data Access & Devices → Shortcuts (Weight, Body Fat %, Lean Body Mass, BMI on), and that the shortcut ran while the iPhone was unlocked.` };
     if (!s.lastSuccess) return { tone: 'off', label: 'Connected — waiting for first sync', sub: 'Forge checks every time it opens.' };
     const r = s.lastResult;
+    if (r && r.gap) return { tone: 'warn', label: `Synced ${WT.relTime(s.lastSuccess)} — readings may be missing`, sub: `Nothing arrived between ${WT.fmtDate(r.gap.from, { month: 'short', day: 'numeric' })} and ${WT.fmtDate(r.gap.to, { month: 'short', day: 'numeric' })}. If you weighed in then, run the history shortcut once (or paste) to fill the gap.` };
+    const up = s.gistUpdatedAt || (r && r.generatedAt);
+    if (up && Date.now() - new Date(up) > 3 * 864e5) return { tone: 'warn', label: `No upload from the shortcut for ${Math.round((Date.now() - new Date(up)) / 864e5)} days`, sub: 'Forge is checking, but the gist hasn’t changed. Open Diagnostics to see each stage.' };
     return { tone: 'ok', label: `Synced ${WT.relTime(s.lastSuccess)}`, sub: r ? `Last import: ${r.added} new, ${r.duplicates} already here${r.rejected ? `, ${r.rejected} skipped` : ''}${r.generatedAt ? ` · shortcut ran ${WT.relTime(r.generatedAt)}` : ''}` : 'Up to date.' };
   }
   WT.bodySyncState = syncState;
   const dot = (tone) => `<span class="sdot ${tone}" aria-hidden="true"></span>`;
 
   /* ───────── Auto sync on open ───────── */
+  // Automatic checks (open, return to foreground, back online) are throttled to one a minute: GitHub
+  // allows 60 unauthenticated API requests per hour.
   let lastAuto = 0;
+  B.AUTO_INTERVAL = 60e3;
   WT.bodyAutoSync = async function (why) {
     if (!B.resolveSource(WT.db.body.sync.url)) return;
-    if (why !== 'manual' && Date.now() - lastAuto < 30e3) return;
+    if (why !== 'manual' && Date.now() - lastAuto < B.AUTO_INTERVAL) return;
     lastAuto = Date.now();
     const r = await B.sync({ force: why === 'manual' });
     const quiet = !!document.querySelector('.scrim') || (WT.ui.route === 'workout' && WT.db.active);
@@ -88,7 +94,8 @@
     const st = syncState();
     const has = B.hasData();
     const statusRow = `<div class="sync-row">${dot(st.tone)}<div class="grow"><div class="strong">${esc(st.label)}</div><div class="footnote t2">${esc(st.sub)}</div></div>
-      ${B.resolveSource(WT.db.body.sync.url) ? `<button class="btn btn-secondary btn-sm" data-act="bodySync">${I('refresh', 14)}Sync</button>` : `<button class="btn btn-primary btn-sm" data-act="bodySetup">Connect</button>`}</div>`;
+      ${B.resolveSource(WT.db.body.sync.url) ? `<button class="btn btn-secondary btn-sm" data-act="bodySync">${I('refresh', 14)}Sync</button>` : `<button class="btn btn-primary btn-sm" data-act="bodySetup">Connect</button>`}</div>
+      ${B.resolveSource(WT.db.body.sync.url) || B.hasData() ? `<button class="btn-link footnote mt8" data-act="bodyDiag" style="margin-left:21px">Diagnostics</button>` : ''}`;
     if (!has)
       return `${statusRow}
         <div class="empty mt24"><h3>No body measurements yet</h3><p>Weigh in with RENPHO (app open so it writes to Apple Health), and Forge imports the readings the next time it opens. Nothing is entered by hand.</p>
@@ -253,23 +260,28 @@
   A.bodySetup = () =>
     WT.openSheet(() => ({
       title: 'Connect Apple Health',
-      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health directly — only native apps can use HealthKit. Forge uses Apple’s free <b>Shortcuts</b> app as the bridge: after you weigh in, a shortcut reads the new Health samples and saves them to a private GitHub gist that Forge checks every time it opens. No app to install, no subscription.</p>
+      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health directly — only native apps can use HealthKit. Forge uses Apple’s free <b>Shortcuts</b> app as the bridge: after you weigh in, a shortcut reads the new Health samples and saves them to a secret GitHub gist that Forge checks when it opens and when you return to it. No app to install, no subscription.</p>
         <ol class="steps mt16">
-          <li><b>Make a secret gist</b> at gist.github.com with one file named <code>forge-health.json</code> (any content). Copy its link.</li>
-          <li><b>Create a GitHub token</b> (Settings → Developer settings → Fine-grained tokens) with only <i>Gists: read and write</i>. It stays in the shortcut, never in Forge.</li>
-          <li><b>Build the shortcut</b> “Forge Health Sync” in Shortcuts — the exact steps are in the README section <i>Apple Health sync</i>.</li>
-          <li><b>Automate it:</b> Shortcuts → Automation → <i>App</i> → RENPHO → <i>Is Closed</i> → <i>Run Immediately</i> → Forge Health Sync.</li>
-          <li><b>Paste the gist link below.</b></li>
+          <li><b>Make a secret gist</b> at gist.github.com with one file named <code>forge-health.json</code>. Copy its link.</li>
+          <li><b>Create a GitHub token</b> (Settings → Developer settings → Fine-grained tokens) with only <i>Gists: read and write</i>. It stays in the shortcut, never in Forge. Tokens expire — pick the longest expiry and note the date.</li>
+          <li><b>Build the shortcut</b> “Forge Health Sync” — exact steps, including the empty-result and failed-upload checks, are in the README section <i>Apple Health sync</i>.</li>
+          <li><b>Automate it:</b> Shortcuts → Automation → <i>App</i> → RENPHO → <i>Is Closed</i> → <i>Run Immediately</i>. Add an evening <i>Time of Day</i> automation as a backstop.</li>
+          <li><b>Import your history once by paste</b> (so it never sits in the gist), then paste the gist link below.</li>
         </ol>
+        <p class="footnote t3 mt12">This setup hasn’t been verified end to end on an iPhone yet — the README has a validation checklist, and Diagnostics shows each stage.</p>
         <label class="label mt16" for="bodyUrl">Gist link</label>
         <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.body.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <p class="footnote t3 mt8">A secret gist is unlisted but readable by anyone with its link. Your weight data never goes anywhere else.</p>`,
+        <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in the gist’s revision history. Only paste the <i>gist link</i> here. Never paste your GitHub token: Forge doesn’t need it and will refuse it.</div></div>`,
       foot: `<button class="btn btn-secondary grow" data-act="bodyPaste">Paste instead</button><button class="btn btn-primary grow" data-act="bodySaveUrl">Save & sync</button>`,
     }));
   WT.I.bodyUrl = () => {};
   A.bodySaveUrl = () => {
     const el = document.getElementById('bodyUrl');
     const v = el ? el.value.trim() : '';
+    if (B.looksLikeSecret(v)) {
+      el.value = '';
+      return WT.toast('That looks like a token or password. Forge only needs the gist link — keep the token in the Shortcut.', 'error');
+    }
     if (v && !B.resolveSource(v)) return WT.toast('That isn’t a gist link or HTTPS URL', 'error');
     WT.db.body.sync.url = v;
     WT.db.body.sync.fingerprint = null;
@@ -324,11 +336,56 @@
     const p = WT.db.profile;
     const rows = `
       ${H.li({ act: 'bodySetup', lead: dot(st.tone), title: 'Apple Health (via Shortcuts)', sub: esc(st.label + (st.tone === 'ok' ? '' : ' — ' + st.sub)), chev: true })}
+      ${B.resolveSource(WT.db.body.sync.url) || B.hasData() ? H.li({ act: 'bodyDiag', title: 'Sync diagnostics', sub: 'Each stage: Apple Health → Shortcut → gist → Forge', chev: true }) : ''}
       ${B.resolveSource(WT.db.body.sync.url) ? H.li({ act: 'bodySync', title: 'Sync now', sub: 'Forge also checks automatically every time it opens', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
       ${H.li({ act: 'bodyPaste', title: 'Paste measurements', sub: 'Manual fallback' })}
       ${H.li({ title: 'Adaptive training', sub: 'Let body-composition and strength trends adjust generated workouts', trail: H.toggle(p.adaptive !== false, 'pfAdaptive') })}
       ${B.hasData() ? H.li({ act: 'bodyRemoveAll', title: 'Remove body data', sub: `${B.samples().length} measurements stored`, cls: 'danger' }) : ''}`;
     return `<div class="group" id="body"><div class="list-head">Body composition</div><div class="list inset">${rows}</div><div class="list-foot">Imported from Apple Health — never typed in. Every adjustment is explained on the generated workout and can be overridden.</div></div>`;
+  };
+
+  /* ───────── Diagnostics: one row per stage of RENPHO → Health → Shortcut → gist → Forge ───────── */
+  const when = (iso) => (iso ? `${WT.fmtDate(iso, { month: 'short', day: 'numeric' })}, ${new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} <span class="t3">(${WT.relTime(iso)})</span>` : '<span class="t3">—</span>');
+  WT.bodyDiagnostics = function () {
+    const s = WT.db.body.sync;
+    const r = s.lastResult;
+    const fromSync = r && r.origin === 'sync';
+    const configured = !!B.resolveSource(s.url);
+    const stage = (tone, title, rows, err) => `<div class="diag"><div class="diag-h">${dot(tone)}<b>${title}</b></div><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${err ? `<p class="diag-err">${esc(err)}</p>` : ''}</div>`;
+    const types = (o) => Object.entries(o || {}).map(([t, n]) => `${esc(B.TYPES[t].short)} ${n}`).join(' · ') || '—';
+    const health = !fromSync
+      ? stage('off', '1 · Apple Health (read by the Shortcut)', [['Status', configured ? 'No upload read yet' : 'Sync not connected']])
+      : stage(r.healthCount === 0 || !r.received ? 'warn' : 'ok', '1 · Apple Health (read by the Shortcut)', [
+          ['Newest sample found', when(r.healthLatest)],
+          ['Samples found', r.healthCount != null ? String(r.healthCount) : `${r.received + r.rejected} <span class="t3">(shortcut v1 — no count)</span>`],
+          ['By type', types(r.byType)],
+        ], r.healthCount === 0 ? 'The shortcut found no samples. Either Shortcuts lacks Health read access (iOS never reports this — it just returns nothing) or it ran while the iPhone was locked, when Health data is unavailable.' : !r.received ? s.lastError : r.version !== 2 ? 'Update the shortcut header to version 2 (count and latest) for exact Health diagnostics.' : null);
+    const gist = stage(s.gistUpdatedAt ? (Date.now() - new Date(s.gistUpdatedAt) > 3 * 864e5 ? 'warn' : 'ok') : 'off', '2 · Shortcut → gist upload', [
+      ['Gist last updated', when(s.gistUpdatedAt)],
+      ['Shortcut ran', when(r && fromSync ? r.generatedAt && !isNaN(Date.parse(r.generatedAt)) ? new Date(r.generatedAt).toISOString() : null : null)],
+    ], s.gistUpdatedAt && Date.now() - new Date(s.gistUpdatedAt) > 3 * 864e5 ? 'No upload for over 3 days. Check Shortcuts → Automation (RENPHO “Is Closed”, Run Immediately) and that the shortcut’s last step succeeds — failures appear as a Shortcuts notification on the iPhone.' : null);
+    const fetchSt = stage(s.lastStatus === 'error' ? 'bad' : s.lastSuccess ? 'ok' : 'off', '3 · Forge reads the gist', [
+      ['Last check', when(s.lastAttempt)],
+      ['Last successful check', when(s.lastSuccess)],
+    ], s.lastStatus === 'error' ? s.lastError : null);
+    const imp = stage(r && r.gap ? 'warn' : s.lastImportAt ? 'ok' : 'off', '4 · Forge import', [
+      ['Last new data imported', when(s.lastImportAt)],
+      ['New measurements then', s.lastImportCount != null ? String(s.lastImportCount) : '—'],
+      ['Last payload', r ? `${r.received} read · ${r.added} new · ${r.duplicates} already stored · ${r.rejected} skipped` : '—'],
+      ['Stored on this device', `${B.samples().length} <span class="t3">(${B.availableTypes().map((t) => `${B.TYPES[t].short} ${B.samples(t).length}`).join(' · ') || 'none'})</span>`],
+      ['Newest stored reading', when(B.hasData() ? B.samples().slice(-1)[0].t : null)],
+    ], r && r.gap ? `Possible gap: nothing between ${WT.fmtDate(r.gap.from)} and ${WT.fmtDate(r.gap.to)}.` : r && r.rejected ? `Skipped lines: ${r.rejectedSample.map((x) => x.reason).join('; ')}` : null);
+    const logRows = (s.log || []).map((e) => `<li><span class="t3 tnum">${WT.fmtDate(e.at, { month: 'short', day: 'numeric' })} ${new Date(e.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span> ${esc(e.status)}${e.added ? ` · ${e.added} new` : ''}${e.error ? ` · ${esc(e.error)}` : ''}</li>`).join('');
+    return `${health}${gist}${fetchSt}${imp}${logRows ? `<div class="label mt16">Recent checks</div><ul class="diag-log">${logRows}</ul>` : ''}
+      <p class="footnote t3 mt16">Nothing here includes your measurements’ values, the gist link, or any token.</p>`;
+  };
+  A.bodyDiag = () => {
+    WT.closeSheet(true);
+    WT.openSheet(() => ({ title: 'Sync diagnostics', body: WT.bodyDiagnostics(), foot: B.resolveSource(WT.db.body.sync.url) ? `<button class="btn btn-secondary grow" data-act="closeSheet">Close</button><button class="btn btn-primary grow" data-act="bodyDiagSync">Check now</button>` : '' }));
+  };
+  A.bodyDiagSync = async () => {
+    await B.sync({ force: true });
+    WT.refreshSheet();
   };
 
   /* ───────── Generated workout: why ───────── */

@@ -158,6 +158,7 @@
    */
   WT.recommend = function (exId, plan, excludeSessionId) {
     const rec = recommendBase(exId, plan, excludeSessionId);
+    if (rec) rec.exId = exId;
     return adaptRecommendation(rec);
   };
   /**
@@ -168,6 +169,9 @@
     if (!rec || rec.action !== 'increase' || !WT.adaptivePlan) return rec;
     const a = WT.adaptivePlan();
     if (!a.adjust || !a.adjust.holdProgression) return rec;
+    // A lift that is itself still improving keeps its increase — only stalled or slipping lifts are held.
+    const own = a.strength && (a.strength.lifts || []).find((l) => rec.basis && l.id === rec.exId);
+    if (own && own.dir === 'up') return rec;
     if (!rec.basis) return rec;
     const w = rec.stages ? (rec.basis.sets.find((x) => x.g === 0 && x.k === 0) || {}).w : rec.basis.sets && rec.basis.sets.length ? Math.max(...rec.basis.sets.map((x) => x.w || 0)) : null;
     const u = WT.db.profile.unit;
@@ -1223,7 +1227,7 @@
       let w = s.weight;
       if (!s.essential) {
         // Adaptive balance: muscle groups behind on 2-week volume rank higher, groups well ahead lower.
-        if (adj && adj.groupBias && !focused && !s.cardio) {
+        if (adj && adj.groupBias && !focused && type !== 'custom' && !s.cardio) {
           const gs = [...new Set(s.m.map((m) => (WT.MUSCLES[m] || {}).group))];
           const bv = gs.reduce((a, g) => a + (adj.groupBias[g] || 0), 0) / gs.length;
           if (Math.abs(bv) > 0.2) biased = true;
@@ -1287,6 +1291,8 @@
 
     if (randomMode) WT.randomizeIntensities(items, ctx);
     else assignIntensities(items, plan);
+    // The adaptive conditioning finisher is always a short, standard-intensity piece — never "heavy".
+    items.forEach((i) => i.slot && i.slot.cardio && type !== 'cardio' && !i.locked && (i.intensity = 'standard'));
     items.forEach((i) => {
       if (i.locked && i.sets) return;
       Object.assign(i, WT.prescribe(WT.ex(i.exId), i.intensity));

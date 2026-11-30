@@ -501,7 +501,11 @@
     // Apple Health: import new measurements on every open, and whenever Forge comes back to the foreground.
     if (WT.bodyAutoSync) {
       setTimeout(() => WT.bodyAutoSync('open'), 400);
+      // iOS home-screen apps report a return to the foreground through visibilitychange; pageshow covers
+      // a restore from the back-forward cache and focus covers desktop windows. All share one throttle.
       document.addEventListener('visibilitychange', () => !document.hidden && WT.bodyAutoSync('resume'));
+      window.addEventListener('pageshow', (e) => e.persisted && WT.bodyAutoSync('resume'));
+      window.addEventListener('focus', () => WT.bodyAutoSync('resume'));
       window.addEventListener('online', () => WT.bodyAutoSync('online'));
     }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
