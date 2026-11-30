@@ -16,7 +16,8 @@ permissions:
 
 jobs:
   sign:
-    runs-on: macos-latest
+    # macOS arm64 runners were capacity-constrained (job never acquired); the Intel pool is separate.
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
