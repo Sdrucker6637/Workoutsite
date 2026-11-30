@@ -57,12 +57,19 @@ const GIST = '0123456789abcdef0123456789abcdef';
 
   console.log('Connect + automatic sync');
   await page.click('[data-act="bodySetup"]');
-  ok(await page.locator('text=only native apps can use HealthKit').isVisible(), 'setup explains the iOS limitation');
+  ok(await page.locator('text=only native apps can').isVisible(), 'setup explains the iOS limitation');
+  ok((await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'download')) !== null, 'setup links the installable shortcut');
   await page.fill('#bodyUrl', 'not a link');
   await page.click('[data-act="bodySaveUrl"]');
   ok(await page.locator('.toast.error').isVisible(), 'invalid link rejected');
-  await page.fill('#bodyUrl', `https://gist.github.com/me/${GIST}`);
-  await page.click('[data-act="bodySaveUrl"]');
+  // One tap: the shortcut copied the gist link; "Paste link" reads it, saves and syncs
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789'));
+  await page.click('[data-act="bodyClipLink"]');
+  await page.waitForTimeout(250);
+  ok(await page.locator('.toast.error', { hasText: 'holds a token' }).isVisible() && !(await db()).health.sync.url, 'Paste link refuses a token on the clipboard');
+  await page.evaluate((g) => navigator.clipboard.writeText(`https://gist.github.com/me/${g}`), GIST);
+  await page.click('[data-act="bodyClipLink"]');
   await page.waitForTimeout(800);
   let m = await db();
   ok(m.health.samples.length === 121 && requests >= 1, `history imported on connect (${m.health.samples.length} samples)`);
