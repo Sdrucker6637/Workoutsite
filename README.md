@@ -312,7 +312,9 @@ Instructions, modifications and progressions were also added to the existing bod
 
 ## Apple Health sync (RENPHO)
 
-> **Status: not yet verified on a real iPhone.** The installable, Apple-signed shortcut is published at [`shortcuts/Forge-Health-Sync.shortcut`](shortcuts/Forge-Health-Sync.shortcut) and was verified independently (see *Signing*). Everything that can run off-device is tested (see [What's tested where](#whats-tested-where)). Whether iOS imports it, and the whole RENPHO → Apple Health → Shortcut → gist → Forge chain, still has to be confirmed on an iPhone with the [checklist](#real-iphone-validation-checklist).
+> **Status: working on a real iPhone (first device test, 30 Nov – 1 Dec 2026).** Confirmed on the device: installing the signed shortcut, the token import question, Apple Health access (with *Allow Sharing Large Amounts of Data* on), creating the secret gist with the full history of all four types, connecting Forge with *Paste link*, and a real RENPHO weigh-in arriving in Forge through the *RENPHO → Is Closed* automation (the daily gist-update path). Not yet confirmed: the 9 PM backup automation, a deleted-gist recovery, and an expired-token notification.
+>
+> Lessons from the device test, now built into the generator and its tests: iOS's *Find Health Samples* takes **one type per action** (a multi-type filter silently fell back to Steps), fixed choices and comparison text must be **encoded values** (plain strings showed up empty), and a **token pasted with a stray line break** makes iOS drop the Authorization header, so GitHub answers *Requires authentication* — paste the token with GitHub's copy button.
 
 ### Set up Apple Health sync (iPhone only, ~5 minutes)
 1. **GitHub token:** github.com → Settings → Developer settings → Personal access tokens → *Fine-grained tokens* → **Generate new token** ([direct link](https://github.com/settings/personal-access-tokens/new)). Any name · longest expiry · *Account permissions* → **Gists: Read and write** · nothing else → Generate → **Copy**.
