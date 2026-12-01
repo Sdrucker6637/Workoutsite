@@ -124,6 +124,8 @@ function run(env) {
     throw new Error('unclosed group');
   };
   const cond = (p) => {
+    // Like iOS: a text comparison must be an encoded text value; a plain string shows as an empty field.
+    if (p.WFConditionalActionString != null && (typeof p.WFConditionalActionString !== 'object' || p.WFConditionalActionString.WFSerializationType !== 'WFTextTokenString')) throw new Error('If action: comparison text is not an encoded text value (iOS: “Please choose a value for each parameter”)');
     const x = input(p.WFInput.Variable);
     switch (p.WFCondition) {
       case 4: return p.WFNumberValue != null ? +str(x) === p.WFNumberValue : str(x) === str(input(p.WFConditionalActionString));
