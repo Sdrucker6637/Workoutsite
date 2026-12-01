@@ -55,14 +55,37 @@ const GIST = '0123456789abcdef0123456789abcdef';
   await page.waitForTimeout(200);
   ok((await db()).health.samples.length === 1, 'paste imports the valid line, skips the unknown type');
 
+  console.log('Install link only when the signed file exists');
+  {
+    const p2 = await ctx.newPage();
+    await p2.route('**/shortcuts/Forge-Health-Sync.shortcut', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': '4' }, body: 'AEA1' }));
+    await p2.goto(URL + '#/progress/body');
+    await p2.waitForTimeout(300);
+    await p2.click('[data-act="bodySetup"]');
+    await p2.waitForTimeout(400);
+    ok((await p2.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 1, 'signed file published → “Get the shortcut” link shown');
+    await p2.close();
+  }
+
   console.log('Connect + automatic sync');
   await page.click('[data-act="bodySetup"]');
-  ok(await page.locator('text=only native apps can use HealthKit').isVisible(), 'setup explains the iOS limitation');
+  ok(await page.locator('text=only native apps can').isVisible(), 'setup explains the iOS limitation');
+  await page.waitForTimeout(400);
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'shortcuts', 'Forge-Health-Sync.shortcut')))
+    ok((await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'target')) === '_blank', 'signed file published → “Get the shortcut” link shown (opens outside the app window)');
+  else ok(await page.locator('#hkGet', { hasText: 'isn’t published here yet' }).isVisible() && (await page.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 0, 'no signed file published → no install link, says how to get it');
+  ok((await page.getAttribute('.sheet a[href^="shortcuts://run-shortcut"]', 'href')) === 'shortcuts://run-shortcut?name=Forge%20Health%20Sync', '“Run it once” opens Shortcuts and runs Forge Health Sync');
   await page.fill('#bodyUrl', 'not a link');
   await page.click('[data-act="bodySaveUrl"]');
   ok(await page.locator('.toast.error').isVisible(), 'invalid link rejected');
-  await page.fill('#bodyUrl', `https://gist.github.com/me/${GIST}`);
-  await page.click('[data-act="bodySaveUrl"]');
+  // One tap: the shortcut copied the gist link; "Paste link" reads it, saves and syncs
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789'));
+  await page.click('[data-act="bodyClipLink"]');
+  await page.waitForTimeout(250);
+  ok(await page.locator('.toast.error', { hasText: 'holds a token' }).isVisible() && !(await db()).health.sync.url, 'Paste link refuses a token on the clipboard');
+  await page.evaluate((g) => navigator.clipboard.writeText(`https://gist.github.com/me/${g}`), GIST);
+  await page.click('[data-act="bodyClipLink"]');
   await page.waitForTimeout(800);
   let m = await db();
   ok(m.health.samples.length === 121 && requests >= 1, `history imported on connect (${m.health.samples.length} samples)`);

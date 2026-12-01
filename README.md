@@ -312,7 +312,23 @@ Instructions, modifications and progressions were also added to the existing bod
 
 ## Apple Health sync (RENPHO)
 
-> **Status: not yet verified on a real iPhone.** Forge's side (parsing, de-duplication, incremental sync, error handling, diagnostics, foreground refresh) is covered by automated tests with a mocked gist. The Apple Shortcut below has **not** been built or run on a device, and the full RENPHO → Apple Health → Shortcut → gist → Forge chain has not been tested end to end. Treat the integration as unverified until the [validation checklist](#real-iphone-validation-checklist) passes.
+> **Status: not yet verified on a real iPhone.** The installable, Apple-signed shortcut is published at [`shortcuts/Forge-Health-Sync.shortcut`](shortcuts/Forge-Health-Sync.shortcut) and was verified independently (see *Signing*). Everything that can run off-device is tested (see [What's tested where](#whats-tested-where)). Whether iOS imports it, and the whole RENPHO → Apple Health → Shortcut → gist → Forge chain, still has to be confirmed on an iPhone with the [checklist](#real-iphone-validation-checklist).
+
+### Set up Apple Health sync (iPhone only, ~5 minutes)
+1. **GitHub token:** github.com → Settings → Developer settings → Personal access tokens → *Fine-grained tokens* → **Generate new token** ([direct link](https://github.com/settings/personal-access-tokens/new)). Any name · longest expiry · *Account permissions* → **Gists: Read and write** · nothing else → Generate → **Copy**.
+2. **Install the shortcut:** in Safari open **https://sdrucker6637.github.io/Workoutsite/shortcuts/Forge-Health-Sync.shortcut** (or Forge → Progress → Body → *Connect* → **Get the shortcut**) → **Download** → tap the downloads arrow → tap the file → Shortcuts opens → **Add Shortcut** → paste the token when it asks.
+3. **Run it once:** Forge → Progress → Body → *Connect* → **Run it once** (or tap the shortcut in Shortcuts) → iOS asks for Health access → **Turn On All** → **Allow**. You get *Forge Health Sync: connected*; the gist link is now on your clipboard.
+4. **Connect Forge:** back in Forge's *Connect* sheet → **Paste link**. Your history imports.
+5. **Automation 1 — after weighing in:** Shortcuts → **Automation** tab → **+** → **App** → **RENPHO** → tick **Is Closed** (untick *Is Opened*) → **Run Immediately** → **Next** → **Forge Health Sync**.
+6. **Automation 2 — evening backup:** **+** → **Time of Day** → **9:00 PM**, *Daily* → **Run Immediately** → **Next** → **Forge Health Sync**.
+
+iOS doesn't let a shortcut, link or website create automations, so steps 5–6 are manual. After that: weigh in with RENPHO open, leave RENPHO, open Forge.
+
+### If something goes wrong (rollback)
+- **Stop syncing, keep everything else:** Forge → Settings → *Apple Health & adaptive training* → turn off **Adaptive training** (workouts ignore body data), and/or open *Apple Health (via Shortcuts)* and clear the gist link → *Save & sync* (Forge stops checking). Delete or disable the two automations in Shortcuts.
+- **Remove imported measurements only:** Settings → *Remove body data*. Workouts, food, manual weigh-ins and settings are untouched (Apple Health samples live in their own store, `health`).
+- **Undo the deploy:** revert the merge on `main` (`git revert -m 1 <merge commit>` and push). GitHub Pages redeploys the previous version; data already on the phone is kept — the store only ever adds the `health` section.
+- **Before testing,** Settings → *Export backup* gives you a restorable copy of everything.
 
 ### Why it works this way
 A web app — including a home-screen PWA — **cannot read Apple Health**. HealthKit is only available to native apps. The options were:
@@ -331,41 +347,50 @@ Two iOS facts shape the design: links opened from Shortcuts open **Safari**, who
 Only what Apple Health actually holds: **Weight**, **Body Fat Percentage**, **Lean Body Mass**, **BMI** (and Waist Circumference if present). RENPHO's skeletal muscle, visceral fat, body water, bone mass and BMR stay in the RENPHO app because Apple Health has no data types for them — Forge says so rather than estimating them. Fat mass (weight × body-fat %) and, when the scale sends no lean mass, lean mass are shown as **Calculated**.
 
 ### Privacy and the GitHub token
-- **Forge never sees the token.** It only needs the gist's *link* and reads it with an anonymous, credential-free request. There is no token, `Authorization` header or GitHub write code anywhere in Forge. If you paste something that looks like a token (`ghp_…`, `github_pat_…`, `?token=`, `user:pass@`) into Forge's sync field, it is refused and not stored. Tests check that backups contain no token or auth header.
-- **The token lives only in the Shortcut** (on your iPhone, and in iCloud if Shortcuts sync is on). Give it the single permission *Gists: Read and write* so a leak can't touch your repositories. **Don't share the shortcut** — a shared copy includes the token.
+- **Forge never sees the token.** It only needs the gist's *link* and reads it with an anonymous, credential-free request. There is no token, `Authorization` header or GitHub write code anywhere in Forge. If you paste something that looks like a token (`ghp_…`, `github_pat_…`, `?token=`, `user:pass@`) into Forge, it is refused and not stored. Tests check that backups contain no token or auth header.
+- **The token lives only in the shortcut.** You paste it once, when you add the shortcut (an *import question*); iOS stores it inside the shortcut on your iPhone (and in iCloud if Shortcuts sync is on). The published `.shortcut` file contains no token — a test checks this. Give the token the single permission *Gists: Read and write* so a leak can't touch your repositories. **Don't share your installed shortcut** — a shared copy can include the token.
 - **A secret gist is unlisted, not private.** Anyone who has the link can read your measurements. Forge's backups contain the gist link (not the token), so treat backup files as private too.
-- **GitHub keeps every upload in the gist's revision history.** Overwriting the file does not erase older versions. To remove the history, delete the gist and create a new one (then paste the new link into Forge — your data in Forge is unaffected).
-- **Minimise what is uploaded:** the routine shortcut sends only the last ~60 samples (about two weeks). Do the one-time **full-history import by paste** (clipboard) rather than through the gist, so your full history never sits on GitHub.
-- **No-cloud alternative:** skip the gist entirely and use the shortcut's *Copy to Clipboard* ending plus Forge's *Paste measurements*. One tap instead of automatic.
+- **GitHub keeps every upload in the gist's revision history.** Overwriting the file does not erase older versions. The **first run uploads your full Apple Health history** of the four types (so setup is one step); later runs send only the newest 60 samples. To remove the history from GitHub after Forge has imported it, delete the gist on github.com and run the shortcut again — it creates a fresh gist with recent samples only and copies the new link for Forge. Your data in Forge is unaffected.
+- **No-cloud alternative:** skip the gist entirely. Duplicate the shortcut, replace everything after *Payload* with *Copy to Clipboard*, and use Forge's *Paste measurements*. One tap instead of automatic.
 
 **Is client-side encryption practical? Not with Shortcuts alone.** Encrypting in the shortcut and decrypting in Forge (Web Crypto AES-GCM) would be easy on Forge's side, but Apple Shortcuts has no general-purpose encryption action — it can hash, Base64-encode and password-protect a PDF, none of which Forge can reasonably decrypt. Doing it would need a third-party scripting app on the iPhone, which adds a dependency this project avoids. Obfuscation such as Base64 is not encryption and is not offered as a privacy measure. If you need confidentiality, use the paste route above. (This assessment is from Shortcuts' documented action set; it hasn't been re-checked on the latest iOS.)
 
-### One-time setup (on iPhone)
-1. **Gist.** At gist.github.com create a **secret** gist with one file named `forge-health.json` (content: `{}`). Copy its link.
-2. **Token.** GitHub → Settings → Developer settings → Fine-grained tokens → generate one with only *Account permissions → Gists: Read and write*. **Fine-grained tokens expire** — choose the longest expiry offered and set a reminder to renew it; when it expires uploads stop and Forge's diagnostics show *No upload for over 3 days*.
-3. **Shortcut "Forge Health Sync"** (Shortcuts app → +):
-   1. *Find Health Samples* where **Any** of: Type is Weight · Type is Body Fat Percentage · Type is Body Mass Index · Type is Lean Body Mass. Sort by Start Date, **Latest First**, **Limit 60**.
-      *If your iOS version doesn't offer "Any", use four Find actions (one per type, Limit 15 each) and Add each result to one variable.*
-   2. *Count* (Health Samples) → set variable **Found**.
-   3. *If* Found **is** 0 → *Show Notification* "Forge: no Health samples found — check Health access for Shortcuts, and that the iPhone is unlocked" → *Stop This Shortcut* → *End If*. (This keeps an empty run from overwriting the last good upload.)
-   4. *Get First Item* from Health Samples → *Get Details* → Start Date → set variable **Latest** (Date Format ISO 8601, include time).
-   5. *Optional — skip uploads when nothing is new:* *Get File* `Shortcuts/forge-last.txt` (Error If Not Found **off**) → *If* File **is** Latest → *Stop This Shortcut* → *End If*.
-   6. *Repeat with Each* item in Health Samples → *Text*:
-      `[Repeat Item → Type]|[Repeat Item → Value]|[Repeat Item → Unit]|[Repeat Item → Start Date]|[Repeat Item → Source]`
-      (Start Date → Date Format **ISO 8601**, Include ISO 8601 Time **on**) → *End Repeat* → *Combine Text* (Repeat Results) with **New Lines**.
-   7. *Text*: `forge-health|2|[Current Date, ISO 8601]|count=[Found]|latest=[Latest]`, a new line, then the Combined Text. (Version 2 adds the count and latest date that Forge's diagnostics show.)
-   8. *Get Contents of URL*: `https://api.github.com/gists/<your gist id>`, Method **PATCH**, Headers `Authorization: Bearer <token>` and `Accept: application/vnd.github+json`, Request Body **JSON**: `files` (Dictionary) → `forge-health.json` (Dictionary) → `content` (Text) = the Text from step 7.
-   9. *Get Dictionary Value* `updated_at` from the result → *If* it **does not have any value** → *Show Notification* "Forge upload failed: [Contents of URL]" (shows GitHub's error, e.g. an expired token) → *Otherwise* → *Save File* Latest to `Shortcuts/forge-last.txt`, **Overwrite** on → *End If*. Shortcuts does not treat HTTP errors as failures by itself, so this step is what makes a failed upload visible.
-   The first run asks for Health access — allow all four types.
-4. **History (once, by paste).** Duplicate the shortcut, remove the Limit, replace steps 5 and 8–9 with *Copy to Clipboard*, run it, then Forge → Progress → Body → *Paste measurements*.
-5. **Automation.** Shortcuts → Automation → + → *App* → RENPHO → **Is Closed** → **Run Immediately** (on older iOS: turn off *Ask Before Running*) and turn off *Notify When Run* → Forge Health Sync.
-6. **Backstop (recommended).** Add a second automation: *Time of Day* (e.g. 9:00 PM) → Run Immediately → Forge Health Sync. It catches weigh-ins the first trigger missed; with step 5 of the shortcut it uploads only when something is new.
-7. **Forge.** Progress → Body → *Connect*, paste the gist **link** (not the token).
+### What the shortcut does
+Generated by `tools/shortcut/build.js` (70 standard Shortcuts actions, no third-party apps). Each run:
+1. Reads **Weight, Body Fat Percentage, Body Mass Index and Lean Body Mass** from Apple Health, newest first — everything on the first run, the newest 60 samples afterwards.
+2. **No samples** (Health access off, or the iPhone was locked) → notification *nothing found in Apple Health*; nothing is uploaded, so the last good upload stays.
+3. **Newest sample already uploaded** (you opened RENPHO without weighing in, or the evening backup after a morning upload) → stops silently.
+4. Builds the payload Forge expects: a header `forge-health|2|<sent at>|count=<n>|latest=<newest sample>` and one line per sample, `Type|Value|Unit|Start date (ISO 8601)|Source`.
+5. **Uploads** with `PATCH api.github.com/gists/<id>`. If there is no gist yet, or it was deleted, it **creates a secret gist** (`POST /gists`), remembers its id, copies its link and shows *connected — paste the link into Forge*.
+6. **Failures are visible:** a rejected or expired token → *GitHub token rejected* with GitHub's message; any other GitHub error → *upload failed* with the message. A failed upload is retried on the next run.
+7. **Success** → *Sent N Apple Health samples (newest …)*.
+
+It keeps two tiny files in iCloud Drive → Shortcuts: `forge-gist-id.txt` (which gist) and `forge-last-upload.txt` (newest sample sent). If iCloud Drive is turned off on the iPhone, those two steps may fail (unverified) — keep iCloud Drive on for Shortcuts.
+
+**Signing.** iOS installs only *signed* shortcuts, and Apple's `shortcuts sign` works only on a Mac signed into iCloud (a GitHub macOS runner was refused: `In order to do this, you must be signed into iCloud.`). The published file was signed by the free [Shortcuty signing service](https://github.com/Shortcuty/Signing-Server-API-Documentation) from `tools/shortcut/Forge-Health-Sync.unsigned.shortcut` (sha256 `3015c0dc…`; the file holds no token or personal data). Because a signing service could alter what it signs, the result was then verified independently with `tools/shortcut/verify_signed.py`:
+- the certificate chain is leaf → *Apple System Integration CA 4* → *Apple Root CA – G3*, each signature valid, root fingerprint `63343ABF…3E9179` as [published by Apple](https://support.apple.com/en-ie/121728); leaf valid 2026-11-30 → 2027-12-21;
+- the archive's ECDSA signature verifies with the leaf key, and its HMAC chain covers every byte of the payload;
+- the payload is a single `Shortcut.wflow` identical to the unsigned source in all 70 actions and every parameter; the only difference is `WFWorkflowClientVersion` (stamped by Apple's tool);
+- it contacts only `api.github.com`, has no scripting / open-URL / run-shortcut actions, and nothing token-like.
+`shortcuts/Forge-Health-Sync.shortcut.sha256` records the published file (`17f2d0ae…`). Re-check any time: `python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse binary>`. Not verifiable here: certificate revocation status, and whether iOS still imports it after the leaf certificate expires (re-sign and re-verify if needed). With a Mac, `tools/shortcut/sign-on-mac.sh` signs it with your own Apple ID instead.
+
+### What's tested where
+| Checked | How | Status |
+|---|---|---|
+| Shortcut logic: first run, history, gist creation, silent skips, incremental uploads, two weigh-ins a day, expired token, no Health access / locked phone, deleted gist, GitHub errors, notifications | `tests/shortcut.test.js` runs the generated actions against mock Apple Health + mock GitHub | Simulated — passes |
+| Payload matches Forge's importer; no duplicates on repeated syncs; kg, decimal-comma and fractional body-fat variants | Same test, importing every upload through Forge's real `B.sync` | Simulated — passes |
+| Gist is secret | The create request omits `public` (GitHub's default is secret) | Simulated — confirm on github.com |
+| Token never in Forge, its storage, backups, sync log, the gist, notifications or the published file | `tests/shortcut.test.js`, `tests/body-ui.test.js` | Passes |
+| Mac script: feature branch only, checksum, rebuild cross-check, iCloud message, output on Desktop | `tests/sign-script.test.js` with stand-in macOS commands | Simulated — passes |
+| Forge: install link only when the signed file exists, Run-it-once link, Paste link, sync on launch / return to foreground | `tests/body-ui.test.js` (browser) | Passes |
+| Published file is Apple-signed and unaltered (chain, signature, HMACs, payload = source) | `tools/shortcut/verify_signed.py` | Passes |
+| iOS imports it, reads every action as generated (most likely to need a fix: *Find Health Samples*' type filter), asks the token question | — | **Needs your iPhone** |
+| What Apple Health returns for RENPHO data; automations firing | — | **Needs your iPhone** |
 
 ### Review of the trigger and permissions
-- **"RENPHO → Is Closed"** fires when you leave RENPHO (switching apps or going to the Home Screen), which is right after a weigh-in — the right moment. Known gaps, each covered: if you leave RENPHO **before** it has written the reading to Health, that run uploads nothing new; RENPHO writes it the next time it's open, and the next close or the evening backstop uploads it. If the phone **locks** with RENPHO open, the close trigger may not fire until later; the backstop covers that. It also fires when you open RENPHO without weighing in — step 5 makes those runs no-ops.
-- **Health permissions:** iOS never tells an app that *read* access was denied — Find Health Samples just returns nothing. So denial looks identical to "no data". Step 3 turns that into a visible notification; Forge's diagnostics also show *Samples found 0* if a run uploads anyway. **Health data is unavailable while the iPhone is locked**, which is why the time-of-day backstop may occasionally find nothing; step 3 stops it from overwriting good data.
-- **Latest measurements:** sorting Latest First with a limit always includes the newest samples. Limit 60 covers about two weeks of four types (more if you weigh in twice a day). If uploads stop for longer than that, Forge flags a **possible gap** (the oldest reading in the upload is newer than the newest one it already had) and asks you to run the history paste once.
+- **"RENPHO → Is Closed"** fires when you leave RENPHO (switching apps or going to the Home Screen), which is right after a weigh-in — the right moment. Known gaps, each covered: if you leave RENPHO **before** it has written the reading to Health, that run uploads nothing new; RENPHO writes it the next time it's open, and the next close or the evening backstop uploads it. If the phone **locks** with RENPHO open, the close trigger may not fire until later; the backstop covers that. It also fires when you open RENPHO without weighing in — the shortcut stops silently when the newest sample was already sent.
+- **Health permissions:** iOS never tells an app that *read* access was denied — Find Health Samples just returns nothing. So denial looks identical to "no data". The shortcut turns that into a visible notification instead of an empty upload. **Health data is unavailable while the iPhone is locked**, which is why the time-of-day backstop may occasionally find nothing; the shortcut then uploads nothing, so good data is never overwritten.
+- **Latest measurements:** sorting Latest First with a limit always includes the newest samples. Limit 60 covers about two weeks of four types (more if you weigh in twice a day). If uploads stop for longer than that, Forge flags a **possible gap** (the oldest reading in the upload is newer than the newest one it already had) and asks you to fill it once (delete `forge-last-upload.txt` and `forge-gist-id.txt` in iCloud Drive → Shortcuts and run the shortcut: it sends the full history to a new gist; or use *Paste measurements*).
 - **Rate limits:** Forge reads the gist anonymously. GitHub allows 60 such requests per hour per network address, so Forge checks at most once a minute (on open, return to foreground and reconnect). If the limit is hit, Forge shows when it resets and keeps your data.
 
 ### How Forge syncs
@@ -389,19 +414,21 @@ A list of the last 12 checks is kept for troubleshooting. None of this includes 
 ### Real-iPhone validation checklist
 Run these on the iPhone with Forge installed from the deployed site (home-screen app), and keep Forge's Diagnostics open to compare. The integration should only be called working once every step passes.
 
-1. **Permissions:** run the shortcut manually once → iOS asks for Health access → allow all four. Diagnostics stage 1 shows *Samples found* > 0 and the right newest date.
-2. **Denied permission:** turn Shortcuts' Health access off (Settings → Health → Data Access & Devices → Shortcuts), run it → you get the "no Health samples" notification and the gist is unchanged. Turn access back on.
-3. **Weigh-in, RENPHO open:** weigh in, wait for the reading in RENPHO, confirm it appears in Apple Health → Body Measurements with the right time.
-4. **Trigger:** leave RENPHO → within seconds the gist's *updated* time changes (stage 2 after the next Forge check).
-5. **Import on launch:** force-quit Forge, open it → toast *Imported N new measurement(s)*; the reading's weight and time match Apple Health exactly (check lb/kg and body fat %).
-6. **Import on return to foreground:** with Forge open in the background, weigh in again, leave RENPHO, switch back to Forge (no relaunch) → the new reading imports.
-7. **No duplicates:** re-run the shortcut manually and reopen Forge → *0 new*, counts unchanged.
-8. **Two readings in one day** → both listed in Recent readings; the day's chart point is their average.
-9. **Left RENPHO too early:** step on the scale and leave RENPHO immediately → note whether the reading reaches Health; confirm it arrives after the next RENPHO open/close or the backstop.
-10. **Locked phone backstop:** let the time-of-day automation fire while locked → no overwrite of good data.
-11. **Failure visibility:** temporarily put a wrong token in the shortcut → the upload-failed notification appears; Forge stage 2 eventually warns. Restore the token.
-12. **Offline:** airplane mode, open Forge → no crash, last data shown, offline message; reconnect → it syncs.
-13. **History paste:** run the history copy → paste → the count matches Apple Health's sample count for those types.
+1. **Install:** open the shortcut file → Shortcuts shows *Add Shortcut* with the token question. If iOS says it can't open it, the file isn't signed (see *Signing*).
+2. **Actions mapped:** open the shortcut in the editor and check *Find Health Samples* lists the four types with *Any*, sorted *Latest First*. (This is the action most likely to need a tap to fix if iOS reads the generated filter differently.)
+3. **First run:** allow Health access → *connected* notification; the clipboard holds a `gist.github.com` link; the gist on github.com is **Secret** and contains your history.
+4. **Connect:** Forge → *Paste link* → toast *Imported N*; Diagnostics stage 1 shows the same sample count as the shortcut's notification; the newest weight and time match Apple Health (check lb/kg and body fat %).
+5. **Denied permission:** turn Shortcuts' Health access off (Settings → Health → Data Access & Devices → Shortcuts), run it → *nothing found* notification, gist unchanged. Turn access back on.
+6. **Weigh-in → trigger:** weigh in with RENPHO open, wait for the reading, leave RENPHO → *Sent …* notification within seconds.
+7. **Import on launch:** force-quit Forge, open it → the new reading imports.
+8. **Import on return to foreground:** with Forge in the background, weigh in again, leave RENPHO, switch back to Forge (no relaunch) → the new reading imports.
+9. **No duplicates:** run the shortcut again → it stops silently; reopen Forge → counts unchanged.
+10. **Two readings in one day** → both listed in Recent Apple Health readings; the day's chart point is their average.
+11. **Left RENPHO too early:** step on the scale and leave RENPHO immediately → note whether the reading reaches Health; confirm it arrives after the next RENPHO open/close or the evening backup.
+12. **Locked phone backup:** let the 9 PM automation fire while locked → at most a *nothing found* notification; the gist keeps the last good upload.
+13. **Token failure:** temporarily change the token inside the shortcut → *GitHub token rejected*; Forge stage 2 eventually warns. Restore it.
+14. **Deleted gist:** delete the gist on github.com, run the shortcut → *connected* with a new link → *Paste link* in Forge → only new readings are added.
+15. **Offline:** airplane mode, open Forge → no crash, last data shown, offline message; reconnect → it syncs.
 
 ### How body data changes your training
 `js/health.js` computes sustained trends (robust Theil–Sen slope over 4 weeks; needs ≥ 6 weigh-in days spanning ≥ 2 weeks; the change must beat both a minimum meaningful amount and the day-to-day noise, and the latest half of the window must agree) and compares them with your strength trend (each lift's last 3 weeks vs the 5 weeks before, ±3 % = stable; like-for-like only — plain sets of ≤ 12 reps, burnout and drop/build-up sets excluded, because Forge's randomized intensities would otherwise look like strength changes).
@@ -434,7 +461,7 @@ PWAs need HTTPS. The simplest free host is **GitHub Pages**:
 
 1. Push this repository to GitHub. It is already at `sdrucker6637/workoutsite`.
 2. Go to **Settings → Pages**. Under *Build and deployment*, choose **Deploy from a branch**, pick your branch (e.g. `main`) and the `/ (root)` folder, then **Save**.
-3. After about a minute the site is live at `https://sdrucker6637.github.io/workoutsite/`.
+3. After about a minute the site is live at `https://sdrucker6637.github.io/Workoutsite/` (the path is case-sensitive).
 4. On your iPhone, open that URL in **Safari** → **Share** → **Add to Home Screen**.
 
 Netlify Drop (drag the folder onto app.netlify.com/drop) and Cloudflare Pages also work and are free.
@@ -469,6 +496,9 @@ node tests/learning.test.js                         # bodyweight library, variat
 node tests/customize.test.js                        # browser: reorder (drag + keys), supersets, variations, no-equipment plans, notes → next plan, history
 node tests/body.test.js                             # Apple Health: parsing, dedupe, incremental + failed sync (mocked), averages, trends, every
                                                     #   scenario, generator/progression changes, closed-loop conditioning / volume / balance checks
+node tests/shortcut.test.js                         # the generated Apple Shortcut executed against mock Apple Health + GitHub; payloads imported by Forge
+python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse>  # signed file = source, Apple chain
+node tests/sign-script.test.js                      # the Mac signing script with stand-ins for macOS commands (branch, checksum, iCloud message, output)
 node tests/body-ui.test.js                          # browser: Apple Health sync on launch and on return to the foreground (gist mocked),
                                                     #   diagnostics, token refusal, paste, Why-this-workout + override, Home, Settings
 node tests/run-browser.js [suite …]                 # every browser suite (except migration) against a real HTTP server it starts itself —
@@ -514,6 +544,7 @@ js/meals.js           kitchen store, recipe composer (formats × flavors), nutri
 js/achievements.js    achievement definitions, evaluation and celebration
 js/views-meals.js     Meal ideas and Achievements screens
 js/health.js          Apple Health import/sync, diagnostics, body trends, strength correlation, adaptive plan
+tools/shortcut/build.js   generates the Forge Health Sync Apple Shortcut (+ .sha256); sign-on-mac.sh signs it on a Mac
 js/views-health.js    Apple Health section of Progress → Body, sync/diagnostics sheets, Why-this-workout panel, Home card
 fonts/                Inter (OFL) + license
 sw.js, manifest.webmanifest, icons/   PWA

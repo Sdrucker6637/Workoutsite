@@ -263,24 +263,63 @@
   A.bodyRange = (d) => ((ui().range = +d.v), WT.rerender());
 
   /* ───────── Setup, paste, settings ───────── */
+  // Is the signed shortcut published next to the app? null = not checked yet. Only a real file (not an
+  // HTML error page) counts, so the install link is shown only when it will work.
+  let shortcutAvail = null;
+  const SHORTCUT_FILE = 'shortcuts/Forge-Health-Sync.shortcut';
+  WT.checkShortcutFile = () =>
+    !globalThis.fetch || location.protocol === 'file:'
+      ? Promise.resolve(false)
+      : fetch(SHORTCUT_FILE, { method: 'HEAD', cache: 'no-store' })
+          .then((r) => r.ok && !/text\/html/i.test(r.headers.get('content-type') || '') && +(r.headers.get('content-length') || 1) > 0)
+          .catch(() => false);
+  const getStep = () =>
+    shortcutAvail === true
+      ? `<b><a class="btn-link" href="${SHORTCUT_FILE}" target="_blank" rel="noopener">Get the shortcut</a></b> → <i>Download</i> → open it from Safari’s downloads (↓) → <i>Add Shortcut</i> → paste the token when asked. (Or AirDrop the file from the Mac that signed it.)`
+      : shortcutAvail === false
+        ? `<b>Install the shortcut</b> — the installable file isn’t published here yet. Sign it once on a Mac signed into iCloud (README → <i>Set up Apple Health sync</i>), AirDrop it to this iPhone, tap <i>Add Shortcut</i> and paste the token when asked.`
+        : `<b>Install the shortcut</b> <span class="t3">· checking whether it’s available…</span>`;
   A.bodySetup = () =>
     WT.openSheet(() => ({
       title: 'Connect Apple Health',
-      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health directly — only native apps can use HealthKit. Forge uses Apple’s free <b>Shortcuts</b> app as the bridge: after you weigh in, a shortcut reads the new Health samples and saves them to a secret GitHub gist that Forge checks when it opens and when you return to it. No app to install, no subscription.</p>
+      body: `<p class="t2" style="line-height:1.6">A web app can’t read Apple Health — only native apps can. The free <b>Forge Health Sync</b> shortcut reads your RENPHO measurements from Apple Health and saves them to a private GitHub gist it creates. Forge checks it whenever you open it.</p>
         <ol class="hk-steps mt16">
-          <li><b>Make a secret gist</b> at gist.github.com with one file named <code>forge-health.json</code>. Copy its link.</li>
-          <li><b>Create a GitHub token</b> (Settings → Developer settings → Fine-grained tokens) with only <i>Gists: read and write</i>. It stays in the shortcut, never in Forge. Tokens expire — pick the longest expiry and note the date.</li>
-          <li><b>Build the shortcut</b> “Forge Health Sync” — exact steps, including the empty-result and failed-upload checks, are in the README section <i>Apple Health sync</i>.</li>
-          <li><b>Automate it:</b> Shortcuts → Automation → <i>App</i> → RENPHO → <i>Is Closed</i> → <i>Run Immediately</i>. Add an evening <i>Time of Day</i> automation as a backstop.</li>
-          <li><b>Import your history once by paste</b> (so it never sits in the gist), then paste the gist link below.</li>
+          <li><b>GitHub token</b> — <a class="btn-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">create one</a>: any name, longest expiry, <i>Account permissions → Gists → Read and write</i>, nothing else. Copy it.</li>
+          <li id="hkGet">${getStep()}</li>
+          <li><b><a class="btn-link" href="shortcuts://run-shortcut?name=Forge%20Health%20Sync">Run it once</a></b> → <i>Allow</i> Apple Health (turn on all four). It creates the gist, sends your history and copies the gist link. Come back here.</li>
+          <li><b>Tap “Paste link”</b> below.</li>
+          <li><b>Two automations</b> in Shortcuts → <i>Automation</i> → <b>+</b>: <i>App</i> → RENPHO → <i>Is Closed</i> → <i>Run Immediately</i> → Forge Health Sync; and <i>Time of Day</i> → 9:00 PM → <i>Run Immediately</i> → Forge Health Sync. iOS has no way to add these for you.</li>
         </ol>
-        <p class="footnote t3 mt12">This setup hasn’t been verified end to end on an iPhone yet — the README has a validation checklist, and Diagnostics shows each stage.</p>
+        <p class="footnote t3 mt12">Not yet verified end to end on an iPhone — Diagnostics shows each stage if something doesn’t arrive.</p>
+        ${navigator.clipboard && navigator.clipboard.readText ? `<button class="btn btn-primary btn-block mt16" data-act="bodyClipLink">Paste link</button>` : ''}
         <label class="label mt16" for="bodyUrl">Gist link</label>
         <input id="bodyUrl" class="input mt8" placeholder="https://gist.github.com/you/…" value="${esc(WT.db.health.sync.url)}" data-in="bodyUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in the gist’s revision history. Only paste the <i>gist link</i> here. Never paste your GitHub token: Forge doesn’t need it and will refuse it.</div></div>`,
+        <div class="callout warn mt12"><div><b>Privacy:</b> a secret gist is <i>unlisted, not private</i> — anyone who gets its link can read your measurements, and GitHub keeps every past upload in its history. Paste only the <i>gist link</i> here — never the token; Forge doesn’t need it and refuses it.</div></div>`,
       foot: `<button class="btn btn-secondary grow" data-act="bodyPaste">Paste instead</button><button class="btn btn-primary grow" data-act="bodySaveUrl">Save & sync</button>`,
+      after: () => {
+        if (shortcutAvail !== null) return;
+        WT.checkShortcutFile().then((v) => {
+          shortcutAvail = v;
+          const li = document.querySelector('.sheet #hkGet');
+          if (li) li.innerHTML = getStep();
+        });
+      },
     }));
   WT.I.bodyUrl = () => {};
+  /** One tap: read the gist link the shortcut copied, save it and sync. */
+  A.bodyClipLink = async () => {
+    let t = '';
+    try {
+      t = (await navigator.clipboard.readText()).trim();
+    } catch (e) {
+      return WT.toast('Clipboard access was denied — long-press the Gist link box and choose Paste', 'error');
+    }
+    if (B.looksLikeSecret(t)) return WT.toast('The clipboard holds a token, not the gist link. Run the shortcut once — it copies the link.', 'error');
+    if (!B.resolveSource(t)) return WT.toast('No gist link on the clipboard. Run the shortcut once — it copies the link.', 'error');
+    const el = document.getElementById('bodyUrl');
+    if (el) el.value = t;
+    A.bodySaveUrl();
+  };
   A.bodySaveUrl = () => {
     const el = document.getElementById('bodyUrl');
     const v = el ? el.value.trim() : '';
