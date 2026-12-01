@@ -26,7 +26,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const NAME = 'Forge Health Sync';
-const RECENT_LIMIT = 60;
+const RECENT_LIMIT = 20; // per measurement type after the first run (≈ the last 20 weigh-ins)
 const TYPES = ['Weight', 'Body Fat Percentage', 'Body Mass Index', 'Lean Body Mass'];
 const FILE_GIST = 'forge-gist-id.txt';
 const FILE_LAST = 'forge-last-upload.txt';
@@ -102,22 +102,27 @@ const readFile = (file, varName) => {
   setVar(varName, out(t, 'Text'));
 };
 const saveFile = (file, varName) => act('documentpicker.save', { WFInput: ref(v(varName)), WFAskWhereToSave: false, WFFileDestinationPath: text(file), WFSaveFileOverwrite: true });
+// One Find Health Samples action PER TYPE: on iOS each Find action takes a single sample type (verified on an
+// iPhone — a multi-type "Any" filter fell back to Steps). The results are appended into one Samples list.
+// The type is a fixed choice, so it is written as a WFStringSubstitutableState (a plain string was not read).
 const findHealth = (limit) => {
-  const params = {
-    WFContentItemFilter: {
-      Value: {
-        WFActionParameterFilterPrefix: 0, // 0 = Any of the following, 1 = All
-        WFContentPredicateBoundedDate: false,
-        WFActionParameterFilterTemplates: TYPES.map((t) => ({ Operator: 4, Property: 'Type', Removable: true, Values: { Enumeration: t } })),
+  TYPES.forEach((t) => {
+    const params = {
+      WFContentItemFilter: {
+        Value: {
+          WFActionParameterFilterPrefix: 1, // All of the following (a single condition)
+          WFContentPredicateBoundedDate: false,
+          WFActionParameterFilterTemplates: [{ Operator: 4, Property: 'Type', Removable: false, Values: { Enumeration: { Value: t, WFSerializationType: 'WFStringSubstitutableState' } } }],
+        },
+        WFSerializationType: 'WFContentPredicateTableTemplate',
       },
-      WFSerializationType: 'WFContentPredicateTableTemplate',
-    },
-    WFContentItemSortProperty: 'Start Date',
-    WFContentItemSortOrder: 'Latest First',
-  };
-  if (limit) Object.assign(params, { WFContentItemLimitEnabled: true, WFContentItemLimitNumber: limit });
-  const f = actOut('filter.health.quantity', params, 'findhealth');
-  setVar('Samples', out(f, 'Health Samples'));
+      WFContentItemSortProperty: 'Start Date',
+      WFContentItemSortOrder: 'Latest First',
+    };
+    if (limit) Object.assign(params, { WFContentItemLimitEnabled: true, WFContentItemLimitNumber: limit });
+    const f = actOut('filter.health.quantity', params, 'findhealth-' + t);
+    act('appendvariable', { WFVariableName: 'Samples', WFInput: ref(out(f, 'Health Samples')) });
+  });
 };
 const github = (method, url) => {
   const u = actOut('downloadurl', {
