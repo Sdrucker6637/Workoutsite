@@ -1560,7 +1560,15 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 					</dict>
 				</dict>
 				<key>WFConditionalActionString</key>
-				<string>credentials</string>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>credentials</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
 			</dict>
 		</dict>
 		<dict>

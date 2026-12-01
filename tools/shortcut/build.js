@@ -86,7 +86,8 @@ function ifBlock(att, cond, value, then, otherwise) {
   const g = uuid('if');
   const p = { GroupingIdentifier: g, WFControlFlowMode: 0, WFCondition: cond, WFInput: { Type: 'Variable', Variable: ref(att) } };
   if (typeof value === 'number') p.WFNumberValue = value;
-  else if (value != null) p.WFConditionalActionString = value;
+  // iOS only reads the comparison as an encoded text value (a plain string leaves the field empty on device).
+  else if (value != null) p.WFConditionalActionString = typeof value === 'string' ? text(value) : value;
   act('conditional', p);
   then();
   if (otherwise) {
