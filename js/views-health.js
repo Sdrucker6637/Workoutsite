@@ -21,7 +21,9 @@
     if (!configured) return { tone: 'off', label: 'Not connected', sub: B.hasHealth() ? 'Measurements were imported by paste or backup. Connect Apple Health to import automatically.' : 'Connect Apple Health to import RENPHO measurements automatically.' };
     if (s.lastStatus === 'error') return { tone: 'bad', label: 'Last sync failed', sub: `${s.lastError || 'Unknown error'} · last success ${WT.relTime(s.lastSuccess)}` };
     if (s.lastStatus === 'empty' || (s.lastSuccess && !s.everReceived))
-      return { tone: 'warn', label: 'Connected — no measurements received', sub: `${s.lastError ? s.lastError + ' ' : ''}Check Settings → Health → Data Access & Devices → Shortcuts (Weight, Body Fat %, Lean Body Mass, BMI on), and that the shortcut ran while the iPhone was unlocked.` };
+      return /Unknown measurement/.test(s.lastError || '')
+        ? { tone: 'warn', label: 'Connected — wrong kind of samples received', sub: `${s.lastError} The shortcut read the wrong Apple Health type. Update it (Connect → Get the shortcut) or set its Find Health Samples actions to Weight, Body Fat Percentage, Body Mass Index and Lean Body Mass.` }
+        : { tone: 'warn', label: 'Connected — no measurements received', sub: `${s.lastError ? s.lastError + ' ' : ''}Check Settings → Health → Data Access & Devices → Shortcuts (Weight, Body Fat %, Lean Body Mass, BMI on), and that the shortcut ran while the iPhone was unlocked.` };
     if (!s.lastSuccess) return { tone: 'off', label: 'Connected — waiting for first sync', sub: 'Forge checks every time it opens.' };
     const r = s.lastResult;
     if (r && r.gap) return { tone: 'warn', label: `Synced ${WT.relTime(s.lastSuccess)} — readings may be missing`, sub: `Nothing arrived between ${WT.fmtDate(r.gap.from, { month: 'short', day: 'numeric' })} and ${WT.fmtDate(r.gap.to, { month: 'short', day: 'numeric' })}. If you weighed in then, run the history shortcut once (or paste) to fill the gap.` };

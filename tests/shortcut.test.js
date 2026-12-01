@@ -83,6 +83,7 @@ const isoLocal = (d) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${s}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
 };
 function run(env) {
+  env.runId = (env.runId || 0) + 1;
   const st = { vars: {}, outs: {}, notes: [], stopped: false, requests: [] };
   const nonEmpty = (x) => !(x == null || x === '' || (Array.isArray(x) && !x.length));
   const str = (x) => (x == null ? '' : Array.isArray(x) ? x.map(str).join('\n') : x instanceof Date ? x.toString() : typeof x === 'object' && 'text' in x ? x.text : String(x));
@@ -151,10 +152,17 @@ function run(env) {
         case 'documentpicker.save': env.files[tok(p.WFFileDestinationPath)] = str(input(p.WFInput)); break;
         case 'filter.health.quantity': {
           if (!env.healthAccess) { put([]); break; }
-          const types = p.WFContentItemFilter.Value.WFActionParameterFilterTemplates.map((t) => t.Values.Enumeration);
-          let list = env.health.filter((s) => types.includes(s.Type)).sort((a, b) => b['Start Date'] - a['Start Date']);
+          // Like iOS: one type per Find action, and the type must be an encoded fixed choice — a plain string
+          // was ignored on a real iPhone (the action fell back to Steps).
+          const tpl = p.WFContentItemFilter.Value.WFActionParameterFilterTemplates;
+          if (tpl.length !== 1) throw new Error('Find Health Samples: iOS takes exactly one Type per action');
+          const en = tpl[0].Values.Enumeration;
+          if (!en || typeof en !== 'object' || en.WFSerializationType !== 'WFStringSubstitutableState') throw new Error('Find Health Samples: Type is not an encoded choice (iOS falls back to Steps)');
+          let list = env.health.filter((s) => s.Type === en.Value).sort((a, b) => b['Start Date'] - a['Start Date']);
           if (p.WFContentItemLimitEnabled) list = list.slice(0, p.WFContentItemLimitNumber);
-          env.lastFind = { limit: p.WFContentItemLimitEnabled ? p.WFContentItemLimitNumber : null, n: list.length };
+          if (!env.finds || env.findsRun !== env.runId) { env.finds = []; env.findsRun = env.runId; }
+          env.finds.push({ type: en.Value, limit: p.WFContentItemLimitEnabled ? p.WFContentItemLimitNumber : null, n: list.length });
+          env.lastFind = { limit: p.WFContentItemLimitEnabled ? p.WFContentItemLimitNumber : null, n: env.finds.reduce((a, f) => a + f.n, 0), types: env.finds.map((f) => f.type) };
           put(list);
           break;
         }
@@ -258,6 +266,7 @@ function freshForge() {
   ok(!('public' in r.requests[0].body), 'gist is secret (GitHub’s default when "public" is omitted)');
   ok(r.requests[0].headers.Authorization === `Bearer ${TOKEN}` && r.requests[0].headers['X-GitHub-Api-Version'], 'token sent only to api.github.com as a Bearer header');
   ok(env.lastFind.limit === null && env.lastFind.n === 480, 'first run reads the full history of the four types (480 samples), nothing else');
+  ok(JSON.stringify(env.lastFind.types) === JSON.stringify(['Weight', 'Body Fat Percentage', 'Body Mass Index', 'Lean Body Mass']), 'one Find action per type: Weight, Body Fat Percentage, Body Mass Index, Lean Body Mass');
   const gid = env.files['forge-gist-id.txt'];
   ok(gid && store.gists[gid], 'gist id remembered in iCloud Drive → Shortcuts/forge-gist-id.txt');
   ok(env.clipboard === `https://gist.github.com/someone/${gid}`, 'gist link copied to the clipboard');
@@ -279,13 +288,13 @@ function freshForge() {
   console.log('Repeat runs');
   r = run(env);
   ok(r.requests.length === 0 && r.notes.length === 0 && r.stopped, 'nothing new (e.g. RENPHO opened without weighing in) → stops silently, no upload');
-  ok(env.lastFind.limit === 60, 'after the first run only the newest 60 samples are read');
+  ok(env.lastFind.limit === 20 && env.lastFind.types.length === 4, 'after the first run only the newest 20 samples of each type are read');
   env.health.push(...weighIn(morning(1, 7, 30), 188.6));
   r = run(env);
   ok(r.requests.length === 1 && r.requests[0].method === 'PATCH' && r.requests[0].url.endsWith(gid), 'new weigh-in → updates the same gist (PATCH)');
-  ok(r.notes.length === 1 && /Sent 60 Apple Health samples/.test(r.notes[0].body), 'success notification');
+  ok(r.notes.length === 1 && /Sent 80 Apple Health samples/.test(r.notes[0].body), 'success notification');
   s = await B.sync({ fetch: forgeFetch(store) });
-  ok(s.added === 4 && s.duplicates === 56 && B.samples().length === 484, `Forge adds only the 4 new samples; 56 overlapping are duplicates (${s.added}/${s.duplicates})`);
+  ok(s.added === 4 && s.duplicates === 76 && B.samples().length === 484, `Forge adds only the 4 new samples; 76 overlapping are duplicates (${s.added}/${s.duplicates})`);
   s = await B.sync({ fetch: forgeFetch(store) });
   ok(s.status === 'unchanged' && B.samples().length === 484, 'checking again without a new upload changes nothing');
   r = run(env); // evening backup after the morning sync
@@ -309,7 +318,7 @@ function freshForge() {
   const locked = Object.assign({}, env, { healthAccess: false, files: Object.assign({}, env.files) });
   r = run(locked);
   ok(r.requests.length === 0 && /nothing found/.test(r.notes[0].title) && /locked/.test(r.notes[0].body), 'no Health access / phone locked → notification, nothing uploaded');
-  ok(store.gists[gid].content.includes('|count=60|'), 'the last good upload stays in the gist');
+  ok(store.gists[gid].content.includes('|count=80|'), 'the last good upload stays in the gist');
   // Gist deleted on GitHub → a new one is created and its link copied
   delete store.gists[gid];
   env.health.push(...weighIn(morning(1, 9), 188.4));
@@ -317,10 +326,10 @@ function freshForge() {
   const gid2 = env.files['forge-gist-id.txt'];
   ok(r.requests.map((x) => x.method).join() === 'PATCH,POST' && gid2 !== gid && store.gists[gid2], 'deleted gist → PATCH 404 → creates a new gist');
   ok(env.clipboard.endsWith(gid2) && /connected/.test(r.notes[0].title), 'new link copied, “connected” notification tells you to paste it');
-  ok(env.lastFind.limit === 60 && store.gists[gid2].content.split('\n').length === 61, 'a replacement gist gets recent samples only (history is already in Forge)');
+  ok(env.lastFind.limit === 20 && store.gists[gid2].content.split('\n').length === 81, 'a replacement gist gets recent samples only (history is already in Forge)');
   WT.db.health.sync.url = env.clipboard;
   s = await B.sync({ fetch: forgeFetch(store) });
-  ok(s.added === 4 && s.duplicates === 56, 'Forge on the new gist: only the new weigh-in is added');
+  ok(s.added === 4 && s.duplicates === 76, 'Forge on the new gist: only the new weigh-in is added');
   // GitHub down / other error on create
   const down = Object.assign({}, env, { files: {}, github: () => ({ message: 'Server Error' }) });
   r = run(down);

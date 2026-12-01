@@ -342,13 +342,13 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>2C14548B-77F1-6D9F-1ECF-21EBF4D5F50F</string>
+				<string>C7334E75-6261-43EC-9A0A-A99E199EC9EC</string>
 				<key>WFContentItemFilter</key>
 				<dict>
 					<key>Value</key>
 					<dict>
 						<key>WFActionParameterFilterPrefix</key>
-						<integer>0</integer>
+						<integer>1</integer>
 						<key>WFContentPredicateBoundedDate</key>
 						<false/>
 						<key>WFActionParameterFilterTemplates</key>
@@ -359,50 +359,16 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 								<key>Property</key>
 								<string>Type</string>
 								<key>Removable</key>
-								<true/>
+								<false/>
 								<key>Values</key>
 								<dict>
 									<key>Enumeration</key>
-									<string>Weight</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Body Fat Percentage</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Body Mass Index</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Lean Body Mass</string>
+									<dict>
+										<key>Value</key>
+										<string>Weight</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
 								</dict>
 							</dict>
 						</array>
@@ -417,12 +383,12 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 				<key>WFContentItemLimitEnabled</key>
 				<true/>
 				<key>WFContentItemLimitNumber</key>
-				<integer>60</integer>
+				<integer>20</integer>
 			</dict>
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
+			<string>is.workflow.actions.appendvariable</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFVariableName</key>
@@ -434,7 +400,226 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>2C14548B-77F1-6D9F-1ECF-21EBF4D5F50F</string>
+						<string>C7334E75-6261-43EC-9A0A-A99E199EC9EC</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>A35D4C38-6ADA-913C-0137-E219EE5F966B</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Body Fat Percentage</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+				<key>WFContentItemLimitEnabled</key>
+				<true/>
+				<key>WFContentItemLimitNumber</key>
+				<integer>20</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>A35D4C38-6ADA-913C-0137-E219EE5F966B</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>83370C19-1974-183F-4775-26142BEB3F25</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Body Mass Index</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+				<key>WFContentItemLimitEnabled</key>
+				<true/>
+				<key>WFContentItemLimitNumber</key>
+				<integer>20</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>83370C19-1974-183F-4775-26142BEB3F25</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>9510D719-87EF-939C-2CDB-00C625667EEA</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Lean Body Mass</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+				<key>WFContentItemLimitEnabled</key>
+				<true/>
+				<key>WFContentItemLimitNumber</key>
+				<integer>20</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>9510D719-87EF-939C-2CDB-00C625667EEA</string>
 						<key>OutputName</key>
 						<string>Health Samples</string>
 					</dict>
@@ -460,13 +645,13 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>37D1FA72-2867-5D4B-85C8-80607D77F263</string>
+				<string>A2EFF109-8A8C-B145-E748-D000AFF28E69</string>
 				<key>WFContentItemFilter</key>
 				<dict>
 					<key>Value</key>
 					<dict>
 						<key>WFActionParameterFilterPrefix</key>
-						<integer>0</integer>
+						<integer>1</integer>
 						<key>WFContentPredicateBoundedDate</key>
 						<false/>
 						<key>WFActionParameterFilterTemplates</key>
@@ -477,50 +662,16 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 								<key>Property</key>
 								<string>Type</string>
 								<key>Removable</key>
-								<true/>
+								<false/>
 								<key>Values</key>
 								<dict>
 									<key>Enumeration</key>
-									<string>Weight</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Body Fat Percentage</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Body Mass Index</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>Operator</key>
-								<integer>4</integer>
-								<key>Property</key>
-								<string>Type</string>
-								<key>Removable</key>
-								<true/>
-								<key>Values</key>
-								<dict>
-									<key>Enumeration</key>
-									<string>Lean Body Mass</string>
+									<dict>
+										<key>Value</key>
+										<string>Weight</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
 								</dict>
 							</dict>
 						</array>
@@ -536,7 +687,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
+			<string>is.workflow.actions.appendvariable</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFVariableName</key>
@@ -548,7 +699,214 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>37D1FA72-2867-5D4B-85C8-80607D77F263</string>
+						<string>A2EFF109-8A8C-B145-E748-D000AFF28E69</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>A5414EDA-9D4A-EC69-EC1C-0E5526179AD4</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Body Fat Percentage</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>A5414EDA-9D4A-EC69-EC1C-0E5526179AD4</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>6741CFCB-05AF-996A-5609-A968F0D37D16</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Body Mass Index</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>6741CFCB-05AF-996A-5609-A968F0D37D16</string>
+						<key>OutputName</key>
+						<string>Health Samples</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.filter.health.quantity</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>BE662D3A-0727-C51C-EFFD-0432841161C8</string>
+				<key>WFContentItemFilter</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFActionParameterFilterPrefix</key>
+						<integer>1</integer>
+						<key>WFContentPredicateBoundedDate</key>
+						<false/>
+						<key>WFActionParameterFilterTemplates</key>
+						<array>
+							<dict>
+								<key>Operator</key>
+								<integer>4</integer>
+								<key>Property</key>
+								<string>Type</string>
+								<key>Removable</key>
+								<false/>
+								<key>Values</key>
+								<dict>
+									<key>Enumeration</key>
+									<dict>
+										<key>Value</key>
+										<string>Lean Body Mass</string>
+										<key>WFSerializationType</key>
+										<string>WFStringSubstitutableState</string>
+									</dict>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFContentPredicateTableTemplate</string>
+				</dict>
+				<key>WFContentItemSortProperty</key>
+				<string>Start Date</string>
+				<key>WFContentItemSortOrder</key>
+				<string>Latest First</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.appendvariable</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>WFVariableName</key>
+				<string>Samples</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>BE662D3A-0727-C51C-EFFD-0432841161C8</string>
 						<key>OutputName</key>
 						<string>Health Samples</string>
 					</dict>
@@ -567,7 +925,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>629C28DE-5582-50E1-81CC-625686B9951E</string>
+				<string>5677625C-A10A-311C-B079-0970B4CA4348</string>
 			</dict>
 		</dict>
 		<dict>
@@ -576,7 +934,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>0C4651FA-161A-94C7-99DF-EA2A7A9E553E</string>
+				<string>152ADCB1-4FE5-B4ED-85E2-824AD314B2E7</string>
 				<key>Input</key>
 				<dict>
 					<key>Value</key>
@@ -607,7 +965,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>0C4651FA-161A-94C7-99DF-EA2A7A9E553E</string>
+						<string>152ADCB1-4FE5-B4ED-85E2-824AD314B2E7</string>
 						<key>OutputName</key>
 						<string>Count</string>
 					</dict>
@@ -622,7 +980,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4C252413-28FD-6922-9370-F6B1297E9BCF</string>
+				<string>EEADDA4B-69F3-1C69-0A4C-6C550837FB67</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -689,11 +1047,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4C252413-28FD-6922-9370-F6B1297E9BCF</string>
+				<string>EEADDA4B-69F3-1C69-0A4C-6C550837FB67</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>56BE0FF0-DEA1-AB91-3CB3-5CC5B31BCC9D</string>
+				<string>D072858B-C953-F3F1-7558-053FBE44AAAE</string>
 			</dict>
 		</dict>
 		<dict>
@@ -702,7 +1060,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>44740595-1D7C-C584-6715-864CB6F846DA</string>
+				<string>03E6E820-FEDE-AFA5-08EB-FE616C47F22D</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -725,7 +1083,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>083A9433-E5B0-9A87-9DD4-E2CD227A5B6E</string>
+				<string>CD22ABF8-D0FF-01F4-03D0-F33423D05E1F</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -739,7 +1097,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>44740595-1D7C-C584-6715-864CB6F846DA</string>
+								<string>03E6E820-FEDE-AFA5-08EB-FE616C47F22D</string>
 								<key>OutputName</key>
 								<string>Item from List</string>
 								<key>Aggrandizements</key>
@@ -781,7 +1139,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>083A9433-E5B0-9A87-9DD4-E2CD227A5B6E</string>
+						<string>CD22ABF8-D0FF-01F4-03D0-F33423D05E1F</string>
 						<key>OutputName</key>
 						<string>Text</string>
 					</dict>
@@ -796,7 +1154,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8BFF2E95-006A-8972-D3C1-9717015ADCAB</string>
+				<string>B614E148-1F07-39FC-F454-092DB55503BF</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -852,11 +1210,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8BFF2E95-006A-8972-D3C1-9717015ADCAB</string>
+				<string>B614E148-1F07-39FC-F454-092DB55503BF</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>2D4855BF-E7EB-A8D1-A1A9-5253B44C1804</string>
+				<string>915A3BFD-15A3-45F5-2915-056AC7807B44</string>
 			</dict>
 		</dict>
 		<dict>
@@ -865,7 +1223,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4F278D92-9471-6579-82CB-E89EE2CA26F5</string>
+				<string>4CEA0A7A-88C7-327F-DFB1-485E7D899047</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFInput</key>
@@ -888,7 +1246,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>F3597FEE-C8D3-452F-0FF1-866659BA93B8</string>
+				<string>8107D0B8-E0ED-E51E-5F8E-9C9378564B7A</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1006,7 +1364,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>F3597FEE-C8D3-452F-0FF1-866659BA93B8</string>
+						<string>8107D0B8-E0ED-E51E-5F8E-9C9378564B7A</string>
 						<key>OutputName</key>
 						<string>Text</string>
 					</dict>
@@ -1021,11 +1379,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4F278D92-9471-6579-82CB-E89EE2CA26F5</string>
+				<string>4CEA0A7A-88C7-327F-DFB1-485E7D899047</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>42CF71EE-2039-8D43-8756-BCF1B43B4BD9</string>
+				<string>F606CECF-2A66-A1BA-FF84-FD2ECD66C41E</string>
 			</dict>
 		</dict>
 		<dict>
@@ -1034,7 +1392,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>93A94CAA-A129-ABF3-E81C-FE38247A167D</string>
+				<string>73F0EAE1-72FC-9D18-1EDF-646B48EAFB16</string>
 				<key>text</key>
 				<dict>
 					<key>Value</key>
@@ -1057,7 +1415,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>BE2F5A3C-171F-97C2-60CC-7CE3E6EAD0FF</string>
+				<string>776D3FF9-F355-E711-498B-8CF3179386E2</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1102,7 +1460,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>93A94CAA-A129-ABF3-E81C-FE38247A167D</string>
+								<string>73F0EAE1-72FC-9D18-1EDF-646B48EAFB16</string>
 								<key>OutputName</key>
 								<string>Combined Text</string>
 							</dict>
@@ -1127,7 +1485,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>BE2F5A3C-171F-97C2-60CC-7CE3E6EAD0FF</string>
+						<string>776D3FF9-F355-E711-498B-8CF3179386E2</string>
 						<key>OutputName</key>
 						<string>Text</string>
 					</dict>
@@ -1142,7 +1500,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>C5D2BD2C-3FEC-88FE-BE8E-03C66BE0AC3A</string>
+				<string>17A1566B-7995-F520-C649-47CC5357594C</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -1172,7 +1530,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>07463062-74E8-3F89-3810-1983455E5FBB</string>
+				<string>ED04F460-B39C-63C6-EA6D-142EC64983D4</string>
 				<key>WFURL</key>
 				<dict>
 					<key>Value</key>
@@ -1413,7 +1771,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>07463062-74E8-3F89-3810-1983455E5FBB</string>
+						<string>ED04F460-B39C-63C6-EA6D-142EC64983D4</string>
 						<key>OutputName</key>
 						<string>Contents of URL</string>
 					</dict>
@@ -1428,11 +1786,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>C5D2BD2C-3FEC-88FE-BE8E-03C66BE0AC3A</string>
+				<string>17A1566B-7995-F520-C649-47CC5357594C</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>A7074CC8-518F-2CF8-4703-27516AA74D4E</string>
+				<string>24AB8009-72F3-BCC1-0028-1CF28BAEE1D6</string>
 			</dict>
 		</dict>
 		<dict>
@@ -1441,7 +1799,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>ECAD5657-72CF-B451-94A6-A7DCB36D0C41</string>
+				<string>93831E17-2BBF-0732-C25E-9D0D2B9623AA</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -1474,7 +1832,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>ECAD5657-72CF-B451-94A6-A7DCB36D0C41</string>
+						<string>93831E17-2BBF-0732-C25E-9D0D2B9623AA</string>
 						<key>OutputName</key>
 						<string>Dictionary Value</string>
 					</dict>
@@ -1489,7 +1847,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>93BFD5E6-DB61-A1DE-9EAA-BF1C6600067C</string>
+				<string>01D67073-5BBC-4CC5-50A5-324E75BF5B52</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -1522,7 +1880,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>93BFD5E6-DB61-A1DE-9EAA-BF1C6600067C</string>
+						<string>01D67073-5BBC-4CC5-50A5-324E75BF5B52</string>
 						<key>OutputName</key>
 						<string>Dictionary Value</string>
 					</dict>
@@ -1537,7 +1895,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5AE1DE94-7C4E-37CA-91FB-D1709F7491AE</string>
+				<string>0062FAAB-0EE1-7E1C-2B00-60D0E93A2349</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -1622,11 +1980,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5AE1DE94-7C4E-37CA-91FB-D1709F7491AE</string>
+				<string>0062FAAB-0EE1-7E1C-2B00-60D0E93A2349</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>FDEF3F25-8CAB-A5E9-798D-C1FAE9047829</string>
+				<string>A6AA5655-9FA4-C5F1-0BF5-8FDD818A1867</string>
 			</dict>
 		</dict>
 		<dict>
@@ -1635,7 +1993,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>E41CF8B4-9ED1-DE06-92B6-9E86BE079AFD</string>
+				<string>DB227984-231B-646B-641F-06D66116D5AD</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -1665,7 +2023,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>0A2CAD95-3045-4801-2D45-1DEAA36ACAE0</string>
+				<string>A2F68F35-6043-781A-B97F-F93B0C4156BF</string>
 				<key>WFURL</key>
 				<dict>
 					<key>Value</key>
@@ -1920,7 +2278,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>0A2CAD95-3045-4801-2D45-1DEAA36ACAE0</string>
+						<string>A2F68F35-6043-781A-B97F-F93B0C4156BF</string>
 						<key>OutputName</key>
 						<string>Contents of URL</string>
 					</dict>
@@ -1935,7 +2293,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>C82AB7FC-E226-41D1-296E-50707CD9EE5A</string>
+				<string>620419B0-01F3-5A11-48E2-74654FF334AA</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -1968,7 +2326,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>C82AB7FC-E226-41D1-296E-50707CD9EE5A</string>
+						<string>620419B0-01F3-5A11-48E2-74654FF334AA</string>
 						<key>OutputName</key>
 						<string>Dictionary Value</string>
 					</dict>
@@ -1983,7 +2341,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>83E26AB1-F6EC-E22F-96FD-424EA959A7D2</string>
+				<string>34389271-08FE-95BB-8CF1-6D9EF3836601</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -2013,7 +2371,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>2944816A-0289-A07C-2CFC-2DA82555FCC8</string>
+				<string>76467C72-AA4E-D7B1-AEF4-2F82D95E012A</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -2046,7 +2404,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>2944816A-0289-A07C-2CFC-2DA82555FCC8</string>
+						<string>76467C72-AA4E-D7B1-AEF4-2F82D95E012A</string>
 						<key>OutputName</key>
 						<string>Dictionary Value</string>
 					</dict>
@@ -2106,11 +2464,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>83E26AB1-F6EC-E22F-96FD-424EA959A7D2</string>
+				<string>34389271-08FE-95BB-8CF1-6D9EF3836601</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>A6AA5655-9FA4-C5F1-0BF5-8FDD818A1867</string>
+				<string>98E44D82-24FB-03E9-F817-19D7B1A764C7</string>
 			</dict>
 		</dict>
 		<dict>
@@ -2152,7 +2510,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>50B9F743-1A14-50C0-AA59-9B321A0D59D2</string>
+				<string>C25B3A85-64E6-53AD-E21B-333CE94545A2</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -2185,7 +2543,7 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>50B9F743-1A14-50C0-AA59-9B321A0D59D2</string>
+						<string>C25B3A85-64E6-53AD-E21B-333CE94545A2</string>
 						<key>OutputName</key>
 						<string>Dictionary Value</string>
 					</dict>
@@ -2258,11 +2616,11 @@ Setup and privacy: README → Apple Health sync. Do not share this shortcut: it 
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>E41CF8B4-9ED1-DE06-92B6-9E86BE079AFD</string>
+				<string>DB227984-231B-646B-641F-06D66116D5AD</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>57933C11-4BC6-2DF6-C547-36C23BDEDDF8</string>
+				<string>41AB478F-EFB6-A810-6D9C-DE124A60954D</string>
 			</dict>
 		</dict>
 		<dict>
