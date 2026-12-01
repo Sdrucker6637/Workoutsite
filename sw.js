@@ -1,5 +1,5 @@
 /* Service worker: caches the app shell so Forge works fully offline. Bump VERSION on each deploy. */
-const VERSION = 'forge-v17';
+const VERSION = 'forge-v18';
 // Exercise illustrations live in their own cache: it survives app updates, so a demo is
 // downloaded once and then always served locally. Bump only if the media files change.
 const MEDIA = 'forge-media-v1';
@@ -23,6 +23,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return; // YouTube etc. go to the network
+  // The signed Apple Shortcut is always fetched fresh so a re-signed file is never served stale.
+  if (url.pathname.includes('/shortcuts/')) return;
   // Demonstrations: cache-first (immutable files), fetched lazily the first time they're shown.
   if (url.pathname.includes('/media/')) {
     e.respondWith(

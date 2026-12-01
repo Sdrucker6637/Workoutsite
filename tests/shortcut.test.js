@@ -62,6 +62,15 @@ ok(q && A[q.ActionIndex].WFWorkflowActionIdentifier === 'is.workflow.actions.get
 }
 ok(!/ghp_|github_pat_|gho_|Bearer [A-Za-z0-9]/.test(fs.readFileSync(file, 'utf8')), 'no token in the file');
 {
+  const signed = path.join(__dirname, '..', 'shortcuts', 'Forge-Health-Sync.shortcut');
+  if (fs.existsSync(signed)) {
+    const buf = fs.readFileSync(signed);
+    const sum = require('crypto').createHash('sha256').update(buf).digest('hex');
+    ok(buf.slice(0, 4).toString() === 'AEA1' && fs.readFileSync(signed + '.sha256', 'utf8').startsWith(sum + '  Forge-Health-Sync.shortcut'), 'published signed shortcut is an AEA1 archive matching its recorded SHA-256');
+    ok(!/ghp_|github_pat_|gho_|Bearer [A-Za-z0-9]/.test(buf.toString('latin1')), 'no token-like bytes in the signed file');
+  }
+}
+{
   const sum = require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   ok(fs.readFileSync(file + '.sha256', 'utf8').startsWith(sum + '  Forge-Health-Sync.unsigned.shortcut'), 'published SHA-256 matches the file (what sign-on-mac.sh verifies)');
 }

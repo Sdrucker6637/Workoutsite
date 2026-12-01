@@ -275,7 +275,7 @@
           .catch(() => false);
   const getStep = () =>
     shortcutAvail === true
-      ? `<b><a class="btn-link" href="${SHORTCUT_FILE}">Get the shortcut</a></b> → <i>Download</i> → open it from Safari’s downloads (↓) → <i>Add Shortcut</i> → paste the token when asked. (Or AirDrop the file from the Mac that signed it.)`
+      ? `<b><a class="btn-link" href="${SHORTCUT_FILE}" target="_blank" rel="noopener">Get the shortcut</a></b> → <i>Download</i> → open it from Safari’s downloads (↓) → <i>Add Shortcut</i> → paste the token when asked. (Or AirDrop the file from the Mac that signed it.)`
       : shortcutAvail === false
         ? `<b>Install the shortcut</b> — the installable file isn’t published here yet. Sign it once on a Mac signed into iCloud (README → <i>Set up Apple Health sync</i>), AirDrop it to this iPhone, tap <i>Add Shortcut</i> and paste the token when asked.`
         : `<b>Install the shortcut</b> <span class="t3">· checking whether it’s available…</span>`;

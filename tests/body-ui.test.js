@@ -71,7 +71,9 @@ const GIST = '0123456789abcdef0123456789abcdef';
   await page.click('[data-act="bodySetup"]');
   ok(await page.locator('text=only native apps can').isVisible(), 'setup explains the iOS limitation');
   await page.waitForTimeout(400);
-  ok(await page.locator('#hkGet', { hasText: 'isn’t published here yet' }).isVisible() && (await page.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 0, 'no signed file published → no install link, says how to get it');
+  if (require('fs').existsSync(require('path').join(__dirname, '..', 'shortcuts', 'Forge-Health-Sync.shortcut')))
+    ok((await page.getAttribute('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]', 'target')) === '_blank', 'signed file published → “Get the shortcut” link shown (opens outside the app window)');
+  else ok(await page.locator('#hkGet', { hasText: 'isn’t published here yet' }).isVisible() && (await page.locator('.sheet a[href="shortcuts/Forge-Health-Sync.shortcut"]').count()) === 0, 'no signed file published → no install link, says how to get it');
   ok((await page.getAttribute('.sheet a[href^="shortcuts://run-shortcut"]', 'href')) === 'shortcuts://run-shortcut?name=Forge%20Health%20Sync', '“Run it once” opens Shortcuts and runs Forge Health Sync');
   await page.fill('#bodyUrl', 'not a link');
   await page.click('[data-act="bodySaveUrl"]');

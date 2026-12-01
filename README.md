@@ -312,24 +312,23 @@ Instructions, modifications and progressions were also added to the existing bod
 
 ## Apple Health sync (RENPHO)
 
-> **Status: not yet verified on a real iPhone, and the installable (signed) shortcut has not been produced yet.** Signing needs a Mac signed into iCloud (step 1 below). Everything that can run off-device is tested: the shortcut's logic is executed against mock Apple Health data and a mock GitHub API with every upload imported by Forge's real sync code (`tests/shortcut.test.js`), and the Mac signing script's logic is tested with stand-ins for the macOS commands (`tests/sign-script.test.js`). See [What's tested where](#whats-tested-where).
+> **Status: not yet verified on a real iPhone.** The installable, Apple-signed shortcut is published at [`shortcuts/Forge-Health-Sync.shortcut`](shortcuts/Forge-Health-Sync.shortcut) and was verified independently (see *Signing*). Everything that can run off-device is tested (see [What's tested where](#whats-tested-where)). Whether iOS imports it, and the whole RENPHO → Apple Health → Shortcut → gist → Forge chain, still has to be confirmed on an iPhone with the [checklist](#real-iphone-validation-checklist).
 
-### Set up Apple Health sync
-**On a Mac signed into iCloud (once, ~1 minute).** Open Terminal and paste:
-```sh
-curl -fsSL https://raw.githubusercontent.com/Sdrucker6637/Workoutsite/refs/heads/claude/forge-renpho-adaptive-training-82zd02/tools/shortcut/sign-on-mac.sh | sh
-```
-It downloads the shortcut from this branch, verifies its checksum, signs it with Apple's own `shortcuts sign`, and saves **`~/Desktop/Forge-Health-Sync.shortcut`** (Finder opens on it). If it says the Mac isn't signed into iCloud: System Settings → **Sign in** (top of the sidebar) → your Apple ID, then run it again — the script never sees your Apple ID. Then **AirDrop** the file to your iPhone (right-click → Share → AirDrop). *Optional:* upload it to this branch as `shortcuts/Forge-Health-Sync.shortcut` (GitHub → Add file → Upload files) so Forge's **Get the shortcut** button works for future installs; until then Forge shows no install link.
-
-**On your iPhone (once, ~5 minutes):**
+### Set up Apple Health sync (iPhone only, ~5 minutes)
 1. **GitHub token:** github.com → Settings → Developer settings → Personal access tokens → *Fine-grained tokens* → **Generate new token** ([direct link](https://github.com/settings/personal-access-tokens/new)). Any name · longest expiry · *Account permissions* → **Gists: Read and write** · nothing else → Generate → **Copy**.
-2. **Install:** tap the AirDropped file → Shortcuts opens → **Add Shortcut** → paste the token when it asks → **Done**.
-3. **Run it once:** Forge → Progress → Body → *Connect* → **Run it once** (or tap the shortcut in Shortcuts) → iOS asks for Health access → **Turn On All** (Weight, Body Fat Percentage, Body Mass Index, Lean Body Mass) → **Allow**. You get *Forge Health Sync: connected*; the gist link is now on your clipboard.
+2. **Install the shortcut:** in Safari open **https://sdrucker6637.github.io/Workoutsite/shortcuts/Forge-Health-Sync.shortcut** (or Forge → Progress → Body → *Connect* → **Get the shortcut**) → **Download** → tap the downloads arrow → tap the file → Shortcuts opens → **Add Shortcut** → paste the token when it asks.
+3. **Run it once:** Forge → Progress → Body → *Connect* → **Run it once** (or tap the shortcut in Shortcuts) → iOS asks for Health access → **Turn On All** → **Allow**. You get *Forge Health Sync: connected*; the gist link is now on your clipboard.
 4. **Connect Forge:** back in Forge's *Connect* sheet → **Paste link**. Your history imports.
-5. **Automation 1 — after weighing in:** Shortcuts → **Automation** tab → **+** → **App** → *Choose* **RENPHO** → tick **Is Closed** (untick *Is Opened*) → **Run Immediately** → **Next** → **Forge Health Sync**.
+5. **Automation 1 — after weighing in:** Shortcuts → **Automation** tab → **+** → **App** → **RENPHO** → tick **Is Closed** (untick *Is Opened*) → **Run Immediately** → **Next** → **Forge Health Sync**.
 6. **Automation 2 — evening backup:** **+** → **Time of Day** → **9:00 PM**, *Daily* → **Run Immediately** → **Next** → **Forge Health Sync**.
 
-iOS doesn't let a shortcut, link or website create automations, so steps 5–6 are manual (about 30 seconds each). After that: weigh in with RENPHO open, leave RENPHO, open Forge.
+iOS doesn't let a shortcut, link or website create automations, so steps 5–6 are manual. After that: weigh in with RENPHO open, leave RENPHO, open Forge.
+
+### If something goes wrong (rollback)
+- **Stop syncing, keep everything else:** Forge → Settings → *Apple Health & adaptive training* → turn off **Adaptive training** (workouts ignore body data), and/or open *Apple Health (via Shortcuts)* and clear the gist link → *Save & sync* (Forge stops checking). Delete or disable the two automations in Shortcuts.
+- **Remove imported measurements only:** Settings → *Remove body data*. Workouts, food, manual weigh-ins and settings are untouched (Apple Health samples live in their own store, `health`).
+- **Undo the deploy:** revert the merge on `main` (`git revert -m 1 <merge commit>` and push). GitHub Pages redeploys the previous version; data already on the phone is kept — the store only ever adds the `health` section.
+- **Before testing,** Settings → *Export backup* gives you a restorable copy of everything.
 
 ### Why it works this way
 A web app — including a home-screen PWA — **cannot read Apple Health**. HealthKit is only available to native apps. The options were:
@@ -368,7 +367,12 @@ Generated by `tools/shortcut/build.js` (70 standard Shortcuts actions, no third-
 
 It keeps two tiny files in iCloud Drive → Shortcuts: `forge-gist-id.txt` (which gist) and `forge-last-upload.txt` (newest sample sent). If iCloud Drive is turned off on the iPhone, those two steps may fail (unverified) — keep iCloud Drive on for Shortcuts.
 
-**Signing.** iOS installs only *signed* shortcuts, and Apple's `shortcuts sign` works only on a Mac **signed into iCloud** — a GitHub macOS runner was tried and refused with `Error: In order to do this, you must be signed into iCloud.` `tools/shortcut/sign-on-mac.sh` (the command in *Set up*) verifies the download against `Forge-Health-Sync.unsigned.shortcut.sha256`, rebuilds it with `tools/shortcut/build.js` as a cross-check when Node.js is installed (optional), signs with `--mode anyone` so it installs on any iPhone, and checks the output is an Apple Encrypted Archive. The file contains no token or personal data, so any Mac can sign it. Online third-party signing services are deliberately not used: a service that signs the file could also alter it to send your token elsewhere.
+**Signing.** iOS installs only *signed* shortcuts, and Apple's `shortcuts sign` works only on a Mac signed into iCloud (a GitHub macOS runner was refused: `In order to do this, you must be signed into iCloud.`). The published file was signed by the free [Shortcuty signing service](https://github.com/Shortcuty/Signing-Server-API-Documentation) from `tools/shortcut/Forge-Health-Sync.unsigned.shortcut` (sha256 `3015c0dc…`; the file holds no token or personal data). Because a signing service could alter what it signs, the result was then verified independently with `tools/shortcut/verify_signed.py`:
+- the certificate chain is leaf → *Apple System Integration CA 4* → *Apple Root CA – G3*, each signature valid, root fingerprint `63343ABF…3E9179` as [published by Apple](https://support.apple.com/en-ie/121728); leaf valid 2026-11-30 → 2027-12-21;
+- the archive's ECDSA signature verifies with the leaf key, and its HMAC chain covers every byte of the payload;
+- the payload is a single `Shortcut.wflow` identical to the unsigned source in all 70 actions and every parameter; the only difference is `WFWorkflowClientVersion` (stamped by Apple's tool);
+- it contacts only `api.github.com`, has no scripting / open-URL / run-shortcut actions, and nothing token-like.
+`shortcuts/Forge-Health-Sync.shortcut.sha256` records the published file (`17f2d0ae…`). Re-check any time: `python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse binary>`. Not verifiable here: certificate revocation status, and whether iOS still imports it after the leaf certificate expires (re-sign and re-verify if needed). With a Mac, `tools/shortcut/sign-on-mac.sh` signs it with your own Apple ID instead.
 
 ### What's tested where
 | Checked | How | Status |
@@ -379,7 +383,7 @@ It keeps two tiny files in iCloud Drive → Shortcuts: `forge-gist-id.txt` (whic
 | Token never in Forge, its storage, backups, sync log, the gist, notifications or the published file | `tests/shortcut.test.js`, `tests/body-ui.test.js` | Passes |
 | Mac script: feature branch only, checksum, rebuild cross-check, iCloud message, output on Desktop | `tests/sign-script.test.js` with stand-in macOS commands | Simulated — passes |
 | Forge: install link only when the signed file exists, Run-it-once link, Paste link, sync on launch / return to foreground | `tests/body-ui.test.js` (browser) | Passes |
-| Apple actually signs the file | — | **Needs your Mac** |
+| Published file is Apple-signed and unaltered (chain, signature, HMACs, payload = source) | `tools/shortcut/verify_signed.py` | Passes |
 | iOS imports it, reads every action as generated (most likely to need a fix: *Find Health Samples*' type filter), asks the token question | — | **Needs your iPhone** |
 | What Apple Health returns for RENPHO data; automations firing | — | **Needs your iPhone** |
 
@@ -457,7 +461,7 @@ PWAs need HTTPS. The simplest free host is **GitHub Pages**:
 
 1. Push this repository to GitHub. It is already at `sdrucker6637/workoutsite`.
 2. Go to **Settings → Pages**. Under *Build and deployment*, choose **Deploy from a branch**, pick your branch (e.g. `main`) and the `/ (root)` folder, then **Save**.
-3. After about a minute the site is live at `https://sdrucker6637.github.io/workoutsite/`.
+3. After about a minute the site is live at `https://sdrucker6637.github.io/Workoutsite/` (the path is case-sensitive).
 4. On your iPhone, open that URL in **Safari** → **Share** → **Add to Home Screen**.
 
 Netlify Drop (drag the folder onto app.netlify.com/drop) and Cloudflare Pages also work and are free.
@@ -493,6 +497,7 @@ node tests/customize.test.js                        # browser: reorder (drag + k
 node tests/body.test.js                             # Apple Health: parsing, dedupe, incremental + failed sync (mocked), averages, trends, every
                                                     #   scenario, generator/progression changes, closed-loop conditioning / volume / balance checks
 node tests/shortcut.test.js                         # the generated Apple Shortcut executed against mock Apple Health + GitHub; payloads imported by Forge
+python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse>  # signed file = source, Apple chain
 node tests/sign-script.test.js                      # the Mac signing script with stand-ins for macOS commands (branch, checksum, iCloud message, output)
 node tests/body-ui.test.js                          # browser: Apple Health sync on launch and on return to the foreground (gist mocked),
                                                     #   diagnostics, token refusal, paste, Why-this-workout + override, Home, Settings
