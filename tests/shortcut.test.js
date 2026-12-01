@@ -238,8 +238,10 @@ function freshForge() {
   freshForge();
   const store = { n: 0, gists: {} };
   const env = { token: TOKEN, healthAccess: true, files: {}, clipboard: '', now: () => new Date(), github: mockGitHub(store), health: [] };
-  for (let d = 120; d >= 1; d--) env.health.push(...weighIn(morning(d), +(195 - (120 - d) * 0.05).toFixed(1)));
-  env.health.push({ Type: 'Steps', Value: 8000, Unit: 'count', 'Start Date': morning(1), Source: 'iPhone' }); // not requested
+  // History ends two days ago; the test's "new" weigh-ins happen yesterday at fixed times, so results don't
+  // depend on the time of day the test runs ("this morning at 7:30" doesn't exist yet at 00:30).
+  for (let d = 121; d >= 2; d--) env.health.push(...weighIn(morning(d), +(195 - (121 - d) * 0.05).toFixed(1)));
+  env.health.push({ Type: 'Steps', Value: 8000, Unit: 'count', 'Start Date': morning(2), Source: 'iPhone' }); // not requested
   let r = run(env);
   ok(r.requests.length === 1 && r.requests[0].method === 'POST' && r.requests[0].url === 'https://api.github.com/gists', 'no gist yet → creates one (POST /gists)');
   ok(!('public' in r.requests[0].body), 'gist is secret (GitHub’s default when "public" is omitted)');
@@ -261,13 +263,13 @@ function freshForge() {
   const w = B.samples('weight');
   const sent = env.health.filter((x) => x.Type === 'Weight').sort((a, c) => c['Start Date'] - a['Start Date'])[0].Value;
   ok(w.length === 120 && Math.abs(B.display('weight', w[w.length - 1].v) - sent) < 0.05 && Math.abs(B.samples('fat')[0].v - 21.5) < 1e-6, 'values arrive exact (lb → kg → lb; 21.5 %)');
-  ok(Date.parse(w[w.length - 1].t) === morning(1).setMilliseconds(0), 'original timestamps preserved');
+  ok(Date.parse(w[w.length - 1].t) === morning(2).setMilliseconds(0), 'original timestamps preserved');
 
   console.log('Repeat runs');
   r = run(env);
   ok(r.requests.length === 0 && r.notes.length === 0 && r.stopped, 'nothing new (e.g. RENPHO opened without weighing in) → stops silently, no upload');
   ok(env.lastFind.limit === 60, 'after the first run only the newest 60 samples are read');
-  env.health.push(...weighIn(morning(0, 7, 30), 188.6));
+  env.health.push(...weighIn(morning(1, 7, 30), 188.6));
   r = run(env);
   ok(r.requests.length === 1 && r.requests[0].method === 'PATCH' && r.requests[0].url.endsWith(gid), 'new weigh-in → updates the same gist (PATCH)');
   ok(r.notes.length === 1 && /Sent 60 Apple Health samples/.test(r.notes[0].body), 'success notification');
@@ -280,14 +282,14 @@ function freshForge() {
   s = await B.sync({ fetch: forgeFetch(store), force: true });
   ok(B.samples().length === 484, 'forced re-import of the same upload adds nothing');
   // Second weigh-in on the same day is kept
-  env.health.push(...weighIn(morning(0, 7, 45), 188.2));
+  env.health.push(...weighIn(morning(1, 7, 45), 188.2));
   run(env);
   s = await B.sync({ fetch: forgeFetch(store) });
   ok(s.added === 4 && B.daily('weight').slice(-1)[0].n === 2, 'two weigh-ins in one day: both kept, averaged for the day');
 
   console.log('Failures');
   const bad = Object.assign({}, env, { token: 'expired', files: Object.assign({}, env.files) });
-  bad.health = env.health.concat(weighIn(morning(0, 8), 188.0));
+  bad.health = env.health.concat(weighIn(morning(1, 8), 188.0));
   r = run(bad);
   ok(r.requests.length === 1 && r.notes.length === 1 && /token rejected/.test(r.notes[0].title) && /Bad credentials/.test(r.notes[0].body), 'expired / wrong token → “token rejected” with GitHub’s message, no gist created');
   ok(bad.files['forge-last-upload.txt'] === env.files['forge-last-upload.txt'], 'a failed upload is retried next time (last-upload marker unchanged)');
@@ -299,7 +301,7 @@ function freshForge() {
   ok(store.gists[gid].content.includes('|count=60|'), 'the last good upload stays in the gist');
   // Gist deleted on GitHub → a new one is created and its link copied
   delete store.gists[gid];
-  env.health.push(...weighIn(morning(0, 9), 188.4));
+  env.health.push(...weighIn(morning(1, 9), 188.4));
   r = run(env);
   const gid2 = env.files['forge-gist-id.txt'];
   ok(r.requests.map((x) => x.method).join() === 'PATCH,POST' && gid2 !== gid && store.gists[gid2], 'deleted gist → PATCH 404 → creates a new gist');
