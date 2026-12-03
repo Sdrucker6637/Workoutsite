@@ -32,12 +32,17 @@ for (const t of WT.WORKOUT_TYPES) {
     const s = WT.defaultSettings(t.id); if (t.id === 'custom') s.targets = ['chest', 'biceps', 'quads'];
     const w = WT.generate(s);
     const exs = check(w, t.id);
-    ok(w.exercises.length === (t.id === 'cardio' ? 6 : 6), `${t.id}: count ${w.exercises.length}`);
+    // Default count is automatic: as many as a complete session of this type needs (never padded to a number)
+    const [lo, hi] = t.id === 'cardio' ? [3, 6] : t.id === 'core' ? [3, 7] : [4, 8];
+    ok(w.exercises.length >= lo && w.exercises.length <= hi, `${t.id}: auto count ${w.exercises.length} within ${lo}–${hi}`);
+    // Superset partners always share one set count
+    WT.groupBlocks(w.exercises).forEach(b => b.length > 1 && ok(new Set(b.map(i => i.sets)).size === 1, `${t.id}: superset sets match ${b.map(i => i.sets)}`));
+    if (rep < 5) { const wf = WT.generate(Object.assign(WT.defaultSettings(t.id), t.id === 'custom' ? { targets: s.targets } : {}, { countMode: 'fixed', count: 6 })); ok(wf.exercises.length === 6, `${t.id}: fixed count 6 → ${wf.exercises.length}`); }
     if (t.id === 'full') {
       const g = exs.map(e => WT.MUSCLES[e.primary].group);
       ok(g.includes('legs') && g.includes('chest') && g.includes('back'), 'full: push/pull/legs present ' + g);
     }
-    const allowed = { push: ['chest', 'shoulders', 'arms'], pull: ['back', 'arms', 'shoulders'], legs: ['legs', 'core'], chest: ['chest'], back: ['back', 'shoulders', 'chest'], shoulders: ['shoulders', 'back'], biceps: ['arms'], triceps: ['arms'], arms: ['arms'], core: ['core', 'back'] }[t.id];
+    const allowed = { push: ['chest', 'shoulders', 'arms'], pull: ['back', 'arms', 'shoulders'], legs: ['legs', 'core'], chest: ['chest'], back: ['back', 'shoulders', 'chest'], upper: ['chest', 'back', 'shoulders', 'arms'], lower: ['legs'], shoulders: ['shoulders', 'back'], biceps: ['arms'], triceps: ['arms'], arms: ['arms'], core: ['core', 'back'] }[t.id];
     if (allowed) exs.forEach(e => ok(allowed.includes(WT.MUSCLES[e.primary].group), `${t.id}: off-target ${e.id}`));
     if (t.id === 'push') exs.forEach(e => ok(e.primary !== 'biceps', 'push has biceps'));
     if (t.id === 'cardio') exs.forEach(e => ok(e.primary === 'cardio' || e.tags.includes('conditioning'), 'cardio off-target ' + e.id));
@@ -116,7 +121,7 @@ ok(alts.length > 3, 'alternatives exist'); alts.forEach(a => { ok(!wsw.exercises
 ok(alts.slice(0, 5).every(a => a.ex.primary === WT.ex(it.exId).primary || it.slot.m.includes(a.ex.primary)), 'alts same muscle');
 console.log('\nSwap for', WT.ex(it.exId).name, '→', alts.slice(0, 5).map(a => a.ex.name).join(', '));
 // Long workout counts
-for (const n of [3, 8, 10]) { const w = WT.generate(Object.assign(WT.defaultSettings('full'), { count: n })); ok(w.exercises.length === n, 'count ' + n + ' got ' + w.exercises.length); check(w, 'full' + n); }
+for (const n of [3, 8, 10]) { const w = WT.generate(Object.assign(WT.defaultSettings('full'), { countMode: 'fixed', count: n })); ok(w.exercises.length === n, 'count ' + n + ' got ' + w.exercises.length); check(w, 'full' + n); }
 const wauto = WT.generate(Object.assign(WT.defaultSettings('full'), { autoCount: true, duration: 30 })); console.log('auto 30min →', wauto.exercises.length, 'ex, est', wauto.estimatedMin);
 ok(wauto.estimatedMin <= 40, 'auto 30 min fits');
 

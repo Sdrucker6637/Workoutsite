@@ -198,10 +198,11 @@ ok(S.DER.data.leanDerived && S.DER.trends.lean.dir === 'down', 'lean trend deriv
 /* ═════════ Generator integration ═════════ */
 console.log('Generator integration');
 function sample(type, N, settings) {
-  const out = { sets: 0, heavy: 0, cond: 0, condLast: 0, n: 0, groups: {} };
+  const out = { sets: 0, heavy: 0, cond: 0, condLast: 0, n: 0, count: 0, groups: {} };
   for (let k = 0; k < N; k++) {
     const w = WT.generate(Object.assign(WT.defaultSettings(type), settings || {}));
     out.n++;
+    out.count += w.exercises.length;
     out.sets += w.exercises.filter((i) => WT.trackType(WT.ex(i.exId)) !== 'cardio').reduce((a, i) => a + i.sets, 0);
     out.heavy += w.exercises.filter((i) => i.intensity === 'heavy').length;
     const c = w.exercises.findIndex((i) => i.slot && i.slot.cardio);
@@ -224,7 +225,8 @@ function sample(type, N, settings) {
   const d = sample('full', 150);
   ok(d.cond > 140, 'D: conditioning finisher in full-body workouts (' + d.cond + '/150)');
   ok(d.condLast === d.cond, 'D: finisher always at the end');
-  ok(d.last.exercises.length === 6, 'D: exercise count unchanged (replaces a slot, no extra work)');
+  ok(d.count / d.n <= base.count / base.n + 0.35, `D: exercise count unchanged — the finisher replaces a slot, no extra work (${(d.count / d.n).toFixed(2)} vs ${(base.count / base.n).toFixed(2)})`);
+  ok(sample('full', 20, { countMode: 'fixed', count: 6 }).last.exercises.length === 6, 'D: fixed count of 6 stays 6 with the finisher');
   ok(d.last.adapt.applied.some((t) => /conditioning finisher/.test(t)) && d.last.adapt.reasons.some((t) => /Weight .* body-fat estimate/.test(t)), 'D: explanation cites the trend');
   const dp = sample('push', 60);
   ok(dp.cond === 0, 'D: push workout stays cohesive (no cardio inserted)');

@@ -743,6 +743,9 @@
     ],
   };
   const W = (slot, weight, essential) => Object.assign({}, slot, { weight, essential: !!essential });
+  /** Session types that train several muscle groups (the rest focus on one area). */
+  WT.MULTI_TYPES = ['full', 'upper', 'lower', 'push', 'pull', 'legs', 'custom'];
+  const isFocused = (type) => !WT.MULTI_TYPES.includes(type);
 
   function templateFor(type, targets) {
     switch (type) {
@@ -760,6 +763,37 @@
           W(S('Arms (2)', ['biceps', 'triceps'], null), 2.5),
           W(SLOTS.quads[1], 2),
           W(SLOTS.calves[0], 1.5),
+        ];
+      case 'upper':
+        // A horizontal press, a row and a vertical pull anchor the session; an overhead press completes the four
+        // upper-body movement planes; then side delts and one direct biceps / triceps exercise each. Extra chest,
+        // rear-delt or arm work only comes in when the volume budget has room (see planSlots).
+        return [
+          W(S('Chest press', ['chest'], ['h-push', 'incline-push', 'decline-push', 'dip'], { heavy: true }), 10, true),
+          W(S('Row', ['lats', 'upper-back'], ['h-pull'], { heavy: true }), 10, true),
+          W(S('Vertical pull', ['lats'], ['v-pull']), 9, true),
+          W(SLOTS.shoulders[0], 8),
+          W(S('Biceps', ['biceps'], ['curl', 'hammer-curl', 'stretch-curl', 'peak-curl']), 7),
+          W(S('Triceps', ['triceps'], ['tri-overhead', 'pushdown', 'tri-ext', 'tri-press']), 7),
+          W(SLOTS.shoulders[1], 6),
+          W(S('Rear delts', ['rear-delts'], ['rear-fly']), 4.5),
+          W(S('Incline / lower-chest', ['chest'], ['incline-push', 'decline-push', 'dip', 'fly'], { tag: 'lower-chest' }), 4),
+          W(S('Arms (2)', ['biceps', 'triceps'], null), 2.5),
+          W(S('Upper back', ['upper-back', 'traps'], ['h-pull', 'shrug']), 1.5),
+        ];
+      case 'lower':
+        // Balanced lower body: a knee-dominant squat and a hip-dominant hinge / thrust as the two anchors, then
+        // single-leg work, knee flexion for the hamstrings and calves — every lower-body muscle, no core filler.
+        return [
+          W(SLOTS.quads[0], 10, true),
+          W(S('Hip hinge / thrust', ['glutes', 'hamstrings'], ['hinge'], { heavy: true }), 10, true),
+          W(S('Single-leg', ['quads', 'glutes'], ['lunge']), 8.5),
+          W(S('Hamstring curl', ['hamstrings'], ['knee-flexion']), 8),
+          W(SLOTS.calves[0], 7),
+          W(SLOTS.quads[2], 5),
+          W(S('Glute accessory', ['glutes'], ['hinge', 'abduction']), 4),
+          W(S('Adductors', ['adductors'], ['adduction', 'lunge']), 2.5),
+          W(SLOTS.calves[1], 1),
         ];
       case 'push':
         return [
@@ -954,6 +988,13 @@
    * one workout never piles up techniques. If the result repeats the pattern of BOTH of your last two
    * workouts of this type, it's drawn again (up to a few times) so sessions don't settle into a template.
    */
+  /** Heavy / burnout odds multipliers: the body-composition layer times the session's demand. */
+  function intensityBias(ctx) {
+    const a = (ctx.bodyPlan && ctx.bodyPlan.adjust) || {};
+    const load = ctx.settings && ctx.settings.load;
+    const k = load === 'light' ? { h: 0.5, b: 0.6 } : load === 'hard' ? { h: 1.2, b: 1.1 } : { h: 1, b: 1 };
+    return { heavyBias: (a.heavyBias || 1) * k.h, burnoutBias: (a.burnoutBias || 1) * k.b };
+  }
   WT.randomizeIntensities = function (items, ctx, rnd) {
     const n = items.length;
     const cap = WT.intensityCaps(n);
@@ -967,7 +1008,7 @@
         const ex = WT.ex(i.exId);
         const pos = n > 1 ? items.indexOf(i) / (n - 1) : 0;
         const fatigued = ctx && ctx.fatigue ? (ctx.fatigue[ex.primary] || 0) >= 8 : false;
-        const w = WT.intensityWeights(ex, { position: i.slot && i.slot.heavy ? 0 : pos, fatigued, bias: ctx && ctx.bodyPlan ? ctx.bodyPlan.adjust : null });
+        const w = WT.intensityWeights(ex, { position: i.slot && i.slot.heavy ? 0 : pos, fatigued, bias: ctx ? intensityBias(ctx) : null });
         const tech = used.heavy + used.burnout + used.drop + used.buildup;
         ['heavy', 'burnout', 'drop', 'buildup'].forEach((k) => used[k] >= cap[k] && (w[k] = 0));
         if (used.drop + used.buildup >= cap.staged) w.drop = w.buildup = 0;
@@ -1004,7 +1045,12 @@
     return {
       type: type || p.preferredType || 'full',
       count: p.defaultCount,
+      // 'auto': the session decides how many exercises it needs; 'fixed': exactly `count`. `autoCount` (fit to
+      // duration) is the older third option and still wins when on.
+      countMode: p.countMode === 'fixed' ? 'fixed' : 'auto',
       autoCount: false,
+      // Session demand: 'light' | 'normal' | 'hard'. Home's recommendation sets it when the data calls for it.
+      load: 'normal',
       duration: p.defaultDuration,
       equipment: p.equipment.slice(),
       intensityMode: p.intensityRandom === false ? 'manual' : 'random',
@@ -1490,32 +1536,36 @@
       }
       out.push(...b);
     });
-    return out;
+    return WT.matchSupersetSets(out);
   };
 
+  /** The item plus its superset partners: set counts change together so a superset never has unequal sets. */
+  const blockOf = (items, it) => (it.superset ? items.filter((x) => x.superset === it.superset) : [it]);
+  const minSets = (i) => (i.intensity === 'heavy' ? 3 : 2);
+  const notCardio = (i) => WT.trackType(WT.ex(i.exId) || {}) !== 'cardio';
   function fitDuration(items, duration, noGrow) {
     if (!duration) return;
     let est = WT.estimateMinutes(items);
-    // Too long: trim sets from the end (burnouts/isolations first), never below 2
+    // Too long: trim sets from the end (burnouts/isolations first), never below 2 — a superset loses a round
     let guard = 0;
     while (est > duration + 3 && guard++ < 30) {
       const cand = items
         .slice()
         .reverse()
-        .find((i) => i.sets > (i.intensity === 'heavy' ? 3 : 2) && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio');
+        .find((i) => notCardio(i) && blockOf(items, i).every((x) => x.sets > minSets(x)));
       if (!cand) break;
-      cand.sets--;
+      blockOf(items, cand).forEach((x) => x.sets--);
       est = WT.estimateMinutes(items);
     }
-    // Too short: add a set to compounds (max 4 / 5)
+    // Too short: add a set to compounds (max 4) — to every member when it's in a superset
     guard = 0;
     while (!noGrow && est < duration - 10 && guard++ < 20) {
       const cand = items.find((i) => {
         const ex = WT.ex(i.exId);
-        return ex && ex.category === 'compound' && i.sets < 4 && !i.capped && WT.trackType(ex) !== 'cardio';
+        return ex && ex.category === 'compound' && notCardio(i) && blockOf(items, i).every((x) => x.sets < 4 && !x.capped && !WT.STAGED[x.intensity]);
       });
       if (!cand) break;
-      cand.sets++;
+      blockOf(items, cand).forEach((x) => x.sets++);
       est = WT.estimateMinutes(items);
     }
   }
@@ -1640,6 +1690,104 @@
     return pick < def ? pick : null;
   };
 
+  /* ───────── How many exercises: a volume budget, not a target count ─────────
+   * A session gets a budget of hard sets (by type, scaled to the time available, experience and the session's
+   * demand), and slots are taken in rank order until the session is complete and the budget is spent:
+   *   1. essentials (the main lifts of the type),
+   *   2. coverage — every area the type promises (upper body: chest, back, shoulders, biceps, triceps; lower
+   *      body: quads, hamstrings, glutes, calves…) gets its best-ranked slot,
+   *   3. the remaining slots by rank while they still fit the budget and add something: a slot whose areas
+   *      already have plenty of sets in this session is skipped rather than stacked.
+   * So four substantial exercises can be the whole plan, and eight only happen when the type, time and budget
+   * call for them. A fixed count is still available (Settings / Generate → Exercises).
+   */
+  const SESSION_SETS = { full: [16, 22], upper: [17, 23], lower: [15, 21], push: [15, 20], pull: [15, 20], legs: [15, 21], arms: [14, 19], custom: [14, 20], core: [10, 14] };
+  const COVER = {
+    full: ['legs', 'chest', 'back'],
+    upper: ['chest', 'back', 'shoulders', 'biceps', 'triceps'],
+    lower: ['quads', 'hamstrings', 'glutes', 'calves'],
+    push: ['chest', 'shoulders', 'triceps'],
+    pull: ['back', 'biceps'],
+    legs: ['quads', 'glutes', 'hamstrings'],
+    arms: ['biceps', 'triceps'],
+  };
+  // Biceps and triceps count as their own areas (an upper-body day needs both); everything else by group.
+  const areaOf = (m) => (['biceps', 'triceps', 'forearms', 'quads', 'hamstrings', 'glutes', 'calves', 'adductors'].includes(m) ? m : (WT.MUSCLES[m] || {}).group || m);
+  const covers = (slot, key) => slot.m.some((m) => m === key || (WT.MUSCLES[m] || {}).group === key);
+  /** Typical working sets a slot turns into once prescribed (heavy compounds 4, most work 3, finishers 2–3). */
+  const slotSets = (slot) => (slot.cardio ? 1 : slot.heavy ? 3.6 : slot.core || slot.m.every((m) => ['calves', 'forearms', 'adductors'].includes(m)) ? 2.7 : 3);
+  /** Hard-set budget for one session; also used by tests and the plan summary. */
+  WT.sessionBudget = function (settings, rnd) {
+    const type = settings.type;
+    const r = SESSION_SETS[type] || (type === 'cardio' ? null : [12, 17]);
+    if (!r) return null;
+    let b = r[0] + (rnd || Math.random)() * (r[1] - r[0]);
+    const exp = WT.db.profile.experience;
+    if (exp === 'beginner') b *= 0.85;
+    else if (exp === 'advanced') b *= 1.08;
+    if (settings.load === 'light') b *= 0.75;
+    else if (settings.load === 'hard') b *= 1.12;
+    // What the time allows: about 2.7 min per set with normal rest, ~2.2 when supersets share rest.
+    if (settings.duration) b = Math.min(b, Math.max(8, (settings.duration - 7) / (settings.supersets ? 2.2 : 2.7)));
+    return b;
+  };
+  function planSlots(tmpl, settings, ctx) {
+    const type = settings.type;
+    const rnd = Math.random;
+    // Small random spread on optional slots so the same week doesn't always produce the same session shape
+    const ranked = tmpl.map((s) => Object.assign({}, s, { rank: s.essential ? s.rank : s.rank + (rnd() - 0.5) * 1.5 })).sort((a, b) => b.rank - a.rank);
+    if (type === 'cardio') {
+      const d = +settings.duration || 45;
+      const n = (d <= 30 ? 3 : d <= 60 ? 4 : 5) + (rnd() < 0.35 && d >= 45 ? 1 : 0);
+      return ranked.slice(0, Math.min(6, n));
+    }
+    // A conditioning finisher (body-composition layer) takes the place of one exercise, not an extra one
+    const budget = WT.sessionBudget(settings, rnd) - (tmpl.some((x) => x.cardio) ? 3 : 0);
+    const focused = isFocused(type);
+    const maxN = focused ? 7 : 8;
+    // Fixed intensity counts (heavy / burnout / drop / build-up) need that many exercises plus a regular one
+    const fixedSpecial = settings.intensityMode === 'manual' ? ['heavy', 'burnout', 'drop', 'buildup'].reduce((a, k) => a + (+settings[k] || 0), 0) : 0;
+    const minN = Math.min(maxN, Math.max(type === 'core' ? 3 : 4, fixedSpecial ? fixedSpecial + 2 : 0));
+    // Per-area ceiling inside one session: a multi-area day spreads its sets; a single-area day is meant to stack.
+    const areaCap = focused || type === 'custom' ? Infinity : ['push', 'pull', 'legs', 'lower'].includes(type) ? 10 : 7.5;
+    const picked = [];
+    const area = {};
+    let sets = 0;
+    const live = (s) => s.rank > -5; // ranked far down = every muscle avoided
+    const add = (s) => {
+      picked.push(s);
+      const est = slotSets(s);
+      sets += est;
+      const keys = [...new Set(s.m.map(areaOf))];
+      keys.forEach((k) => (area[k] = (area[k] || 0) + est / keys.length));
+    };
+    const crowded = (s) => {
+      const keys = [...new Set(s.m.map(areaOf))].filter((k) => k !== 'cardio');
+      return keys.length > 0 && keys.every((k) => (area[k] || 0) + slotSets(s) / keys.length > areaCap);
+    };
+    ranked.filter((s) => s.essential).forEach(add);
+    (COVER[type] || []).forEach((key) => {
+      if (picked.some((s) => covers(s, key))) return;
+      // An area whose main lift stepped aside (recovering, or already at its weekly target) isn't forced back in
+      if (tmpl.some((x) => x.aside && covers(x, key))) return;
+      const muscles = Object.keys(WT.MUSCLES).filter((m) => m === key || WT.MUSCLES[m].group === key);
+      if (muscles.length && muscles.every((m) => ctx.avoid.has(m))) return;
+      const s = ranked.find((x) => !picked.includes(x) && covers(x, key) && live(x));
+      // Coverage outranks the budget by a little; on a short or lighter session the compounds cover the rest
+      if (s && picked.length < maxN && (picked.length < minN || sets + slotSets(s) <= budget + 3)) add(s);
+    });
+    for (const s of ranked) {
+      if (picked.length >= maxN) break;
+      if (picked.includes(s) || !live(s)) continue;
+      const est = slotSets(s);
+      const fits = sets + est <= budget + 1.5;
+      // Once the session is complete, optional work for still-recovering muscles is left out rather than added
+      if (picked.length >= minN && (!fits || crowded(s) || s.rank < 1 || (s.hot && !focused))) continue;
+      add(s);
+    }
+    return picked;
+  }
+
   /**
    * Generate a workout.
    * settings: see WT.defaultSettings. keep: optional array of locked items to preserve.
@@ -1648,9 +1796,10 @@
     settings = Object.assign(WT.defaultSettings(settings && settings.type), settings || {});
     const type = settings.type;
     const ctx = buildContext(settings);
-    let n = settings.autoCount ? WT.clamp(Math.round((settings.duration - 5) / (settings.supersets ? 7.5 : 9)), 3, 10) : WT.clamp(+settings.count || 6, 1, 12);
+    const countMode = settings.autoCount ? 'duration' : settings.countMode === 'fixed' ? 'fixed' : 'auto';
+    let n = countMode === 'duration' ? WT.clamp(Math.round((settings.duration - 5) / (settings.supersets ? 7.5 : 9)), 3, 10) : WT.clamp(+settings.count || 6, 1, 12);
     if (type === 'cardio') n = Math.min(n, 6);
-    const focused = !['full', 'push', 'pull', 'legs', 'custom'].includes(type);
+    const focused = isFocused(type);
     const notes = [];
 
     const analysis = WT.trainingAnalysis(ctx);
@@ -1663,7 +1812,7 @@
     const base = templateFor(type, settings.targets);
     // A sustained rise in weight and body fat adds ONE conditioning finisher to session types where it fits
     // (full body, legs). It replaces the lowest-ranked optional slot — never adds a workout.
-    if (adj && adj.conditioning && (type === 'full' || type === 'legs') && n >= 4)
+    if (adj && adj.conditioning && (type === 'full' || type === 'legs' || type === 'lower') && (countMode === 'auto' || n >= 4))
       base.push(W(S('Conditioning finisher', ['cardio'], ['conditioning', 'plyo'], { cardio: true }), 12));
     const tmpl = base.map((s, i) => {
       let w = s.weight;
@@ -1675,8 +1824,10 @@
       // A full-body essential (squat / press / pull) can step aside while its muscles are still recovering, or
       // when they already have the week's volume AND were trained in the last 3 days. Once recovered it comes
       // back — a big session must not keep a muscle out of full-body plans for the rest of the week.
+      let aside = false;
       if (balance && essential && (fat >= 8 || (need <= 0 && since < 3))) {
         essential = false;
+        aside = true;
         w -= 3;
       }
       if (!essential) {
@@ -1688,12 +1839,21 @@
         if (balance && analysis.lastEmphasis && s.m.every((m) => analysis.familyOf(m) === analysis.lastEmphasis)) w -= 1.5;
         if (s.m.every((m) => ctx.avoid.has(m))) w -= 20;
       }
-      return Object.assign({}, s, { essential, rank: essential ? 100 - i : w, order: i });
+      return Object.assign({}, s, { essential, aside, hot: fat >= 8, rank: essential ? 100 - i : w, order: i });
     });
-    let slots = tmpl.slice().sort((a, b) => b.rank - a.rank).slice(0, n);
-    // Pad if more exercises requested than template slots
+    let slots;
+    if (countMode === 'auto') {
+      slots = planSlots(tmpl, settings, ctx);
+      // A locked exercise keeps its slot even if this plan would have left that slot out
+      (keep || []).forEach((k) => {
+        const t = k.tmplOrder != null ? tmpl.find((x) => x.order === k.tmplOrder) : null;
+        if (t && !slots.some((x) => x.order === t.order)) slots.push(t);
+      });
+      n = slots.length;
+    } else slots = tmpl.slice().sort((a, b) => b.rank - a.rank).slice(0, n);
+    // Pad if more exercises requested than template slots (fixed count only)
     let pad = 0;
-    while (slots.length < n && pad < 20) {
+    while (countMode !== 'auto' && slots.length < n && pad < 20) {
       const base = tmpl[pad % tmpl.length];
       slots.push(Object.assign({}, base, { label: base.label + ' (extra)', p: null, essential: false, order: 100 + pad }));
       pad++;
@@ -1721,15 +1881,17 @@
     ctx.chosen = chosen;
     const items = [];
     const keepBySlot = {};
+    const keepByOrder = {};
     (keep || []).forEach((k) => {
-      if (k.slotIndex != null) keepBySlot[k.slotIndex] = k;
+      if (k.tmplOrder != null) keepByOrder[k.tmplOrder] = k;
+      else if (k.slotIndex != null) keepBySlot[k.slotIndex] = k;
       used.add(k.exId);
     });
     slots.forEach((slot, idx) => {
-      const kept = keepBySlot[idx];
+      const kept = keepByOrder[slot.order] || (countMode !== 'auto' ? keepBySlot[idx] : null);
       if (kept && WT.ex(kept.exId)) {
         chosen.push(WT.ex(kept.exId));
-        items.push(Object.assign({}, kept, { slot: stripSlot(slot), slotIndex: idx }));
+        items.push(Object.assign({}, kept, { slot: stripSlot(slot), slotIndex: idx, tmplOrder: slot.order }));
         return;
       }
       const pick = pickForSlot(slot, ctx, used, chosen, focused);
@@ -1740,7 +1902,7 @@
       const pe = effOf(pick.ex, ctx);
       const trialPick = !!(pe && pe.trial && !ctx.trialUsed);
       if (trialPick) ctx.trialUsed = true;
-      items.push({ uid: WT.uid(), exId: pick.ex.id, slot: stripSlot(slot), slotIndex: idx, why: pick.why.slice(0, 2), locked: false, trialPick });
+      items.push({ uid: WT.uid(), exId: pick.ex.id, slot: stripSlot(slot), slotIndex: idx, tmplOrder: slot.order < 100 ? slot.order : null, why: pick.why.slice(0, 2), locked: false, trialPick });
     });
     // Locked items whose slot no longer exists → append
     (keep || []).forEach((k) => {
@@ -1780,11 +1942,14 @@
     });
     let arranged = WT.arrange(items, settings.supersets, type);
     const vf = adj && adj.volumeFactor < 1 ? adj.volumeFactor : 1;
-    fitDuration(arranged, settings.duration, vf < 1);
+    // Auto count already sized the session to its volume budget (capped by the time available), so time is
+    // only used to trim — never to pad a complete workout with extra sets.
+    fitDuration(arranged, settings.duration, vf < 1 || countMode === 'auto');
     if (vf < 1) {
       const removed = reduceVolume(arranged, vf);
       if (removed) applied.push(`Volume reduced by ${removed} set${removed === 1 ? '' : 's'} (about ${Math.round((1 - vf) * 100)}%) while performance recovers.`);
     }
+    WT.matchSupersetSets(arranged);
     if (arranged.some((i) => i.slot && i.slot.cardio) && type !== 'cardio') applied.push('Added a short conditioning finisher at the end.');
 
     if (items.length < n) {
@@ -1796,6 +1961,17 @@
     const supersetCount = new Set(arranged.filter((i) => i.superset).map((i) => i.superset)).size;
     if (supersetCount) notes.push(`${supersetCount} superset${supersetCount > 1 ? 's' : ''} pair non-competing muscles to save time.`);
     if (ctx.adjustments.length) notes.push(`Personalized from your notes: ${ctx.adjustments.length} adjustment${ctx.adjustments.length > 1 ? 's' : ''}.`);
+    if (settings.load === 'light' && type !== 'cardio') notes.unshift('Lighter session: fewer exercises and sets, and fewer heavy sets.');
+    else if (settings.load === 'hard' && type !== 'cardio') notes.unshift('Demanding session: a fuller set budget.');
+    let adapt = describeAdaptation(ctx, settings, arranged, applied);
+    // Why this type today (from Home's recommendation) — shown first under "Why this workout"
+    const why = Array.isArray(settings.why) && settings.suggested === type ? settings.why.filter((x) => typeof x === 'string') : [];
+    if (why.length) {
+      adapt = adapt || { off: false, scenario: null, title: null, reasons: [], applied: [] };
+      // The recommendation's own "Based on …" line already says what body data was used; don't repeat it
+      const based = why.some((x) => /^Based on your training history/.test(x));
+      adapt.reasons = why.concat(adapt.reasons.filter((x) => !(based && /^Body data:/.test(x))));
+    }
 
     return {
       id: WT.uid(),
@@ -1811,22 +1987,26 @@
       adjustments: ctx.adjustments,
       exercises: arranged,
       estimatedMin: WT.estimateMinutes(arranged),
-      adapt: describeAdaptation(ctx, settings, arranged, applied),
+      countMode,
+      adapt,
     };
   };
 
   /** Remove sets (isolation / burnout / late items first, never below 2 or 3 for heavy) to hit factor × total. */
   function reduceVolume(items, factor) {
-    const work = items.filter((i) => !i.locked && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio');
+    const work = items.filter((i) => !i.locked && notCardio(i));
     const total = work.reduce((a, i) => a + i.sets, 0);
     const target = Math.round(total * factor);
     let removed = 0, guard = 0;
     while (total - removed > target && guard++ < 40) {
       const order = work.slice().reverse().sort((a, b) => (WT.ex(a.exId).category === 'compound') - (WT.ex(b.exId).category === 'compound') || (b.intensity === 'burnout') - (a.intensity === 'burnout'));
-      const c = order.find((i) => i.sets > (i.intensity === 'heavy' ? 3 : 2));
+      // Superset partners drop a set together (one round), so pairs stay matched
+      const c = order.find((i) => blockOf(items, i).every((x) => !x.locked && x.sets > minSets(x)));
       if (!c) break;
-      c.sets--;
-      removed++;
+      blockOf(items, c).forEach((x) => {
+        x.sets--;
+        removed++;
+      });
     }
     return removed;
   }
@@ -1873,7 +2053,8 @@
     // Burnout → burnout-capable, isolations/bodyweight first, latest slot first
     fresh
       .filter((i) => !i.intensity && exOf(i).intensities.includes('burnout'))
-      .sort((a, b) => (exOf(b).category !== 'compound') - (exOf(a).category !== 'compound') || b.slotIndex - a.slotIndex)
+      // When drop sets are also requested, leave the drop-capable exercises for them where possible
+      .sort((a, b) => (+plan.drop > 0 ? (WT.canStage(exOf(a)) && !WT.fatigueRisky(exOf(a))) - (WT.canStage(exOf(b)) && !WT.fatigueRisky(exOf(b))) : 0) || (exOf(b).category !== 'compound') - (exOf(a).category !== 'compound') || b.slotIndex - a.slotIndex)
       .forEach((i) => {
         if (burnLeft > 0) {
           i.intensity = 'burnout';
@@ -1920,7 +2101,7 @@
     const used = new Set(workout.exercises.map((e) => e.exId));
     const chosen = workout.exercises.filter((e) => e.uid !== uid).map((e) => WT.ex(e.exId)).filter(Boolean);
     const slot = item.slot || { m: [cur.primary], p: null };
-    const focused = !['full', 'push', 'pull', 'legs', 'custom'].includes(workout.type);
+    const focused = isFocused(workout.type);
     const out = [];
     WT.exercises.forEach((ex) => {
       if (!eligible(ex, ctx, used)) return;
@@ -1977,6 +2158,57 @@
     list.forEach((e) => e.superset && (e.superset = map[e.uid] || null));
     return list;
   };
+  /**
+   * Superset partners always share one set count — you alternate them round by round, so unequal counts would
+   * leave a lone set at the end. Reconciling:
+   *   - `leadUid` given (you just changed that exercise's sets or intensity): the others follow it;
+   *   - a locked member: its count is kept;
+   *   - otherwise the larger count, limited by what the members' set types allow (a burnout, drop or build-up
+   *     set is a finisher — at most 3 of those), and never below 2 for normal work.
+   * Reps, intensity, load progression and rest stay per exercise; superset rest stays on the last member.
+   */
+  const ssCeiling = (i) => (WT.STAGED[i.intensity] || i.intensity === 'burnout' ? 3 : 5);
+  WT.supersetSets = function (block, leadUid) {
+    const lead = (leadUid && block.find((i) => i.uid === leadUid)) || block.find((i) => i.locked && +i.sets > 0);
+    if (lead) return Math.max(1, +lead.sets || 1);
+    const counts = block.map((i) => +i.sets || 0).filter((x) => x > 0);
+    if (!counts.length) return null;
+    return Math.max(Math.min(...counts), Math.min(Math.max(...counts), ...block.map(ssCeiling)), 1);
+  };
+  WT.matchSupersetSets = function (list, leadUid) {
+    WT.groupBlocks(list).forEach((b) => {
+      if (b.length < 2) return;
+      const n = WT.supersetSets(b, b.some((i) => i.uid === leadUid) ? leadUid : null);
+      if (n) b.forEach((i) => typeof i.sets === 'number' && (i.sets = n));
+    });
+    return list;
+  };
+  /** Same rule for a workout in progress: shorter members get empty sets added; logged sets are never removed. */
+  WT.matchActiveSuperset = function (list, label) {
+    WT.groupBlocks(list).forEach((b) => {
+      if (b.length < 2 || (label && b[0].superset !== label)) return;
+      const n = Math.max(...b.map((e) => (e.sets || []).length));
+      b.forEach((e) => {
+        if (!Array.isArray(e.sets)) return;
+        while (e.sets.length < n) e.sets.push(WT.newSet(e, e.sets.length && e.sets[e.sets.length - 1].stages ? e.sets[e.sets.length - 1].stages.length : e.stageCount));
+        e.targetSets = n;
+      });
+    });
+    return list;
+  };
+  /** Applied on load and import: reconcile the draft and the active workout saved by older versions. */
+  WT.normalizeSupersets = function (db) {
+    try {
+      if (db.draft && Array.isArray(db.draft.exercises)) {
+        WT.matchSupersetSets(db.draft.exercises);
+        db.draft.estimatedMin = WT.estimateMinutes(db.draft.exercises);
+      }
+      if (db.active && Array.isArray(db.active.exercises)) WT.matchActiveSuperset(db.active.exercises);
+    } catch (e) {
+      console.warn('Superset check skipped', e);
+    }
+    return db;
+  };
   /** Superset rest goes on the last member of each block; everyone else keeps their own rest. */
   WT.applySupersetRest = function (list) {
     const ssRest = WT.db.profile.rest.superset;
@@ -2026,7 +2258,7 @@
     blocks[bi].forEach((e) => (e.superset = L));
     b.superset = L;
     blocks[bi].push(b);
-    return WT.applySupersetRest(WT.relabelSupersets([].concat(...blocks)));
+    return WT.matchSupersetSets(WT.applySupersetRest(WT.relabelSupersets([].concat(...blocks))));
   };
   /** Reverse the order inside a superset (who goes first). */
   WT.flipSuperset = function (list, uid) {
@@ -2239,23 +2471,86 @@
     push: ['chest', 'front-delts', 'side-delts', 'triceps'],
     pull: ['lats', 'upper-back', 'rear-delts', 'biceps'],
     legs: ['quads', 'hamstrings', 'glutes', 'calves'],
+    upper: ['chest', 'lats', 'upper-back', 'front-delts', 'side-delts', 'rear-delts', 'biceps', 'triceps'],
+    lower: ['quads', 'hamstrings', 'glutes', 'calves', 'adductors'],
     full: ['chest', 'lats', 'upper-back', 'quads', 'glutes', 'hamstrings', 'side-delts', 'biceps', 'triceps', 'abs'],
+  };
+  WT.SPLIT_MUSCLES = SPLIT_MUSCLES;
+  const STRENGTH_TYPES = ['upper', 'lower', 'push', 'pull', 'legs', 'full'];
+  const STYLE_OF = { push: 'ppl', pull: 'ppl', legs: 'ppl', upper: 'ul', lower: 'ul', full: 'full' };
+  const DAY = 864e5;
+  const AREA_NAME = { upper: 'upper body', lower: 'lower body', push: 'pushing muscles', pull: 'pulling muscles', legs: 'legs', full: 'whole body' };
+
+  /**
+   * Completed sets by region and movement family over the last `days` (primary muscle = 1 set), plus cardio /
+   * conditioning sessions. Used for longer-term balance: upper vs lower and push vs pull.
+   */
+  WT.trainingBalance = function (days, now) {
+    now = now || Date.now();
+    const out = { upper: 0, lower: 0, core: 0, push: 0, pull: 0, legs: 0, cardioSessions: 0, strengthSessions: 0, days };
+    WT.db.history.forEach((s) => {
+      const t = new Date(s.endedAt || s.startedAt).getTime();
+      if (t > now || now - t > days * DAY) return;
+      let cardio = s.type === 'cardio';
+      let strengthSets = 0;
+      s.exercises.forEach((e) => {
+        const ex = WT.ex(e.exId);
+        const n = e.skipped ? 0 : (e.sets || []).filter((x) => x.done).length;
+        if (!ex || !n) return;
+        if (ex.primary === 'cardio' || ex.tags.includes('conditioning')) return void (cardio = true);
+        const r = WT.region(ex);
+        if (out[r] != null) out[r] += n;
+        if (FAMILY[ex.primary]) out[FAMILY[ex.primary]] += n;
+        strengthSets += n;
+      });
+      if (cardio) out.cardioSessions++;
+      if (strengthSets && s.type !== 'cardio') out.strengthSessions++;
+    });
+    out.total = out.upper + out.lower;
+    out.upperShare = out.total ? out.upper / out.total : null;
+    out.pushShare = out.push + out.pull ? out.push / (out.push + out.pull) : null;
+    return out;
   };
 
   /**
-   * What to do next — strength (and which type), a run, or recovery — from the whole recent picture:
-   * weekly strength / run goals, consecutive training days, muscles still recovering, weekly volume per muscle,
-   * the order of recent sessions, and learned habits (types you pick instead of the suggestion, how long your
-   * sessions really run). Returns { type, kind: 'strength' | 'run' | 'recovery', reason, reasons, duration }.
-   * `type` is always something the generator can build, so "Generate" keeps working on every kind.
+   * What to do next — a strength type, cardio / a run, or recovery — scored from the whole recent picture rather
+   * than defaulting to one type. Every candidate (Upper, Lower, Push, Pull, Legs, Full Body) is scored on:
+   *   - weekly volume still owed to its muscles (7 days),
+   *   - recovery: overlap with what you trained in the last 30 / 48 hours,
+   *   - 14-day balance: upper vs lower body and push vs pull,
+   *   - the split you actually follow (recent session types + your preferred type, a small nudge only),
+   *   - Full Body's own merits: few sessions per week, a long gap since lifting, or the week running out —
+   *     never because nothing else could be decided,
+   *   - not repeating the last strength type.
+   * Cardio comes from weekly run goals compared per remaining day, recovery, and — when there is enough Apple
+   * Health data for a trend — a sustained rise in weight and body-fat estimate (conditioning) or a weight-loss
+   * phase (resistance first). Session demand (lighter / standard / demanding) comes from training volume vs your
+   * typical week, strength trends, effort ratings and consecutive days.
+   * Returns { type, kind: 'strength' | 'run' | 'cardio' | 'recovery', reason, reasons[], load, basis, scores, duration }.
+   * Every reason states the data it came from. `type` is always something the generator can build.
    */
   WT.suggestNext = function () {
     const ss = WT.sessions();
     const p = WT.db.profile;
     const pref = p.preferredType || 'full';
     const duration = WT.suggestedDuration ? WT.suggestedDuration() : null;
-    const out = (o) => Object.assign({ reasons: [], duration }, o);
-    if (!ss.length) return out({ type: pref, kind: 'strength', reason: 'Your preferred split — a great place to start.' });
+    const B = WT.health;
+    const bodyOn = p.bodyAdaptive !== false && !!WT.bodyInsights;
+    const body = bodyOn ? WT.bodyInsights() : null;
+    const bodyAdj = (body && body.adjust) || {};
+    // What the recommendation was based on, said plainly (measured vs estimated, or none)
+    let basis;
+    if (!B || !B.hasData || !B.hasData()) basis = 'Based on your training history — no body measurements are synced.';
+    else if (!bodyOn) basis = 'Based on your training history — adaptive training from body data is off in Settings.';
+    else if (!body.data.sufficient) basis = `Based on your training history — body data (${body.data.recentDays} weigh-in day${body.data.recentDays === 1 ? '' : 's'} in the last 4 weeks) isn’t enough for a trend yet.`;
+    else basis = `Based on your training history and 4-week body trends (weight is measured; body fat and lean mass are scale estimates).`;
+    const out = (o) => {
+      const r = Object.assign({ reasons: [], load: 'normal', duration, basis }, o);
+      r.signals = [r.reason].concat(r.reasons).filter(Boolean);
+      return r;
+    };
+    if (!ss.length)
+      return out({ type: pref, kind: 'strength', reason: `No workouts logged yet, so Forge starts with your preferred workout (${WT.typeName(pref)}). Recommendations rotate once there’s history to balance.` });
     const now = Date.now();
     const t = (s) => new Date(s.endedAt || s.startedAt).getTime();
     // Weekly goals use the calendar week (Mon–Sun), exactly like Home's "This week" counts
@@ -2263,8 +2558,11 @@
     const week = ss.filter((s) => new Date(s.startedAt).getTime() >= weekStart);
     const strength7 = week.filter(WT.isStrengthSession).length;
     const runs7 = week.filter(WT.isRunSession).length;
-    const lastStrength = ss.filter(WT.isStrengthSession).slice(-1)[0];
+    const strengthSessions = ss.filter(WT.isStrengthSession);
+    const lastStrength = strengthSessions.slice(-1)[0];
     const hoursSinceStrength = lastStrength ? (now - t(lastStrength)) / 3600e3 : Infinity;
+    const lastRun = ss.filter(WT.isRunSession).slice(-1)[0];
+    const hoursSinceRun = lastRun ? (now - t(lastRun)) / 3600e3 : Infinity;
     // Consecutive days trained, ending today or yesterday
     const days = new Set(ss.map((s) => WT.startOfDay(s.startedAt).getTime()));
     let streak = 0;
@@ -2274,63 +2572,204 @@
       streak++;
       d0.setDate(d0.getDate() - 1);
     }
-    const trainedToday = days.has(WT.startOfDay(new Date()).getTime());
+    const today0 = WT.startOfDay(new Date()).getTime();
+    const trainedToday = days.has(today0);
+    const liftedToday = !!lastStrength && WT.startOfDay(lastStrength.startedAt).getTime() === today0;
     const goalS = +p.strengthPerWeek || 3, goalR = +p.runsPerWeek || 0;
     const ctx = { weekly: WT.muscleLoad(24 * 7), fatigue: WT.muscleLoad(48) };
+    const recent30 = WT.muscleLoad(30);
     const an = WT.trainingAnalysis(ctx);
-    const readiness = (type) => {
-      const ms = SPLIT_MUSCLES[type];
-      if (!ms) return 0;
-      return ms.reduce((a, m) => {
-        const tg = WT.weeklyTarget(m) || 1;
-        return a + WT.clamp((tg - (ctx.weekly[m] || 0)) / tg, -0.5, 1) - ((ctx.fatigue[m] || 0) >= 6 ? 0.8 : 0);
-      }, 0) / ms.length;
-    };
     const runsBehind = goalR > 0 && runs7 < goalR;
     const strengthBehind = strength7 < goalS;
     const groupList = (gs) => WT.listJoin(gs.map((g) => WT.GROUPS[g]));
+    const dow = (new Date().getDay() + 6) % 7; // Monday = 0
+    const daysLeft = 7 - dow; // including today
 
-    // 1. Recovery: several days in a row, or a hard day already done today
+    // 1. Recovery: several days in a row
     if (streak >= 4 || (streak >= 3 && !strengthBehind)) {
-      return out({ type: pref, kind: 'recovery', reason: `You've trained ${streak} days in a row. A rest day or an easy walk will help you come back stronger.`, reasons: an.recovering.length ? [`${groupList(an.recovering)} ${an.recovering.length > 1 ? 'are' : 'is'} still recovering.`] : [] });
+      return out({ type: pref === 'cardio' ? 'full' : pref, kind: 'recovery', reason: `You've trained ${streak} days in a row. A rest day or an easy walk will help you come back stronger.`, reasons: an.recovering.length ? [`${groupList(an.recovering)} ${an.recovering.length > 1 ? 'are' : 'is'} still recovering.`] : [] });
     }
-    // 2. Run: runs are behind and legs/lungs are the better use of today
-    if (runsBehind && (hoursSinceStrength < 22 || !strengthBehind || (goalR - runs7) >= (goalS - strength7))) {
-      const why = hoursSinceStrength < 22 ? 'You lifted in the last day — a run keeps you moving while your muscles recover.' : !strengthBehind ? `You've done your ${goalS} workouts this week.` : 'Runs are furthest behind this week.';
-      return out({ type: 'cardio', kind: 'run', reason: `${why} ${runs7} of ${goalR} runs this week.` });
+
+    /* ── Score each strength type ── */
+    const muscleLast = {};
+    WT.db.history.forEach((s) => {
+      const ts = t(s);
+      s.exercises.forEach((e) => {
+        const ex = WT.ex(e.exId);
+        if (!ex || e.skipped || (e.sets || []).filter((x) => x.done).length < 2) return;
+        if (!muscleLast[ex.primary] || muscleLast[ex.primary] < ts) muscleLast[ex.primary] = ts;
+      });
+    });
+    const bal = WT.trainingBalance(14, now);
+    const recentTypes = strengthSessions.slice(-6).map((s) => s.type);
+    const votes = { ppl: 0, ul: 0, full: 0 };
+    recentTypes.forEach((k) => STYLE_OF[k] && votes[STYLE_OF[k]]++);
+    if (STYLE_OF[pref]) votes[STYLE_OF[pref]] += 2;
+    const topStyle = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+    const style = topStyle[1] >= 3 && topStyle[0] !== 'full' ? topStyle[0] : null;
+    const remainingS = Math.max(0, goalS - strength7);
+    const share = (ms, f) => ms.filter(f).length / ms.length;
+    const scores = {};
+    const why = {};
+    STRENGTH_TYPES.forEach((k) => {
+      const ms = SPLIT_MUSCLES[k];
+      const r = [];
+      const add = (v, text) => r.push({ v, text });
+      const need = ms.reduce((a, m) => {
+        const tg = WT.weeklyTarget(m) || 1;
+        return a + WT.clamp((tg - (ctx.weekly[m] || 0)) / tg, -0.5, 1);
+      }, 0) / ms.length;
+      let sc = need;
+      const done = ms.reduce((a, m) => a + (ctx.weekly[m] || 0), 0), target = ms.reduce((a, m) => a + WT.weeklyTarget(m), 0);
+      const plural = ['legs', 'push', 'pull'].includes(k);
+      if (need >= 0.55) r.push({ v: need * 0.6, text: `Your ${AREA_NAME[k]} ${plural ? 'have' : 'has'} had ${WT.fmtNum(WT.round(done, 0))} of about ${target} weekly sets so far — the most still owed.` });
+      const hot30 = share(ms, (m) => (recent30[m] || 0) >= 2);
+      const hot48 = share(ms, (m) => (ctx.fatigue[m] || 0) >= 4);
+      const fried = share(ms, (m) => (ctx.fatigue[m] || 0) >= 8);
+      sc -= hot30 * 1.0 + hot48 * 0.5 + fried * 0.6;
+      const lastT = Math.max(0, ...ms.map((m) => muscleLast[m] || 0));
+      const since = lastT ? (now - lastT) / DAY : Infinity;
+      if (hot30 + hot48 < 0.15 && since >= 2 && since < 60) add(0.3, `Your ${AREA_NAME[k]} ${plural ? 'were' : 'was'} last trained ${Math.floor(since)} days ago, so ${plural ? 'they’re' : 'it’s'} recovered.`);
+      if (lastStrength && lastStrength.type === k) sc -= 0.4;
+      // Longer-term balance (14 days, needs enough sets to mean something)
+      if (bal.upperShare != null && bal.total >= 20) {
+        const u = bal.upperShare;
+        if (u > 0.72 && (k === 'lower' || k === 'legs')) {
+          sc += Math.min(0.6, (u - 0.62) * 2.5);
+          add(0.9, `Your recent training has emphasized upper body (${Math.round(u * 100)}% of ${bal.total} upper/lower sets in the last 14 days), so this prioritizes lower body.`);
+        } else if (u > 0.72 && ['upper', 'push', 'pull'].includes(k)) sc -= Math.min(0.3, (u - 0.62) * 1.2);
+        else if (u < 0.45 && ['upper', 'push', 'pull'].includes(k)) {
+          sc += Math.min(0.6, (0.55 - u) * 2.5);
+          add(0.9, `Your recent training has emphasized lower body (${Math.round((1 - u) * 100)}% of ${bal.total} upper/lower sets in the last 14 days), so this prioritizes upper body.`);
+        } else if (u < 0.45 && (k === 'lower' || k === 'legs')) sc -= Math.min(0.3, (0.55 - u) * 1.2);
+      }
+      if (bal.pushShare != null && bal.push + bal.pull >= 12) {
+        const ps = bal.pushShare;
+        if (ps > 0.62 && k === 'pull') {
+          sc += Math.min(0.5, (ps - 0.5) * 2.5);
+          add(0.8, `Pushing work has outweighed pulling ${bal.push} to ${bal.pull} sets over 14 days — a pull session evens it out.`);
+        } else if (ps < 0.38 && k === 'push') {
+          sc += Math.min(0.5, (0.5 - ps) * 2.5);
+          add(0.8, `Pulling work has outweighed pushing ${bal.pull} to ${bal.push} sets over 14 days — a push session evens it out.`);
+        }
+      }
+      // Split style: the split you follow gets a small nudge; with no clear style, the weekly frequency decides
+      if (style && STYLE_OF[k] === style) {
+        sc += 0.2;
+        add(0.15, `Keeps your ${style === 'ppl' ? 'push / pull / legs' : 'upper / lower'} rotation going.`);
+      } else if (!style) {
+        if (goalS >= 5 && STYLE_OF[k] === 'ppl') sc += 0.06;
+        else if (goalS >= 3 && goalS < 5 && STYLE_OF[k] === 'ul') sc += 0.06;
+      }
+      // A split only works if its cycle fits the week: push / pull / legs needs 3 sessions, upper / lower 2.
+      // With fewer planned, that split would leave an area untrained for the whole week.
+      const cycle = STYLE_OF[k] === 'ppl' ? 3 : STYLE_OF[k] === 'ul' ? 2 : 1;
+      if (goalS < cycle) sc -= 0.5;
+      if (k === 'legs' && style !== 'ul') sc += 0.03;
+      if (k === 'lower' && style === 'ul') sc += 0.03;
+      if (k === 'full') {
+        // Full body earns its place: low weekly frequency, a long break, or one session left for several areas
+        sc -= 0.1;
+        if (goalS <= 2) {
+          sc += goalS === 1 ? 0.6 : 0.45;
+          add(0.6, `With ${goalS} strength session${goalS === 1 ? '' : 's'} a week planned, a full-body session covers every area each time.`);
+        }
+        if (hoursSinceStrength >= 72 && hoursSinceStrength < 24 * 30) {
+          sc += 0.15;
+          add(0.5, `It's been ${Math.floor(hoursSinceStrength / 24)} days since your last strength session, so every area is recovered.`);
+        }
+        if (remainingS === 1 && an.due.length >= 3) {
+          sc += 0.25;
+          add(0.7, `One workout is left this week and ${groupList(an.due.slice(0, 3)).toLowerCase()} are all behind — full body covers them together.`);
+        }
+      }
+      if (k === pref) sc += 0.1;
+      scores[k] = WT.round(sc, 3);
+      why[k] = r;
+    });
+    const ranked = STRENGTH_TYPES.slice().sort((a, b) => scores[b] - scores[a]);
+    let type = ranked[0];
+    const best = scores[type];
+    const strengthBlocked = liftedToday || best < -0.35;
+
+    /* ── Cardio / runs ── */
+    const runRate = goalR > 0 ? (goalR - runs7) / daysLeft : 0;
+    const strRate = remainingS / daysLeft;
+    const gainingFat = bodyOn && body && body.scenario === 'gaining-fat' && bodyAdj.conditioning;
+    const resistanceFirst = bodyOn && body && bodyAdj.resistanceFirst;
+    const tie = Math.abs(runRate - strRate) < 1e-9;
+    if (runsBehind) {
+      let runWhy = null;
+      if (liftedToday) runWhy = 'You already lifted today — a run fits better than a second strength session.';
+      else if (strengthBlocked) runWhy = 'The muscles every strength option would train are still recovering — a run keeps you moving.';
+      else if (!strengthBehind) runWhy = `You've done your ${goalS} workouts this week.`;
+      else if (runRate > strRate + 1e-9) runWhy = `Runs are furthest behind for the days left this week (${goalR - runs7} run${goalR - runs7 === 1 ? '' : 's'}, ${remainingS} workout${remainingS === 1 ? '' : 's'}, ${daysLeft} day${daysLeft === 1 ? '' : 's'}).`;
+      else if (tie && gainingFat) runWhy = 'Runs and workouts are equally behind; with weight and the body-fat estimate trending up, today goes to cardio.';
+      else if (tie && !resistanceFirst && hoursSinceStrength < 30 && hoursSinceRun >= 48 && best < 0.45) runWhy = 'Runs and workouts are equally behind and you lifted yesterday, so today alternates to a run.';
+      if (runWhy) {
+        const reasons = [];
+        if (gainingFat) reasons.push(`Weight (measured) and the scale's body-fat estimate have both risen over 4 weeks, so cardio sessions are a useful part of this week.`);
+        return out({ type: 'cardio', kind: 'run', reason: `${runWhy} ${runs7} of ${goalR} runs this week.`, reasons });
+      }
     }
-    // 3. Weekly goals met → optional session, nothing is due
+    // Weekly goals met → optional session, nothing is due
     if (!strengthBehind && !runsBehind) {
-      return out({ type: pref, kind: 'recovery', reason: `You've met this week's goals (${strength7} workouts${goalR ? `, ${runs7} runs` : ''}). Rest, or train lightly if you feel like it.` });
+      if (gainingFat && bal.cardioSessions === 0 && hoursSinceStrength >= 20)
+        return out({ type: 'cardio', kind: 'cardio', reason: `You've met this week's goals. Your weight (measured) and body-fat estimate have both risen over 4 weeks and you've had no cardio in 14 days, so an optional conditioning session is a useful addition.`, reasons: [body.summary].filter(Boolean) });
+      return out({ type: ranked[0], kind: 'recovery', reason: `You've met this week's goals (${strength7} workouts${goalR ? `, ${runs7} runs` : ''}). Rest, or train lightly if you feel like it.`, reasons: [`If you do train: ${WT.typeName(ranked[0])} fits best right now.`] });
     }
-    // 4. A strength session. Full-body heavy day less than a day ago → recover first.
-    if (hoursSinceStrength < 20 && lastStrength.type === 'full' && pref === 'full') {
-      return out({ type: goalR ? 'cardio' : pref, kind: goalR ? 'run' : 'recovery', reason: 'You did a full-body session in the last day — a run, conditioning or rest lets you recover.' });
+
+    // Lifted today with no run due → rest; the alternative would be training the same muscles twice
+    if (liftedToday || (strengthBlocked && hoursSinceStrength < 20)) {
+      return out({ type: type, kind: 'recovery', reason: liftedToday ? 'You already did a strength session today. Rest, walk or stretch — the next session will build on it.' : 'Every strength option overlaps muscles you trained in the last day — a run, conditioning or rest lets you recover.' });
     }
-    let type = pref;
+    /* ── Strength: explain the choice ── */
     const reasons = [];
     let reason;
-    if (['push', 'pull', 'legs'].includes(pref)) {
-      // Rotate by readiness (muscles behind for the week and recovered), not blindly by order
-      const cands = ['push', 'pull', 'legs'].map((k) => ({ k, r: readiness(k) - (lastStrength && lastStrength.type === k ? 1 : 0) })).sort((x, y) => y.r - x.r);
-      type = cands[0].k;
-      reason = `${WT.typeName(type)} muscles are the most recovered and furthest behind this week.`;
-    } else if (pref === 'full') {
-      reason = an.due.length ? `${groupList(an.due.slice(0, 2))} ${an.due.length > 1 ? 'are' : 'is'} due for more weekly volume — the plan leans that way.` : 'Full body is your preferred split. The plan balances muscles across your week.';
-      if (an.recovering.length) reasons.push(`Your ${groupList(an.recovering.slice(0, 2)).toLowerCase()} may benefit from more recovery.`);
-    } else reason = 'Your preferred split.';
     // Learned preference: a type you keep choosing instead of the suggestion (needs 3+ times)
     const ad = p.adaptive !== false ? WT.adaptStats() : null;
-    if (ad && ad.preferredType && ad.preferredType !== type && WT.WORKOUT_TYPES.some((x) => x.id === ad.preferredType)) {
-      const ms = SPLIT_MUSCLES[ad.preferredType];
-      const hot = ms && ms.some((m) => (ctx.fatigue[m] || 0) >= 8);
-      if (!hot) {
-        type = ad.preferredType;
-        reason = `You've often chosen ${WT.typeName(type)} over the suggestion, so Forge suggests it.`;
-      }
+    const learned = ad && ad.preferredType && ad.preferredType !== type && WT.WORKOUT_TYPES.some((x) => x.id === ad.preferredType) && SPLIT_MUSCLES[ad.preferredType] && !SPLIT_MUSCLES[ad.preferredType].some((m) => (ctx.fatigue[m] || 0) >= 8);
+    if (learned) {
+      type = ad.preferredType;
+      reason = `You've often chosen ${WT.typeName(type)} over the suggestion, so Forge suggests it.`;
+    } else {
+      const own = why[type].slice().sort((a, b) => b.v - a.v);
+      // Name what the other options were up against when that is what decided it
+      const recentOther = lastStrength && lastStrength.type !== type && hoursSinceStrength < 48 && SPLIT_MUSCLES[lastStrength.type] ? lastStrength.type : null;
+      if (own.length) reason = own[0].text;
+      else reason = `${WT.typeName(type)} scores best on weekly volume and recovery right now.`;
+      own.slice(1, 3).forEach((x) => reasons.push(x.text));
+      if (recentOther && !own.some((x) => /recovered/.test(x.text))) reasons.push(`Your last session (${WT.typeName(lastStrength.type)}, ${WT.fmtRelDay(lastStrength.startedAt).toLowerCase()}) trained different muscles.`);
+      if (an.recovering.length) reasons.push(`Your ${groupList(an.recovering.slice(0, 2)).toLowerCase()} may benefit from more recovery.`);
+    }
+    if (resistanceFirst && runsBehind) reasons.push('Your weight is trending down, so resistance training stays first to help keep muscle.');
+
+    /* ── Session demand ── */
+    let load = 'normal';
+    const sets = (from, to) => WT.db.history.filter((s) => { const ts = t(s); return ts > now - from * DAY && ts <= now - to * DAY && s.type !== 'cardio'; }).reduce((a, s) => a + ((s.totals && s.totals.sets) || 0), 0);
+    const sets7 = sets(7, 0);
+    const prior = WT.db.history.filter((s) => { const ts = t(s); return ts > now - 35 * DAY && ts <= now - 7 * DAY && s.type !== 'cardio'; });
+    const typical = prior.length >= 3 ? Math.round(sets(35, 7) / 4) : null;
+    const tr = B && B.training ? B.training() : null;
+    if (bodyOn && bodyAdj.volumeFactor < 1) {
+      load = 'light';
+      const st = body.strength || {};
+      reasons.unshift(st.status === 'declining' ? `${st.down} of ${st.n} tracked lifts dipped over the last 3 weeks while you trained regularly — today is a lighter session.` : 'Several recent exercises fell short of their rep targets while you trained regularly — today is a lighter session.');
+    } else if (typical >= 15 && sets7 >= typical * 1.35 && sets7 - typical >= 10) {
+      load = 'light';
+      reasons.unshift(`Your last 7 days had ${sets7} sets, about ${Math.round((sets7 / typical - 1) * 100)}% more than your typical week (~${typical}), so today is a lighter session.`);
+    } else if (streak >= 3) {
+      load = 'light';
+      reasons.unshift(`This would be your ${streak + (trainedToday ? 0 : 1)}${streak + (trainedToday ? 0 : 1) === 4 ? 'th' : 'rd'} training day in a row, so today is a lighter session.`);
+    } else if (tr && tr.hardShare != null && tr.hardShare >= 0.6) {
+      load = 'light';
+      reasons.unshift(`You rated ${Math.round(tr.hardShare * 100)}% of recently rated exercises as hard, so today is a lighter session.`);
+    } else if (hoursSinceStrength >= 72 && hoursSinceStrength < 24 * 14 && typical != null && sets7 < typical * 0.7 && !(body && body.strength && body.strength.status === 'declining')) {
+      load = 'hard';
+      reasons.push(`You're rested (${Math.floor(hoursSinceStrength / 24)} days since lifting) and below your typical weekly volume (${sets7} vs ~${typical} sets), so a fuller session fits.`);
     }
     if (duration) reasons.push(`Your recent workouts run about ${duration} minutes, so the plan is sized to fit.`);
     if (trainedToday) reasons.push('You already trained today — keep it short if you go again.');
-    return out({ type, kind: 'strength', reason, reasons });
+    return out({ type, kind: 'strength', reason, reasons: reasons.slice(0, 5), load, scores });
   };
 })();

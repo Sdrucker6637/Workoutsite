@@ -64,7 +64,9 @@ section('No overcorrection: a big session does not exclude a muscle for the rest
     reset();
     sess(daysAgo, 'legs', bigLegs.map(([id, n]) => [id, Array.from({ length: n }, () => [30, 10])]));
     let c = 0;
-    for (let k = 0; k < 100; k++) c += groupsOf(WT.generate(WT.defaultSettings('full'))).includes('legs') ? 1 : 0;
+    // The muscles that leg day trained (calves weren't, so a calf raise the next day is fair game)
+    const trained = (w) => w.exercises.some((i) => ['quads', 'hamstrings', 'glutes', 'adductors'].includes(WT.ex(i.exId).primary));
+    for (let k = 0; k < 100; k++) c += trained(WT.generate(WT.defaultSettings('full'))) ? 1 : 0;
     return c;
   };
   const d1 = legShare(1), d3 = legShare(3), d5 = legShare(5);

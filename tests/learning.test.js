@@ -163,7 +163,7 @@ ok(after.every((w) => w.exercises.every((i) => WT.ex(i.exId).primary === 'chest'
 ok(after.every((w) => w.adjustments.length > 0), 'adjustments explained');
 // With gym equipment the substitutes keep the chest covered with loaded work
 const gymChest = many(WT.defaultSettings('chest'), 40);
-ok(gymChest.every((w) => w.exercises.length === 6 && fam(w, 'push-up') <= 2), 'gym chest day: full plan, push-ups limited');
+ok(gymChest.every((w) => w.exercises.length >= 4 && fam(w, 'push-up') <= 2), 'gym chest day: full plan, push-ups limited');
 ok(gymChest.every((w) => w.exercises.every((i) => WT.MUSCLES[WT.ex(i.exId).primary].group === 'chest')), 'gym chest day: substitutes keep chest coverage');
 // Wrist limitation spreads to other wrist-heavy exercises (e.g. bodyweight shoulders)
 const bwSh = many(Object.assign(WT.defaultSettings('shoulders'), { equipment: ['bw'] }), 30);
@@ -327,7 +327,8 @@ const bwChest2 = Object.assign(WT.defaultSettings('chest'), { equipment: ['bw'] 
 ok(many(bwChest2, 100).every((w) => w.exercises.filter((i) => WT.ex(i.exId).pattern === 'plyo').length <= 1), 'at most one explosive push-up per session');
 ok(many(Object.assign(WT.defaultSettings('push'), { equipment: ['bw'] }), 60).every((w) => !w.exercises.some((i) => WT.ex(i.exId).primary === 'biceps')), 'bodyweight push day never falls back to biceps');
 ok(many(Object.assign(WT.defaultSettings('pull'), { equipment: ['bw'] }), 60).every((w) => !w.exercises.some((i) => WT.ex(i.exId).primary === 'triceps')), 'bodyweight pull day never falls back to triceps');
-ok(many(Object.assign(WT.defaultSettings('arms'), { equipment: ['bw'] }), 30).every((w) => w.exercises.length === 6), 'bodyweight arms day still fills (biceps + triceps)');
+ok(many(Object.assign(WT.defaultSettings('arms'), { equipment: ['bw'] }), 30).every((w) => w.exercises.length >= 4 && ['biceps', 'triceps'].every((m) => w.exercises.some((i) => WT.ex(i.exId).primary === m))), 'bodyweight arms day still fills (biceps + triceps)');
+ok(many(Object.assign(WT.defaultSettings('arms'), { equipment: ['bw'], countMode: 'fixed', count: 6 }), 20).every((w) => w.exercises.length === 6), 'bodyweight arms day fills a fixed count of 6');
 ok(many(Object.assign(WT.defaultSettings('full'), { equipment: ['bw'] }), 80).every((w) => fam(w, 'push-up') <= 2), 'full body: no more than two push-up variants');
 ok(many(Object.assign(WT.defaultSettings('full'), { equipment: ['bw'] }), 80).every((w) => w.exercises.every((i) => WT.ex(i.exId).difficulty !== 'advanced' || i.variation)), 'advanced exercises start on an easier variation for an intermediate');
 ok(WT.ex('pushup-bottom-hold').primary === 'chest' && WT.isEquipmentFree(WT.ex('pushup-bottom-hold')) && WT.ex('pushup-bottom-hold').joints.includes('wrist'), 'push-up bottom hold: chest, no equipment, wrist-loading');

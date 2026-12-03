@@ -31,7 +31,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     await page.click('[data-act="generate"]'); await page.waitForTimeout(450);
   } while (!(await db()).draft.exercises.some((e) => e.superset) && ++tries < 10);
   let d = (await db()).draft;
-  ok(d.exercises.length === 6, 'six exercises generated');
+  ok(d.exercises.length >= 4 && d.exercises.length <= 8, `a complete full-body plan generated (${d.exercises.length} exercises)`);
   ok(d.exercises.some((e) => e.superset), 'the plan contains a superset');
   ok((await page.locator('.plan-block [data-drag]').count()) === d.exercises.length, 'every exercise has a drag handle');
 
@@ -102,6 +102,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   const ia = d.exercises.findIndex((e) => e.uid === a1.uid), ib = d.exercises.findIndex((e) => e.uid === b1.uid);
   ok(d.exercises[ia].superset && d.exercises[ia].superset === d.exercises[ib].superset && ib === ia + 1, 'manual superset: paired and adjacent');
   ok(d.exercises[ib].rest >= (await page.evaluate(() => WT.db.profile.rest.superset)), 'superset rest applied after the round');
+  ok(d.exercises[ia].sets === d.exercises[ib].sets, `manual superset: both exercises get the same number of sets (${d.exercises[ia].sets})`);
+  ok(d.exercises.every((e) => !e.superset || d.exercises.filter((x) => x.superset === e.superset).every((x) => x.sets === e.sets)), 'every superset in the plan has matched sets');
+  // Changing one member's sets in the plan moves its partner
+  await page.locator(`.ex-row[data-uid="${a1.uid}"] [data-act="planMenu"]`).click();
+  const setsBefore = d.exercises[ia].sets;
+  await page.click(`.sheet [data-act="planSets"][data-d="1"]`);
+  d = (await db()).draft;
+  ok(d.exercises[ia].sets === Math.min(6, setsBefore + 1) && d.exercises[ia].sets === d.exercises[ib].sets, 'plan Sets stepper: the partner follows (' + d.exercises[ia].sets + ' / ' + d.exercises[ib].sets + ')');
+  await page.click(`.sheet [data-act="planSets"][data-d="-1"]`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   const finalOrder = d.exercises.map((e) => e.exId);
   const finalSS = d.exercises.map((e) => e.superset || '');
 
@@ -112,7 +122,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await page.click('[data-act="genType"][data-k="chest"]');
   await page.click('[data-act="genEquipMode"][data-v="none"]');
   const chestSeen = new Set();
-  for (let k = 0; k < 6; k++) {
+  // Eight plans: with the automatic count a bodyweight chest day is 4–5 exercises rather than a fixed 6
+  for (let k = 0; k < 8; k++) {
     await page.click('[data-act="generate"]'); await page.waitForTimeout(430);
     const dd = (await db()).draft;
     const free = await page.evaluate(() => WT.db.draft.exercises.every((e) => WT.isEquipmentFree(WT.ex(e.exId))));
@@ -176,6 +187,12 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok(JSON.stringify(a.exercises.map((e) => e.exId)) === JSON.stringify(finalOrder), 'workout starts in your order');
   ok(JSON.stringify(a.exercises.map((e) => e.superset || '')) === JSON.stringify(finalSS), 'supersets as you arranged them');
   if (withMods) ok(a.exercises.find((e) => e.exId === withMods.exId).variation === withMods.v, 'variation carried into the workout');
+  // A round added to a superset during the workout goes to every exercise in it
+  const ssAct = a.exercises.find((e) => e.superset);
+  if (ssAct) {
+    const lens = await page.evaluate((u) => { const L = WT.db.active.exercises.find((x) => x.uid === u).superset; WT.A.woAddSet({ uid: u }); const g = WT.db.active.exercises.filter((x) => x.superset === L); const after = g.map((x) => x.sets.length); WT.A.woRemoveSet({ uid: u }); return { after, back: g.map((x) => x.sets.length), target: g.map((x) => x.targetSets) }; }, ssAct.uid);
+    ok(new Set(lens.after).size === 1 && lens.after[0] === lens.back[0] + 1 && new Set(lens.back).size === 1 && lens.target.every((t) => t === lens.back[0]), `workout: Add / Remove a round keeps the superset matched (${lens.after} → ${lens.back})`);
+  }
   // log every set
   for (const e of a.exercises) {
     await page.evaluate((u) => { const it = WT.db.active.exercises.find((x) => x.uid === u); const tt = WT.trackType(WT.ex(it.exId)); it.sets.forEach((s) => { s.done = true; s.r = String(it.repMax); if (tt === 'weight') s.w = '30'; if (tt === 'cardio') s.time = '20'; }); WT.save(true); }, e.uid);

@@ -24,6 +24,15 @@
     return '';
   };
 
+  /** The data behind Home's recommendation: each reason, then what it was based on (measured vs estimated). */
+  function whyList(sugg) {
+    const items = (sugg.reasons || []).filter(Boolean);
+    if (!items.length && !sugg.basis) return '';
+    return `<details class="why sugg-why mt8" ${H.keepOpen('suggWhy')}><summary>${I('chevR', 13)}Why this recommendation</summary>
+      ${items.length ? `<ul class="why-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      ${sugg.basis ? `<p class="footnote t3 mt8">${esc(sugg.basis)}</p>` : ''}</details>`;
+  }
+
   /* ═════════════════════ HOME ═════════════════════ */
   V.dashboard = function () {
     const p = WT.db.profile;
@@ -51,6 +60,7 @@
           <div class="kicker">Up next</div>
           <h2>Run day</h2>
           <p>${esc(sugg.reason)}</p>
+          ${whyList(sugg)}
           <div class="actions">${runBtn('btn-primary')}
             <button class="btn btn-secondary btn-lg" data-act="quickGen" data-k="cardio">${I('sparkles', 18)}Generate cardio</button>
             <a class="btn btn-plain" href="#/generate">Choose another type</a>
@@ -60,16 +70,16 @@
           <div class="kicker">Up next</div>
           <h2>Recovery</h2>
           <p>${esc(sugg.reason)}</p>
-          ${sugg.reasons.length ? `<p class="footnote t3 mt8">${esc(sugg.reasons.join(' '))}</p>` : ''}
+          ${whyList(sugg)}
           <div class="actions">${runBtn()}
             <button class="btn btn-plain" data-act="quickGen" data-k="${sugg.type}">Generate ${esc(WT.typeName(sugg.type))} anyway</button>
           </div></div>`;
     else
       hero = `<div class="panel hero">
-          <div class="kicker">Up next</div>
+          <div class="kicker">Up next${sugg.load === 'light' ? ' · lighter session' : sugg.load === 'hard' ? ' · demanding session' : ''}</div>
           <h2>${WT.typeName(sugg.type)}</h2>
           <p>${esc(sugg.reason)}</p>
-          ${sugg.reasons.length ? `<p class="footnote t3 mt8">${esc(sugg.reasons.join(' '))}</p>` : ''}
+          ${whyList(sugg)}
           <div class="actions">
             <button class="btn btn-primary btn-lg" data-act="quickGen" data-k="${sugg.type}">${I('sparkles', 18)}Generate workout</button>
             ${runBtn()}
@@ -190,11 +200,19 @@
     return WT.db.history.filter((s) => new Date(s.startedAt) >= start && s.exercises.some((e) => !e.skipped && WT.ex(e.exId) && WT.ex(e.exId).tags.includes('run'))).length;
   }
 
+  /** Carry Home's recommendation into the generator: the type it suggested, why, and how demanding. */
+  function applySuggestion(g, sugg) {
+    const match = sugg.type === g.type && sugg.kind !== 'recovery';
+    g.suggested = sugg.kind === 'strength' || sugg.kind === 'cardio' ? sugg.type : null;
+    g.why = match ? sugg.signals.concat(sugg.basis ? [sugg.basis] : []) : null;
+    if (match && sugg.load) g.load = sugg.load;
+    return g;
+  }
   A.quickGen = (d) => {
     const sugg = WT.suggestNext();
     WT.ui.gen = WT.defaultSettings(d.k);
     if (sugg.duration && d.k !== 'cardio') WT.ui.gen.duration = sugg.duration; // sized to what you usually complete
-    WT.ui.gen.suggested = sugg.kind === 'strength' ? sugg.type : null;
+    applySuggestion(WT.ui.gen, sugg);
     WT.db.draft = WT.generate(WT.ui.gen);
     WT.save();
     WT.go('generate');
@@ -324,7 +342,7 @@
   };
 
   /* ═════════════════════ GENERATE ═════════════════════ */
-  const GEN_TYPES = ['full', 'push', 'pull', 'legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'cardio', 'custom'];
+  const GEN_TYPES = ['full', 'upper', 'lower', 'push', 'pull', 'legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'cardio', 'custom'];
   function gen() {
     if (!WT.ui.gen) WT.ui.gen = WT.db.draft && WT.db.draft.settings ? Object.assign(WT.defaultSettings(), WT.db.draft.settings) : WT.defaultSettings();
     if (WT.ui.gen.intensityMode === 'auto') WT.ui.gen.intensityMode = 'random';
@@ -369,7 +387,7 @@
     else if (d) {
       const sets = d.exercises.reduce((a, i) => a + (i.sets || 0), 0);
       plan = `<section class="section" id="planCol" style="scroll-margin-top:72px">
-        <div class="plan-head"><div><h2 class="title2">${esc(d.title)}</h2><div class="plan-meta">${plural(d.exercises.length, 'exercise')} · ${sets} sets · about ${d.estimatedMin} min</div></div>
+        <div class="plan-head"><div><h2 class="title2">${esc(d.title)}</h2><div class="plan-meta">${plural(d.exercises.length, 'exercise')} · ${sets} sets · about ${d.estimatedMin} min${d.settings && d.settings.load && d.settings.load !== 'normal' && d.type !== 'cardio' ? ` · ${d.settings.load === 'light' ? 'lighter' : 'demanding'}` : ''}</div></div>
           <div class="row" style="gap:2px"><button class="icon-btn" data-act="rerollIntensity" title="Re-roll intensities" aria-label="Re-roll intensities">${I('zap', 17)}</button><button class="icon-btn" data-act="regenerate" title="Regenerate" aria-label="Regenerate">${I('refresh', 17)}</button><button class="icon-btn" data-act="clearDraft" title="Discard" aria-label="Discard plan">${I('x', 18)}</button></div></div>
         ${(d.notes || []).length ? `<ul class="plan-why">${d.notes.slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         <div class="plan-list fade-in" id="planList">${planRows(d)}</div>
@@ -387,7 +405,8 @@
       <div class="types">${types}</div>
       ${g.type === 'custom' ? `<div class="mt16"><div class="label" style="margin-bottom:10px">Muscle groups</div>${H.chipGroup(WT.CUSTOM_TARGETS, g.targets, 'genTarget', 'sm')}</div>` : ''}
       <div class="opts mt32">
-        <span class="opt-label">Exercises</span><div>${g.autoCount ? `<span class="t2">Automatic</span>` : H.stepper(g.count, 'genStep', 'count', 1, 12)}</div>
+        <span class="opt-label">Exercises</span><div>${g.autoCount ? `<span class="t2">Fit to duration</span>` : `<div class="row wrap" style="gap:10px">${H.seg([['auto', 'Auto'], ['fixed', 'Fixed']], g.countMode === 'fixed' ? 'fixed' : 'auto', 'genSet', 'countMode')}${g.countMode === 'fixed' ? H.stepper(g.count, 'genStep', 'count', 1, 12) : `<span class="footnote t3">As many as a complete ${esc(WT.typeName(g.type).toLowerCase())} session needs</span>`}</div>`}</div>
+        ${g.type !== 'cardio' ? `<span class="opt-label">Session</span><div>${H.seg([['light', 'Lighter'], ['normal', 'Standard'], ['hard', 'Demanding']], g.load || 'normal', 'genSet', 'load')}</div>` : ''}
         <span class="opt-label">Duration</span><div>${H.seg([[30, '30'], [45, '45'], [60, '60'], [75, '75'], [90, '90 min']], g.duration, 'genSet', 'duration')}</div>
         <span class="opt-label">Equipment</span><div>${H.seg([['mine', 'My equipment'], ['none', 'None']], bwOnly(g) ? 'none' : 'mine', 'genEquipMode', '')}</div>
       </div>
@@ -590,7 +609,9 @@
     const g = gen();
     if (g.type === 'custom' && !g.targets.length) return WT.toast('Choose at least one muscle group', 'error');
     const sugg = WT.suggestNext();
-    g.suggested = sugg.kind === 'strength' ? sugg.type : null; // remembered so Forge can learn which types you prefer
+    // Remembered so Forge can learn which types you prefer; the reasons only travel with the suggested type
+    g.suggested = sugg.kind === 'strength' || sugg.kind === 'cardio' ? sugg.type : null;
+    g.why = sugg.type === g.type && sugg.kind !== 'recovery' ? sugg.signals.concat(sugg.basis ? [sugg.basis] : []) : null;
     compose(() => WT.generate(g));
   };
   A.regenerate = () => {
@@ -617,7 +638,7 @@
       Object.assign(i, WT.prescribe(WT.ex(i.exId), i.intensity));
     });
     // Keep an order / supersets you arranged yourself; otherwise re-arrange around the new intensities.
-    d.exercises = d.userArranged ? WT.applySupersetRest(d.exercises) : WT.arrange(d.exercises, (d.settings || {}).supersets !== false, d.type);
+    d.exercises = d.userArranged ? WT.matchSupersetSets(WT.applySupersetRest(d.exercises)) : WT.arrange(d.exercises, (d.settings || {}).supersets !== false, d.type);
     d.plan = WT.intensityTally(d.exercises);
     d.estimatedMin = WT.estimateMinutes(d.exercises);
     WT.save();
@@ -649,7 +670,7 @@
           ${hasVar ? H.li({ act: 'pickVariation', attrs: `data-ctx="draft" ${u}`, title: 'Variation', trail: `<span class="footnote t2">${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}</span>`, chev: true }) : ''}
           ${H.li({ act: 'pickIntensity', attrs: `data-ctx="draft" ${u}`, title: 'Intensity', trail: `<span class="footnote t2">${WT.INTENSITY_INFO[it.intensity].name}</span>`, chev: true })}
           ${WT.STAGED[it.intensity] ? H.li({ title: 'Stages per set', sub: `${WT.stageReps(it.intensity, it.stageCount || 3, it.repMin, it.repMax).join(' / ')} reps${WT.suggestedLoad(ex.id, it) ? ' · ' + esc(WT.suggestedLoad(ex.id, it)) : ''} — loads and reps stay editable during the workout`, trail: H.stepper(it.stageCount || 3, 'planStages', it.uid, 2, 5) }) : ''}
-          ${WT.STAGED[it.intensity] ? H.li({ title: 'Sets', trail: H.stepper(it.sets || 2, 'planSets', it.uid, 1, 4) }) : ''}
+          ${WT.trackType(ex) !== 'cardio' ? H.li({ title: 'Sets', sub: it.superset ? `Superset ${it.superset}: every exercise in it follows` : '', trail: H.stepper(it.sets || 2, 'planSets', it.uid, 1, WT.STAGED[it.intensity] ? 4 : 6) }) : ''}
           ${H.li({ act: 'exDetail', attrs: `data-id="${ex.id}"`, title: 'Details and history', chev: true })}
         </div>
         <div class="list inset mt16">
@@ -719,7 +740,8 @@
   A.planPair = (d) => {
     const dr = WT.db.draft;
     dr.exercises = WT.pairItems(dr.exercises, d.a, d.b);
-    planChanged('Superset created');
+    const a = draftItem(d.a);
+    planChanged(`Superset created${a ? ` · ${plural(a.sets, 'set')} each` : ''}`);
   };
   A.planStages = (d) => {
     const it = draftItem(d.k);
@@ -733,7 +755,8 @@
   A.planSets = (d) => {
     const it = draftItem(d.k);
     if (!it) return;
-    it.sets = WT.clamp((it.sets || 2) + +d.d, 1, 4);
+    it.sets = WT.clamp((it.sets || 2) + +d.d, 1, WT.STAGED[it.intensity] ? 4 : 6);
+    WT.matchSupersetSets(WT.db.draft.exercises, it.uid); // superset partners follow
     WT.db.draft.estimatedMin = WT.estimateMinutes(WT.db.draft.exercises);
     WT.save();
     WT.refreshSheet();
@@ -806,6 +829,7 @@
         it.stageSel = null;
       } else {
         Object.assign(it, pr);
+        WT.matchSupersetSets(w.exercises, it.uid); // a superset keeps one set count: partners follow this change
         w.estimatedMin = WT.estimateMinutes(w.exercises);
       }
       WT.save();
@@ -1642,11 +1666,16 @@
     WT.rerender();
     WT.toast(`Set to ${WT.fmtNum(w)} ${WT.db.profile.unit}`);
   };
+  // In a superset a set is a round: adding or removing one applies to every exercise in it, so they stay matched
+  const roundOf = (it) => (it.superset ? WT.db.active.exercises.filter((e) => e.superset === it.superset) : [it]);
   A.woAddSet = (d) => {
     const it = actItem(d.uid);
-    const lastSet = it.sets[it.sets.length - 1];
-    if (WT.STAGED[it.intensity]) it.sets.push(WT.newSet(it, lastSet && lastSet.stages ? lastSet.stages.length : it.stageCount));
-    else it.sets.push({ w: lastSet && !WT.isStagedSet(lastSet) ? lastSet.w : '', r: '', done: false });
+    roundOf(it).forEach((e) => {
+      const lastSet = e.sets[e.sets.length - 1];
+      if (WT.STAGED[e.intensity]) e.sets.push(WT.newSet(e, lastSet && lastSet.stages ? lastSet.stages.length : e.stageCount));
+      else e.sets.push({ w: lastSet && !WT.isStagedSet(lastSet) ? lastSet.w : '', r: '', done: false });
+      if (e.superset) e.targetSets = e.sets.length; // the superset's shown prescription follows its rounds
+    });
     WT.db.active.focus = it.uid;
     WT.closeSheet(true);
     WT.save();
@@ -1654,16 +1683,23 @@
   };
   A.woRemoveSet = (d) => {
     const it = actItem(d.uid);
-    if (it.sets.length < 2) return;
-    let idx = -1;
-    for (let k = it.sets.length - 1; k >= 0; k--)
-      if (!it.sets[k].done) {
-        idx = k;
-        break;
-      }
-    if (idx < 0) idx = it.sets.length - 1;
-    it.sets.splice(idx, 1);
-    it.edit = null;
+    const round = roundOf(it);
+    if (round.some((e) => e.sets.length < 2)) return;
+    // In a superset only an unlogged round can go (a logged set is never deleted from a partner); on its own the
+    // last set goes, as before
+    if (round.length > 1 && !round.every((e) => e.sets.some((x) => !x.done))) return WT.toast('Every set in this superset is logged — split it to change one exercise');
+    round.forEach((e) => {
+      let idx = -1;
+      for (let k = e.sets.length - 1; k >= 0; k--)
+        if (!e.sets[k].done) {
+          idx = k;
+          break;
+        }
+      if (idx < 0) idx = e.sets.length - 1;
+      e.sets.splice(idx, 1);
+      if (e.superset) e.targetSets = e.sets.length;
+      e.edit = null;
+    });
     WT.closeSheet(true);
     WT.save();
     WT.rerender();
@@ -1705,8 +1741,8 @@
           ${H.li({ act: 'pickIntensity', attrs: `data-ctx="active" ${u}`, title: 'Intensity', trail: `<span class="footnote t2">${WT.INTENSITY_INFO[it.intensity] ? WT.INTENSITY_INFO[it.intensity].name : ''}</span>`, chev: true })}
         </div>
         <div class="list inset mt16">
-          ${H.li({ act: 'woAddSet', attrs: u, title: 'Add a set' })}
-          ${it.sets.length > 1 ? H.li({ act: 'woRemoveSet', attrs: u, title: 'Remove a set' }) : ''}
+          ${H.li({ act: 'woAddSet', attrs: u, title: it.superset ? 'Add a round' : 'Add a set', sub: it.superset ? `One more set of each exercise in superset ${it.superset}` : '' })}
+          ${it.sets.length > 1 ? H.li({ act: 'woRemoveSet', attrs: u, title: it.superset ? 'Remove a round' : 'Remove a set', sub: it.superset ? `One set fewer of each exercise in superset ${it.superset}` : '' }) : ''}
           ${H.li({ act: 'woNoteToggle', attrs: u, title: 'Add a note' })}
           ${H.li({ act: 'toggleTrainDemos', title: WT.db.profile.trainDemos !== false ? 'Hide demonstrations' : 'Show demonstrations', sub: 'While training' })}
           ${idx > 0 ? H.li({ act: 'woMove', attrs: `${u} data-d="-1"`, title: 'Move up' }) : ''}

@@ -494,7 +494,8 @@
         ${H.li({ title: 'Workouts per week', trail: H.stepper(p.strengthPerWeek, 'pfStep', 'strengthPerWeek', 1, 7) })}
         ${H.li({ title: 'Runs per week', trail: H.stepper(p.runsPerWeek, 'pfStep', 'runsPerWeek', 0, 7) })}
         ${H.li({ title: 'Preferred workout', trail: `<select class="pill-select" data-in="pfSelect" data-k="preferredType" aria-label="Preferred workout">${WT.WORKOUT_TYPES.filter((t) => t.id !== 'custom').map((t) => `<option value="${t.id}" ${p.preferredType === t.id ? 'selected' : ''}>${t.name}</option>`).join('')}</select>` })}
-        ${H.li({ title: 'Default exercises', trail: H.stepper(p.defaultCount, 'pfStep', 'defaultCount', 2, 12) })}
+        ${H.li({ title: 'Exercises per workout', sub: p.countMode === 'fixed' ? 'Always the number you set' : 'Auto: as many as a complete session of that type needs', trail: H.seg([['auto', 'Auto'], ['fixed', 'Fixed']], p.countMode === 'fixed' ? 'fixed' : 'auto', 'pfSeg', 'countMode') })}
+        ${p.countMode === 'fixed' ? H.li({ title: 'Default exercises', trail: H.stepper(p.defaultCount, 'pfStep', 'defaultCount', 2, 12) }) : ''}
         ${H.li({ title: 'Default duration', trail: H.seg([[30, '30'], [45, '45'], [60, '60'], [75, '75'], [90, '90']], p.defaultDuration, 'pfSeg', 'defaultDuration') })}
         ${H.li({ title: 'Supersets', sub: 'Pair non-competing exercises', trail: H.toggle(p.supersets, 'pfToggle', 'data-k="supersets"') })}`)}
       ${grp('Intensity', `

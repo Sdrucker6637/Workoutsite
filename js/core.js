@@ -112,6 +112,8 @@
   };
   WT.WORKOUT_TYPES = [
     { id: 'full', name: 'Full Body', icon: 'body' },
+    { id: 'upper', name: 'Upper Body', icon: 'upper' },
+    { id: 'lower', name: 'Lower Body', icon: 'lower' },
     { id: 'push', name: 'Push', icon: 'push' },
     { id: 'pull', name: 'Pull', icon: 'pull' },
     { id: 'legs', name: 'Legs', icon: 'legs' },
@@ -156,6 +158,9 @@
     runsPerWeek: 2,
     preferredType: 'full',
     defaultCount: 6,
+    // How many exercises a generated workout gets. 'auto' (default): as many as a complete, balanced session needs
+    // for its type, equipment and volume (usually 4–8). 'fixed': always `defaultCount`.
+    countMode: 'auto',
     defaultDuration: 60,
     supersets: true,
     burnouts: true,
@@ -385,6 +390,9 @@
     }
     WT.db = migrate(d);
     WT.rebuildExercises();
+    // Older plans could pair exercises with different set counts; reconcile the draft and any workout in progress
+    // (logged sets are never removed). Needs the exercise library, so it runs after rebuildExercises().
+    if (WT.normalizeSupersets) WT.normalizeSupersets(WT.db);
     return WT.db;
   };
   let saveTimer = null;
@@ -494,6 +502,7 @@
       if (key && !WT.db.profile.fdcKey) WT.db.profile.fdcKey = key;
     }
     WT.rebuildExercises();
+    if (WT.normalizeSupersets) WT.normalizeSupersets(WT.db);
     WT.save(true);
     return WT.db;
   };

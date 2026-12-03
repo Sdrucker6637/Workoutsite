@@ -42,12 +42,13 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
 
   console.log('Generation for every type (via UI)');
   await page.goto(URL + '#/generate');
-  for (const t of ['full', 'push', 'pull', 'legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'cardio', 'custom']) {
+  for (const t of ['full', 'upper', 'lower', 'push', 'pull', 'legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'cardio', 'custom']) {
     await page.click(`[data-act="genType"][data-k="${t}"]`);
     await gen();
     const d = (await db()).draft;
     const n = await page.locator('.ex-row').count();
-    ok(d && d.type === t && n === d.exercises.length && n >= 5, `${t}: ${n} exercises`);
+    // Automatic count: a complete session of the type (4+ exercises; core and cardio can be 3)
+    ok(d && d.type === t && n === d.exercises.length && n >= (t === 'core' || t === 'cardio' ? 3 : 4), `${t}: ${n} exercises`);
   }
   ok((await page.locator('.ex-row a[href*="youtube.com"]').count()) >= 5, 'each exercise has a video link');
   await shot('generate');
