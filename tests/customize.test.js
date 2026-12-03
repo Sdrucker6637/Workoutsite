@@ -193,6 +193,39 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     const lens = await page.evaluate((u) => { const L = WT.db.active.exercises.find((x) => x.uid === u).superset; WT.A.woAddSet({ uid: u }); const g = WT.db.active.exercises.filter((x) => x.superset === L); const after = g.map((x) => x.sets.length); WT.A.woRemoveSet({ uid: u }); return { after, back: g.map((x) => x.sets.length), target: g.map((x) => x.targetSets) }; }, ssAct.uid);
     ok(new Set(lens.after).size === 1 && lens.after[0] === lens.back[0] + 1 && new Set(lens.back).size === 1 && lens.target.every((t) => t === lens.back[0]), `workout: Add / Remove a round keeps the superset matched (${lens.after} → ${lens.back})`);
   }
+  // Replacing a superset exercise mid-way keeps its logged sets and the superset's remaining rounds matched
+  if (ssAct) {
+    await page.evaluate(() => (window.__act = JSON.stringify(WT.db.active))); // restored below: later steps check the order
+    const sw = await page.evaluate((u) => {
+      const A = WT.db.active, it = A.exercises.find((x) => x.uid === u), L = it.superset;
+      const partner = A.exercises.find((x) => x.superset === L && x !== it);
+      it.sets[0].done = true; it.sets[0].w = '40'; it.sets[0].r = '9';
+      partner.sets[0].done = true; partner.sets[0].w = '30'; partner.sets[0].r = '10';
+      const before = it.sets.length, exId = it.exId;
+      const alt = WT.alternatives(A, u, { wide: true }).find((a) => WT.trackType(a.ex) !== 'cardio');
+      WT.A.openSwap({ ctx: 'active', uid: u });
+      const callout = document.querySelector('.sheet .callout') ? document.querySelector('.sheet .callout').textContent : '';
+      WT.A.doSwap({ id: alt.ex.id });
+      const kept = A.exercises.find((x) => x.exId === exId);
+      const ni = A.exercises.find((x) => x.exId === alt.ex.id);
+      const ix = (x) => A.exercises.indexOf(x);
+      return { callout, keptSets: kept && kept.sets.length, keptDone: kept && kept.sets.every((x) => x.done), keptW: kept && kept.sets[0].w, keptSS: kept && kept.superset, niSets: ni.sets.length, niSS: ni.superset, L, before,
+        partnerLeft: partner.sets.filter((x) => !x.done).length, adjacent: Math.abs(ix(ni) - ix(partner)) === 1 };
+    }, ssAct.uid);
+    ok(/stay in this workout|stays in this workout/.test(sw.callout), 'workout swap: says logged sets are kept');
+    ok(sw.keptSets === 1 && sw.keptDone && sw.keptW === '40' && !sw.keptSS, `workout swap: the logged set stays as a finished entry (${sw.keptSets} set, ${sw.keptW} lb)`);
+    ok(sw.niSS === sw.L && sw.adjacent && sw.niSets === sw.before - 1 && sw.niSets === sw.partnerLeft, `workout swap: the replacement stays in the superset with matched remaining rounds (${sw.niSets} vs ${sw.partnerLeft})`);
+    // Moving a superset exercise moves the whole superset
+    const mv = await page.evaluate((L) => {
+      const A = WT.db.active, i = A.exercises.findIndex((x) => x.superset === L);
+      const before = A.exercises.filter((x) => x.superset).map((x) => x.superset).join('');
+      WT.A.woMove({ uid: A.exercises[i].uid, d: i > 0 ? '-1' : '1' });
+      const g = A.exercises.map((x, k) => [x.superset, k]).filter(([s]) => s === L).map(([, k]) => k);
+      return { before, after: A.exercises.filter((x) => x.superset).map((x) => x.superset).join(''), contiguous: g.length >= 2 && g[g.length - 1] - g[0] === g.length - 1 };
+    }, sw.L);
+    ok(mv.contiguous && mv.before.length === mv.after.length, `workout move: the superset moves as one block (${mv.before} → ${mv.after})`);
+    await page.evaluate(() => { WT.db.active = JSON.parse(window.__act); WT.save(true); WT.rerender(); });
+  }
   // log every set
   for (const e of a.exercises) {
     await page.evaluate((u) => { const it = WT.db.active.exercises.find((x) => x.uid === u); const tt = WT.trackType(WT.ex(it.exId)); it.sets.forEach((s) => { s.done = true; s.r = String(it.repMax); if (tt === 'weight') s.w = '30'; if (tt === 'cardio') s.time = '20'; }); WT.save(true); }, e.uid);

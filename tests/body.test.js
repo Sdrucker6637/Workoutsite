@@ -225,7 +225,9 @@ function sample(type, N, settings) {
   const d = sample('full', 150);
   ok(d.cond > 140, 'D: conditioning finisher in full-body workouts (' + d.cond + '/150)');
   ok(d.condLast === d.cond, 'D: finisher always at the end');
-  ok(d.count / d.n <= base.count / base.n + 0.35, `D: exercise count unchanged — the finisher replaces a slot, no extra work (${(d.count / d.n).toFixed(2)} vs ${(base.count / base.n).toFixed(2)})`);
+  // The finisher is extra conditioning, never a replacement: resistance exercises and sets stay as they were
+  ok((d.count - d.cond) / d.n >= base.count / base.n - 0.35, `D: resistance exercises unchanged — the finisher doesn't replace lifting (${((d.count - d.cond) / d.n).toFixed(2)} vs ${(base.count / base.n).toFixed(2)})`);
+  ok(d.sets / d.n >= (base.sets / base.n) * 0.93, `D: resistance sets not reduced (${(d.sets / d.n).toFixed(1)} vs ${(base.sets / base.n).toFixed(1)})`);
   ok(sample('full', 20, { countMode: 'fixed', count: 6 }).last.exercises.length === 6, 'D: fixed count of 6 stays 6 with the finisher');
   ok(d.last.adapt.applied.some((t) => /conditioning finisher/.test(t)) && d.last.adapt.reasons.some((t) => /Weight .* body-fat estimate/.test(t)), 'D: explanation cites the trend');
   const dp = sample('push', 60);

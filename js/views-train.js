@@ -891,15 +891,34 @@
     const old = w.exercises[idx];
     if (ctx === 'active') {
       const ex = WT.ex(newId);
+      const cardio = WT.trackType(ex) === 'cardio';
+      const logged = (old.sets || []).filter((x) => x.done);
+      const open = (old.sets || []).length - logged.length;
       const pr = WT.prescribe(ex, WT.nearestIntensity(ex, old.intensity || 'standard'));
-      if (WT.trackType(ex) !== 'cardio') pr.sets = old.targetSets;
+      // The replacement takes over the sets still to do, so a superset keeps matched remaining rounds
+      if (!cardio) pr.sets = logged.length ? open || old.targetSets || logged.length : old.targetSets;
       pr.variation = WT.pickVariation(ex, WT.learnedPrefs()).id;
       const ni = WT.sessionItem(newId, pr);
-      ni.superset = old.superset;
-      ni.uid = old.uid;
+      // A cardio piece can't alternate with lifting sets, so it leaves the superset
+      ni.superset = cardio || (logged.length && !open) ? null : old.superset;
       if (old.ownRest != null) ni.ownRest = old.ownRest;
-      if (old.superset) ni.rest = Math.max(ni.rest, old.rest);
-      w.exercises[idx] = ni;
+      if (ni.superset) ni.rest = Math.max(ni.rest, old.rest);
+      if (!logged.length) {
+        ni.uid = old.uid;
+        w.exercises[idx] = ni;
+      } else {
+        // Logged sets are never thrown away: the old exercise stays as a finished entry with only those sets,
+        // placed just before its superset so the replacement can stay next to its partners
+        old.sets = logged;
+        old.targetSets = logged.length;
+        old.edit = null;
+        const block = old.superset ? w.exercises.filter((e) => e.superset === old.superset) : [old];
+        old.superset = null;
+        w.exercises.splice(idx, 1, ni);
+        const at = w.exercises.indexOf(block[0] === old ? ni : block[0]);
+        w.exercises.splice(at, 0, old);
+        w.focus = ni.uid;
+      }
     } else {
       const ownRest = old.ownRest;
       WT.applySwap(old, newId);
@@ -996,7 +1015,7 @@
         eyebrow: 'Replace ' + esc(cur.name),
         title: 'Swap exercise',
         body: `${H.seg([[0, 'Same movement'], [1, 'Same muscle group']], state.wide ? 1 : 0, 'swapWide', '', 'full')}
-          ${doneCount ? `<div class="callout warn mt12">${I('info', 15)}<span>${plural(doneCount, 'logged set')} on this exercise will be cleared.</span></div>` : ''}
+          ${doneCount ? `<div class="callout mt12">${I('info', 15)}<span>Your ${plural(doneCount, 'logged set')} of ${esc(cur.name)} ${doneCount === 1 ? 'stays' : 'stay'} in this workout; the new exercise takes over the ${item.sets.length - doneCount > 0 ? plural(item.sets.length - doneCount, 'remaining set') : 'next sets'}.</span></div>` : ''}
           <div class="list inset mt16">${
             alts.length
               ? alts.map((a) => H.li({ act: 'doSwap', attrs: `data-id="${a.ex.id}"`, lead: H.demo(a.ex.id, 'sm', { static: true }), title: esc(a.ex.name) + (WT.db.profile.favorites.includes(a.ex.id) ? ' <span class="star on">★</span>' : ''), sub: `${WT.muscleName(a.ex.primary)} · ${a.ex.equipment.map((q) => WT.EQUIPMENT[q]).join(', ')}` })).join('')
@@ -1687,7 +1706,7 @@
     if (round.some((e) => e.sets.length < 2)) return;
     // In a superset only an unlogged round can go (a logged set is never deleted from a partner); on its own the
     // last set goes, as before
-    if (round.length > 1 && !round.every((e) => e.sets.some((x) => !x.done))) return WT.toast('Every set in this superset is logged — split it to change one exercise');
+    if (round.length > 1 && !round.every((e) => e.sets.some((x) => !x.done))) return WT.toast('An exercise in this superset has every set logged — split the superset to change the others');
     round.forEach((e) => {
       let idx = -1;
       for (let k = e.sets.length - 1; k >= 0; k--)
@@ -1729,7 +1748,8 @@
     const it = actItem(d.uid);
     const ex = WT.ex(it.exId);
     const a = WT.db.active;
-    const idx = a.exercises.indexOf(it);
+    const blocks = liveBlocks(a.exercises);
+    const bi = blocks.findIndex((b) => b.includes(it));
     const u = `data-uid="${it.uid}"`;
     WT.openSheet(() => ({
       eyebrow: WT.muscleName(ex.primary),
@@ -1745,8 +1765,8 @@
           ${it.sets.length > 1 ? H.li({ act: 'woRemoveSet', attrs: u, title: it.superset ? 'Remove a round' : 'Remove a set', sub: it.superset ? `One set fewer of each exercise in superset ${it.superset}` : '' }) : ''}
           ${H.li({ act: 'woNoteToggle', attrs: u, title: 'Add a note' })}
           ${H.li({ act: 'toggleTrainDemos', title: WT.db.profile.trainDemos !== false ? 'Hide demonstrations' : 'Show demonstrations', sub: 'While training' })}
-          ${idx > 0 ? H.li({ act: 'woMove', attrs: `${u} data-d="-1"`, title: 'Move up' }) : ''}
-          ${idx < a.exercises.length - 1 ? H.li({ act: 'woMove', attrs: `${u} data-d="1"`, title: 'Move down' }) : ''}
+          ${bi > 0 ? H.li({ act: 'woMove', attrs: `${u} data-d="-1"`, title: it.superset ? 'Move superset up' : 'Move up' }) : ''}
+          ${bi < blocks.length - 1 ? H.li({ act: 'woMove', attrs: `${u} data-d="1"`, title: it.superset ? 'Move superset down' : 'Move down' }) : ''}
           ${it.superset ? H.li({ act: 'woUnpair', attrs: u, title: 'Split superset' }) : ''}
         </div>
         <div class="list inset mt16">
@@ -1761,12 +1781,21 @@
     WT.closeSheet(true);
     WT.rerender();
   };
+  /** Adjacent items sharing a superset letter form one block; moving an exercise in a superset moves the block. */
+  const liveBlocks = (list) => list.reduce((bs, e) => {
+    const last = bs[bs.length - 1];
+    if (last && e.superset && last[0].superset === e.superset) last.push(e);
+    else bs.push([e]);
+    return bs;
+  }, []);
   A.woMove = (d) => {
     const a = WT.db.active;
-    const i = a.exercises.findIndex((e) => e.uid === d.uid);
+    const bs = liveBlocks(a.exercises);
+    const i = bs.findIndex((b) => b.some((e) => e.uid === d.uid));
     const j = i + +d.d;
-    if (j < 0 || j >= a.exercises.length) return;
-    [a.exercises[i], a.exercises[j]] = [a.exercises[j], a.exercises[i]];
+    if (i < 0 || j < 0 || j >= bs.length) return;
+    [bs[i], bs[j]] = [bs[j], bs[i]];
+    a.exercises = bs.flat();
     fixSupersets(a.exercises);
     WT.closeSheet();
     WT.save();
