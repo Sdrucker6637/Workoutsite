@@ -67,7 +67,7 @@ const V5 = {
   await page.goto(URL + '#/generate'); await page.waitForTimeout(150);
   ok((await page.locator('[data-act="startEmpty"]').count()) === 1 && (await page.locator('[data-act="runRecord"]').count()) === 1, 'Generate offers “Start an empty workout” and “Record a run”');
   await page.goto(URL + '#/food'); await page.waitForTimeout(150);
-  ok((await page.locator('main a[href="#/meals"]').count()) === 1, 'Food links to Meal ideas');
+  ok((await page.locator('main a[href="#/meals"]').count()) === 1, 'Food links to the meal plan');
   await page.goto(URL + '#/progress'); await page.waitForTimeout(150);
   ok((await page.locator('main a[href="#/achievements"]').count()) === 1, 'Progress links to Achievements');
 
@@ -169,6 +169,8 @@ const V5 = {
 
   console.log('Meal ideas');
   await page.goto(URL + '#/meals'); await page.waitForTimeout(200);
+  ok((await page.locator('[data-act="mlTab"][data-v="plan"].on').count()) === 1, 'Meal plan opens on the Week plan tab');
+  await page.tap('[data-act="mlTab"][data-v="ideas"]'); await page.waitForTimeout(150);
   ok((await page.locator('[data-act="mlGenerate"]').isDisabled()), 'Suggest is disabled until something is picked');
   for (const id of ['shrimp', 'sweet-potato', 'spinach', 'jalapeno']) await page.tap(`[data-act="mlPick"][data-id="${id}"]`);
   ok((await page.locator('.chip.ing.on').count()) === 4, 'four ingredients selected');
@@ -323,7 +325,7 @@ const V5 = {
   const dp = await dctx.newPage();
   await dp.goto(URL); await dp.waitForTimeout(300);
   const side = await dp.locator('.side .nav').allInnerTexts();
-  ok(!side.some((t) => /Train/.test(t)) && side.some((t) => /Meal ideas/.test(t)) && side.some((t) => /Achievements/.test(t)), 'sidebar: ' + side.map((t) => t.trim()).join(', '));
+  ok(!side.some((t) => /Train/.test(t)) && side.some((t) => /Meal plan/.test(t)) && side.some((t) => /Achievements/.test(t)), 'sidebar: ' + side.map((t) => t.trim()).join(', '));
   await dp.goto(URL + '#/meals'); await dp.waitForTimeout(200);
   await dp.screenshot({ path: `${SHOTS}/v6-desktop-meals.png` }).catch(() => {});
   await dctx.close();

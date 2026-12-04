@@ -349,7 +349,7 @@ section('14. Works offline');
   ok(x.macros.p > 0 && r.ideas.length && e, 'estimate → generate → log ran with no network available');
 }
 
-section('Migration: first meal planner (schema 1) → schema 2');
+section('Migration: first meal planner (schema 1) → current schema');
 {
   const old = {
     custom: [{ id: 'ing-a', name: 'Cod', cat: 'protein', kind: 'custom', tags: ['fish'], per: { n: 1, unit: 'serving', p: 26, cal: 120, c: null, f: null } }, { id: 'ing-b', name: 'Kale', cat: 'veg', kind: 'custom', tags: [], per: null }],
@@ -360,7 +360,7 @@ section('Migration: first meal planner (schema 1) → schema 2');
     prefs: { diets: ['gluten-free'], disliked: ['mushroom'], dislikedText: ['honey'], airFryer: false, servings: 3, maxTime: 30 },
   };
   const m = M.normalize(JSON.parse(JSON.stringify(old)));
-  ok(m.schema === 2, 'upgraded to schema 2');
+  ok(m.schema === M.SCHEMA && M.SCHEMA === 3 && m.plan === null && Array.isArray(m.planHistory), 'upgraded to the current schema (3) with an empty plan');
   const cod = m.custom.find((x) => x.id === 'ing-a');
   ok(cod && cod.macros.p === 26 && cod.macros.cal === 120 && cod.status === 'user' && cod.macros.f != null && cod.base === 'cod', 'custom ingredient keeps your protein and calories; carbs and fat are estimated from the name');
   const kale = m.custom.find((x) => x.id === 'ing-b');

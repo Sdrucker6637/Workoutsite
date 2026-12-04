@@ -481,6 +481,9 @@
       mIn.favorites.forEach((x) => !rkeys.has(x.key) && meals.favorites.push(x));
       mIn.staples.forEach((x) => !meals.staples.includes(x) && meals.staples.push(x));
       Object.entries(mIn.usage).forEach(([k, v]) => (meals.usage[k] = Math.max(+meals.usage[k] || 0, +v || 0)));
+      // Weekly plan: this device's plan (and what's checked off) wins; take the backup's only if there is none here
+      if (!meals.plan && mIn.plan) meals.plan = mIn.plan;
+      if (Array.isArray(mIn.planHistory)) meals.planHistory = [...new Set((meals.planHistory || []).concat(mIn.planHistory))].slice(0, 14);
       // Achievements: keep the earliest record of each one.
       const aIn = normalizeAch(data.achievements);
       const ach = (WT.db.achievements = normalizeAch(WT.db.achievements));

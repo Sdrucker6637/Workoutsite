@@ -37,9 +37,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     await page.goto(URL);
     ok(await swReady(page), 'service worker installed and controlling the page');
     const caches = await page.evaluate(() => caches.keys());
-    ok(caches.includes('forge-v22'), 'app cache forge-v22 created: ' + caches.join(', '));
-    const cached = await page.evaluate(async () => (await (await caches.open('forge-v22')).keys()).map((r) => new URL(r.url).pathname));
-    ok(['/js/ingredients.js', '/js/meals.js', '/js/achievements.js', '/js/views-meals.js', '/js/feedback.js', '/js/health.js', '/js/views-health.js', '/index.html'].every((p) => cached.includes(p)), 'new scripts are in the cache');
+    ok(caches.includes('forge-v23'), 'app cache forge-v23 created: ' + caches.join(', '));
+    const cached = await page.evaluate(async () => (await (await caches.open('forge-v23')).keys()).map((r) => new URL(r.url).pathname));
+    ok(['/js/ingredients.js', '/js/meals.js', '/js/achievements.js', '/js/views-meals.js', '/js/feedback.js', '/js/health.js', '/js/views-health.js', '/js/recipes.js', '/js/planner.js', '/js/views-plan.js', '/index.html'].every((p) => cached.includes(p)), 'new scripts are in the cache');
     await ctx.setOffline(true);
     await page.reload(); await page.waitForTimeout(500);
     ok((await page.locator('.tabs .tab').count()) === 5, 'app loads offline');
@@ -48,6 +48,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
       ok((await page.locator('main .page').count()) === 1, `#/${r} works offline`);
     }
     await page.goto(URL + '#/meals'); await page.waitForTimeout(150);
+    await page.click('[data-act="plCreate"]'); await page.waitForTimeout(400);
+    ok((await page.locator('.plan-meal').count()) >= 5, 'a weekly meal plan is built offline');
+    await page.click('[data-act="mlTab"][data-v="ideas"]'); await page.waitForTimeout(150);
     for (const id of ['chicken-breast', 'rice', 'broccoli']) await page.click(`[data-act="mlPick"][data-id="${id}"]`);
     await page.click('[data-act="mlGenerate"]'); await page.waitForTimeout(300);
     ok((await page.locator('.meal-card').count()) >= 2, 'meal ideas generated offline');
@@ -91,17 +94,17 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
     for (let i = 0; i < 50; i++) {
       const keys = await page.evaluate(() => caches.keys());
-      if (keys.includes('forge-v22') && !keys.includes('forge-v10')) break;
+      if (keys.includes('forge-v23') && !keys.includes('forge-v10')) break;
       await page.waitForTimeout(200);
     }
     const keys = await page.evaluate(() => caches.keys());
-    ok(keys.includes('forge-v22') && !keys.includes('forge-v10'), 'update installs forge-v22 and removes the old cache: ' + keys.join(', '));
-    const idx = await page.evaluate(async () => (await (await (await caches.open('forge-v22')).match('./index.html')).text()));
+    ok(keys.includes('forge-v23') && !keys.includes('forge-v10'), 'update installs forge-v23 and removes the old cache: ' + keys.join(', '));
+    const idx = await page.evaluate(async () => (await (await (await caches.open('forge-v23')).match('./index.html')).text()));
     ok(idx.includes('js/meals.js') && idx.includes('js/views-meals.js'), 'the new cache holds the NEW index.html (not a stale copy from the HTTP cache)');
     // Normal use right after the deploy: the shell is refreshed in the background on every load
     for (let i = 0; i < 3; i++) { await page.reload(); await page.waitForTimeout(400); }
     const stale = await page.evaluate(async () => {
-      const c = await caches.open('forge-v22');
+      const c = await caches.open('forge-v23');
       const out = [];
       for (const p of ['./index.html', './js/core.js', './js/ui.js', './sw.js']) {
         const r = await c.match(p);

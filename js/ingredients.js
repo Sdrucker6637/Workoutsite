@@ -223,6 +223,14 @@
     P('potato-starch', 'Potato starch', [1, 'tsp', 3], [333, 0.1, 83, 0.1], { kind: 'starch' }),
     P('flour', 'All-purpose flour', [1, 'tbsp', 8], [364, 10.3, 76.3, 1], { kind: 'starch', tags: ['gluten', 'flour'], alt: 'potato-starch' }),
     P('sesame-seeds', 'Sesame seeds', [1, 'tsp', 3], [573, 17.7, 23.5, 49.7], { kind: 'garnish', tags: ['sesame'] }),
+    // Added for the weekly recipe library (js/recipes.js): rounded typical USDA values per 100 g
+    P('sour-cream', 'Sour cream', [2, 'tbsp', 24], [198, 2.4, 4.6, 19.4, 0, 3.4], { kind: 'sauce', tags: ['dairy'], note: 'Regular sour cream. Light sour cream has about a third fewer calories.' }),
+    P('tomato-paste', 'Tomato paste', [1, 'tbsp', 16], [82, 4.3, 18.9, 0.5, 4.1, 12.2], { kind: 'sauce' }),
+    P('beef-broth', 'Beef broth', [1, 'cup', 240], [7, 1.1, 0.1, 0.2], { kind: 'liquid' }),
+    P('worcestershire', 'Worcestershire sauce', [1, 'tsp', 5.7], [78, 0, 19.5, 0], { kind: 'sauce', tags: ['fish'], note: 'Traditional Worcestershire contains anchovies.' }),
+    P('thyme', 'Dried thyme', [1, 'tsp', 1], [276, 9.1, 63.9, 7.4], { kind: 'spice' }),
+    P('sweet-paprika', 'Sweet paprika', [1, 'tsp', 2.3], [282, 14.1, 54, 13], { kind: 'spice' }),
+    P('lentils-dry', 'Dry lentils', [0.25, 'cup', 48], [352, 24.6, 63.4, 1.1, 10.7, 2], { kind: 'legume' }),
     P('herbs', 'Fresh herbs (cilantro or parsley)', [2, 'tbsp', 4], [23, 2.1, 3.7, 0.5], { kind: 'garnish' }),
   ];
 

@@ -20,7 +20,7 @@
     { id: 'history', name: 'History', icon: 'clock' },
     { id: 'progress', name: 'Progress', icon: 'chart' },
     { id: 'food', name: 'Food', icon: 'food' },
-    { id: 'meals', name: 'Meal ideas', icon: 'sparkles' },
+    { id: 'meals', name: 'Meal plan', icon: 'sparkles' },
     { id: 'achievements', name: 'Achievements', icon: 'trophy', optional: true },
     { id: 'settings', name: 'Settings', icon: 'settings' },
   ];

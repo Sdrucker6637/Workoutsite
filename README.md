@@ -16,8 +16,8 @@ A quiet, precise interface in the spirit of Apple, Linear and Things: generous w
 - **Color:** a soft neutral background, near-black text and a single pine-green accent, used only for the primary action and completion. Heavy and burnout appear as small rust and amber dots; nothing else is colored. A dark theme is in Settings.
 
 **Navigation**
-- **Desktop:** a quiet sidebar with Home, Generate, Exercises, History, Progress, Food, Meal ideas, Achievements and Settings.
-- **Phone:** a 5-tab bar (Home, Generate, History, Progress, Food). Exercises and Settings sit in the top bar; Meal ideas is linked from Food and Achievements from Progress.
+- **Desktop:** a quiet sidebar with Home, Generate, Exercises, History, Progress, Food, Meal plan, Achievements and Settings.
+- **Phone:** a 5-tab bar (Home, Generate, History, Progress, Food). Exercises and Settings sit in the top bar; Meal plan (weekly plan + grocery list) is linked from Food and Achievements from Progress.
 - There is no separate Train tab: the active-workout screen opens when you start a workout and from Home's **Resume workout** (a dot on the Home tab shows one is in progress). Empty workouts and live run tracking are on Generate.
 
 **Screens**
@@ -54,7 +54,7 @@ A quiet, precise interface in the spirit of Apple, Linear and Things: generous w
 | **Food diary** | Calories, protein, carbs and fat against your targets. You set calories and protein; carbs and fat follow from them unless you set them too, and nothing is assumed when a target isn't set. Entries are grouped by meal. You can edit, delete, move between meals and days, duplicate a meal to another day, save meals, and browse any date. See *Food diary & natural-language logging* below. |
 | **Food (original protein tracker)** | Type what you ate in plain words ("2 chicken breasts, a protein shake and 2 hot dogs"); each item is recognized and its protein estimated, with a live breakdown before you log. Edit name, amount and protein; delete entries; browse and edit any past day. Favorites and recent foods log with one tap, and your own saved foods are recognized when typed. A flexible daily target (default 150 g, ±10% counts as on target), friendly guidance, and 7/30-day trends that leave unlogged days out of averages. Calories, carbs and fat are optional secondary estimates. |
 | **Record a run** | From Home: distance, duration (h/m/s), date, optional effort and notes, live average pace. Edit or delete from Home → All runs or from History. Saved in the same format as live-tracked runs. |
-| **Meal ideas** | Your kitchen of ingredients (proteins, carbs, vegetables, fruits, dairy, other) — each a data object with a serving size and nutrition, estimated automatically when you add it. Recipes are composed offline from dish formats × flavor profiles × your ingredients, with quantities, steps, and calories / protein / carbs / fat calculated from the amounts used. Save, rescale, swap one idea, and log a serving to the food diary with its calculated totals. See *Meal ideas* below. |
+| **Meal plan & groceries** | A weekly plan of real recipes (42, written for home kitchens) chosen to share ingredients without repeating dishes, with one consolidated grocery list grouped by aisle that you can tick off, edit and copy. See *Weekly meal plan & grocery list* below. The **What I have** tab keeps the original composer: your kitchen of ingredients (proteins, carbs, vegetables, fruits, dairy, other) — each a data object with a serving size and nutrition, estimated automatically when you add it. Recipes are composed offline from dish formats × flavor profiles × your ingredients, with quantities, steps, and calories / protein / carbs / fat calculated from the amounts used. Save, rescale, swap one idea, and log a serving to the food diary with its calculated totals. See *Meal ideas* below. |
 | **Achievements** | 28 milestones across consistency, strength, running, variety and nutrition, computed from logged data with their real dates, progress bars for locked ones, and a small celebration (can be turned off, as can achievements). |
 | **Data** | Export a JSON backup (workouts, runs, food log, saved meals, body records, meal planner and achievements), then import it to merge or fully restore. Erase all data. Storage is persisted between sessions. |
 | **Apple Health (RENPHO)** | RENPHO measurements arrive from Apple Health automatically (see below), with no manual entry. Manual weigh-ins and body fat fill days without an Apple Health reading. Progress → Body shows weight, body-fat %, lean mass, BMI and calculated fat mass, with 7-day averages, daily-dot + rolling-average charts, one-axis comparisons (weight vs fat mass, weight vs lean, body fat vs strength), weekly and monthly averages, and recent readings. Each value is labelled *Measured*, *Scale estimate* or *Calculated*. |
@@ -259,6 +259,22 @@ Every migration has been additive and runs on every load, so data saved by any e
 - 6 → 7 made walls, towels and foot anchors explicit equipment (kept for everyone who had them) and added note learning to `learn`.
 
 Workout history is never rewritten. Export includes all of it except photo images. *Replace* restores exactly. *Merge* adds missing entries, products, meals, body records, planner items and achievements without duplicates.
+
+## Weekly meal plan & grocery list
+
+Meal plan → **Week plan** (the default tab; *What I have* and *Saved* are the original Meal ideas composer, unchanged). Everything is computed on the device from Forge's own data — no recipe API, no account, no cost.
+
+**Recipe library** (`js/recipes.js`, `WT.PLAN_RECIPES`). 42 hand-written recipes for ordinary kitchens: chicken paprikash with egg noodles, lemon garlic chicken with crispy potatoes, chicken fajitas, garlic butter shrimp with roasted potatoes, beef & mushroom stroganoff, beef-stuffed peppers, spaghetti with meat sauce, cottage pie, jambalaya, coconut curry, shakshuka, lentil soup and more (12 chicken, 9 beef, 6 pork, 4 turkey, 6 seafood, 5 vegetarian; bases spread across potatoes, rice, pasta, noodles, tortillas, bread, beans and none). 10 use the air fryer and 31 are one-pan / one-pot / sheet-pan. None uses flour or cornstarch (sauces are thickened by reduction, sour cream, tomato paste or potato). Each recipe has ingredients with quantities, numbered steps, prep and cook time, servings, and fridge / freezer notes.
+
+**Grocery catalog** (`WT.GROCERY`, 93 items). One row per thing you buy, with its aisle (produce, meat & seafood, dairy & eggs, bakery, pantry & canned, frozen, condiments, spices), unit conversions (an onion ≈ 110 g, a cup of chopped onion ≈ 160 g, a garlic clove ≈ 3 g…), how stores sell it (by the pound, by count, or in packs — 15 oz cans, 1 lb packs, dozens), how fast it spoils, and its nutrition source in `js/ingredients.js`. 24 items are pantry staples (oil, spices, soy sauce…) that are assumed on hand. Every recipe line resolves to grams, so "½ onion" and "1 cup chopped onion" are the same ingredient on the list.
+
+**Nutrition** per serving = Σ grams × that ingredient's values per 100 g from the existing ingredient database (your corrections included), rounded (≈ calories to the nearest 10, whole grams) and labelled an estimate, with a per-ingredient breakdown. Some items borrow a close relative's values (kidney beans use black-bean values, cannellini use chickpea values) and say so.
+
+**Planning** (`js/planner.js`). Choose days (1–7), people, leftovers (*cook every night*, *leftovers for lunch* — dinners that keep are cooked as a double batch — or *cook every other night*), a time limit and the start date. The planner runs a seeded, randomized greedy search followed by local improvement, scoring each week on: protein per serving, time, relative cost, your preferences and diets, recent plans (avoided); **shopping** — fewer distinct perishable items and less package waste, weighted by how fast each item spoils (one 3 lb pack of thighs for two recipes beats two half-used packs); and **variety** — caps per protein, base, cuisine family, and no two dishes of the same style and cuisine. Swap (↻) replaces one meal using the same scoring with the rest of the week fixed; it cycles through options without repeating, and you can also pick from ranked alternatives that show what they share with the week. Lock (🔒) keeps a meal when you make a new plan.
+
+**Grocery list.** Derived from the plan every time it is shown, so it always matches: totals for every planned meal at the cooked number of servings, converted to what to buy and rounded up to store units (1½ onions → 2 onions; 1¼ lb ground beef → two 1 lb packs; 900 g thighs → 2 lb), with what the recipes use and what will be spare. Grouped by aisle; staples are listed separately and can be moved onto the list ("Need it"). Tick items off (ticks survive swaps; if a swap needs more of a ticked item, it is flagged), remove what you have (and restore it), and add items by typing ("2 onions" merges into the Onions row, "3 bananas" gets its own row and later "2 bananas" makes it 5). Copy the list as plain text.
+
+**Storage.** The plan lives in `meals.plan` (meals store schema 3; older data upgrades with no plan), with the list's ticks, removals and additions. Imports merge without replacing a plan already on the device. Logging a serving from a recipe adds it to the food diary with its calculated totals.
 
 ## Meal ideas
 
@@ -499,6 +515,9 @@ node tests/recommend.test.js                        # v6 recommendations: weekly
 node tests/training.test.js                         # Upper / Lower types, automatic exercise count, matched superset sets, 4-week recommendation
                                                     #   simulations (rotation, no Full Body / Cardio bias), reasons tied to data, body data used honestly
 node tests/meals.test.js                            # ingredients, estimates, recipe integrity sweep, nutrition, diets, migration + achievements
+node tests/planner.test.js                          # weekly plan: recipe library integrity, generation + constraints, ingredient reuse, quantity maths,
+                                                    #   list consolidation, single-meal regeneration, persistence / migration / import, logging
+node tests/plan-ui.test.js                          # browser (phone): plan setup, recipe sheet, swap / alternatives / lock, grocery list, reload
 node tests/v6.test.js                               # v6 in the browser: navigation, Record a run, Meal ideas, Achievements, settings, upgrade from v5
 node tests/migration.test.js                        # builds realistic data with the previous version (worktree of 5d64e76 on :8766) and upgrades / restores it
 node tests/offline.test.js                          # service worker: fresh install offline, and updating an installed v5 copy (serves its own files)
@@ -552,9 +571,12 @@ docs/BRANDED_MATCHING_AUDIT.md  branded recognition audit, rules and results
 docs/NUTRITION_COVERAGE.md      branded nutrition coverage (generated by tools/coverage.js)
 tools/coverage.js     coverage report generator
 js/ingredients.js     ingredient nutrition database + offline estimator
-js/meals.js           kitchen store, recipe composer (formats × flavors), nutrition, logging
+js/meals.js           kitchen store, recipe composer (formats × flavors), nutrition, logging; meal-plan storage + migration
+js/recipes.js         grocery catalog (aisles, units, store packs) and the weekly-plan recipe library
+js/planner.js         weekly planner, single-meal swaps, consolidated grocery list, logging
+js/views-plan.js      Week plan, recipe sheet and grocery list views
 js/achievements.js    achievement definitions, evaluation and celebration
-js/views-meals.js     Meal ideas and Achievements screens
+js/views-meals.js     Meal plan screen (tabs) and Achievements screens
 js/health.js          Apple Health import/sync, diagnostics, body trends, strength correlation, adaptive plan
 tools/shortcut/build.js   generates the Forge Health Sync Apple Shortcut (+ .sha256); sign-on-mac.sh signs it on a Mac
 js/views-health.js    Apple Health section of Progress → Body, sync/diagnostics sheets, Why-this-workout panel, Home card

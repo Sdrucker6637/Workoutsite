@@ -4179,3 +4179,182 @@ details.why[open] > summary svg { transform: rotate(90deg); }
 .diag dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .diag-err { margin: 8px 0 0 17px; font-size: 13px; line-height: 1.5; color: var(--danger); }
 .diag-log { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+
+/* ───────── Weekly meal plan & grocery list ───────── */
+.plan-sum,
+.plan-setup {
+  padding: 16px;
+}
+.plan-sum .nutri .k {
+  white-space: nowrap;
+}
+.plan-day {
+  margin-top: 20px;
+}
+.plan-day:first-child {
+  margin-top: 4px;
+}
+.plan-day-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.plan-meal {
+  align-items: center;
+  padding: 12px 6px 12px 14px;
+}
+.plan-meal .over,
+.plan-left .over {
+  display: block;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-3);
+  margin-bottom: 2px;
+}
+.plan-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+.plan-acts .icon-btn {
+  width: 40px;
+  height: 40px;
+}
+.plan-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 14px;
+}
+.plan-left .over {
+  margin: 0;
+  min-width: 46px;
+}
+.plan-left .chev {
+  color: var(--text-3);
+}
+.ing-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.ing-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.45;
+}
+.ing-lines li:last-child {
+  border-bottom: 0;
+}
+.gl-top {
+  position: sticky;
+  top: calc(var(--safe-t) + 52px);
+  z-index: 3;
+  background: var(--bg);
+  padding: 8px 0 12px;
+}
+@media (min-width: 900px) {
+  .gl-top {
+    top: 0;
+  }
+}
+.gl-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+.gl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.25s;
+}
+.gl-sec {
+  margin-top: 18px;
+}
+.gl-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.gl-row:last-child {
+  border-bottom: 0;
+}
+.gl-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 4px 10px 14px;
+  text-align: left;
+}
+.gl-check .box {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.75px var(--line-2);
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.gl-row.done .box {
+  background: var(--accent);
+  box-shadow: none;
+}
+.gl-check .grow {
+  min-width: 0;
+}
+.gl-check .ti {
+  display: block;
+  font-size: 15px;
+  font-weight: 540;
+  line-height: 1.3;
+}
+.gl-check .su {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.gl-qty {
+  flex: none;
+  max-width: 42%;
+  text-align: right;
+  font-size: 13.5px;
+  color: var(--text-2);
+  font-weight: 540;
+}
+.gl-row.done .ti,
+.gl-row.done .gl-qty {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.gl-x {
+  flex: none;
+  margin-right: 6px;
+}
+.pl-stack {
+  display: grid;
+}
+.gl-list {
+  margin-top: 8px;
+}

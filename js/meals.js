@@ -14,7 +14,7 @@
   const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
   M.CATS = ING.CATS;
-  M.SCHEMA = 2;
+  M.SCHEMA = 3; // 3: weekly plan + grocery list (plan, planHistory)
 
   /* ═════════════════════ STORE ═════════════════════ */
   const DEFAULT_KITCHEN = () => ING.DB.filter((x) => x.def).map((x) => x.id);
@@ -25,7 +25,7 @@
     dislikedText: ['corn', 'cornstarch', 'flour'],
     airFryer: true, servings: 2, maxTime: 0, styles: [], mealType: 'any', protein: true, practical: true,
   });
-  M.fresh = () => ({ schema: M.SCHEMA, kitchen: DEFAULT_KITCHEN(), custom: [], overrides: {}, selected: [], unavailable: [], staples: [], usage: {}, favorites: [], recent: [], prefs: DEFAULT_PREFS() });
+  M.fresh = () => ({ schema: M.SCHEMA, kitchen: DEFAULT_KITCHEN(), custom: [], overrides: {}, selected: [], unavailable: [], staples: [], usage: {}, favorites: [], recent: [], prefs: DEFAULT_PREFS(), plan: null, planHistory: [] });
   const arr = (a) => (Array.isArray(a) ? a : []);
   const CAT_OK = (c) => !!ING.CATS[c];
 
@@ -44,6 +44,9 @@
     out.custom = out.custom.filter((x) => x && x.id && x.name).map(fixCustom);
     const known = (id) => !!(ING.get(id) || out.custom.some((x) => x.id === id));
     out.kitchen = [...new Set(out.kitchen.filter(known))];
+    // Schema 2 → 3: the weekly plan and grocery list (absent before; validated on every load)
+    out.plan = normalizePlan(m.plan);
+    out.planHistory = arr(m.planHistory).filter((x) => typeof x === 'string').slice(0, 14);
     out.schema = M.SCHEMA;
     return out;
   };
@@ -80,6 +83,33 @@
     if (hadPrefs && arr(m.prefs.dislikedText).length) out.prefs.dislikedText = arr(m.prefs.dislikedText);
     out.recent = [];
   }
+  /**
+   * A stored plan, cleaned: settings in range, meals with known recipe ids (unknown ones — e.g. a recipe removed
+   * from the library — are dropped), and the grocery-list edits (checked / removed / needed staples / added items).
+   * Returns null for anything that isn't a plan. Recipe ids are only checked when the library is loaded.
+   */
+  function normalizePlan(p) {
+    if (!p || typeof p !== 'object' || !Array.isArray(p.meals)) return null;
+    const lib = WT.PLAN_RECIPES ? new Set(WT.PLAN_RECIPES.map((r) => r.id)) : null;
+    const s = p.settings && typeof p.settings === 'object' ? p.settings : {};
+    const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+    const meals = p.meals
+      .filter((x) => x && typeof x.recipe === 'string' && (!lib || lib.has(x.recipe)))
+      .map((x) => ({ id: String(x.id || 'm-' + WT.uid()), recipe: x.recipe, locked: !!x.locked, seen: arr(x.seen).filter((y) => typeof y === 'string') }));
+    if (!meals.length) return null;
+    const L = obj(p.list);
+    return {
+      v: 1, id: String(p.id || 'plan-' + WT.uid()), createdAt: p.createdAt || new Date().toISOString(), updatedAt: p.updatedAt || p.createdAt || new Date().toISOString(),
+      settings: {
+        days: Math.max(1, Math.min(7, Math.round(+s.days) || meals.length)), people: Math.max(1, Math.min(8, Math.round(+s.people) || 2)),
+        leftovers: ['none', 'lunch', 'dinner'].includes(s.leftovers) ? s.leftovers : 'none', maxTime: [0, 30, 45, 60].includes(+s.maxTime) ? +s.maxTime : 0,
+        start: /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? s.start : new Date().toISOString().slice(0, 10),
+      },
+      meals,
+      list: { checked: obj(L.checked), removed: obj(L.removed), need: obj(L.need), extra: arr(L.extra).filter((e) => e && typeof e === 'object' && (e.gid || e.key) && typeof e.text === 'string' && e.text.trim()).map((e) => Object.assign({}, e, { id: String(e.id || 'x-' + WT.uid()) })) },
+    };
+  }
+  M.normalizePlan = normalizePlan;
   function customFromEstimate(name, cat, est, id) {
     const c = CAT_OK(cat) ? cat : est.cat === 'pantry' ? 'other' : est.cat;
     const sameCat = est.cat === c || (est.cat === 'pantry' && c === 'other');
@@ -104,7 +134,7 @@
     x.meal = +x.meal || 1;
     return x;
   }
-  const S = () => (WT.db.meals = WT.db.meals && WT.db.meals.schema >= 2 ? WT.db.meals : M.normalize(WT.db.meals));
+  const S = () => (WT.db.meals = WT.db.meals && WT.db.meals.schema >= M.SCHEMA ? WT.db.meals : M.normalize(WT.db.meals));
   M.store = S;
 
   /* ═════════════════════ INGREDIENTS ═════════════════════ */

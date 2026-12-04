@@ -3,7 +3,7 @@
   const WT = globalThis.WT;
   const I = WT.icon, esc = WT.esc, H = WT.h, A = WT.A, V = WT.V, M = WT.meals, ING = WT.ING;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const ui = () => (WT.ui.meals = WT.ui.meals || { tab: 'ideas', mode: 'select', q: '', ideas: null, reason: null, hints: [], shown: [] });
+  const ui = () => (WT.ui.meals = WT.ui.meals || { tab: 'plan', pv: 'week', mode: 'select', q: '', ideas: null, reason: null, hints: [], shown: [] });
   const st = () => M.store();
   const STATUS = { estimated: ['Estimate', 'e'], user: ['Your values', 'u'], verified: ['Verified', 'v'] };
   const statusTag = (s) => `<span class="tag conf ${(STATUS[s] || STATUS.estimated)[1]}">${(STATUS[s] || STATUS.estimated)[0]}</span>`;
@@ -97,8 +97,10 @@
     const u = ui();
     const s = st();
     const favN = s.favorites.length;
-    const seg = H.seg([['ideas', 'Ideas'], ['saved', `Saved${favN ? ' · ' + favN : ''}`]], u.tab, 'mlTab', '', 'full');
-    const head = `<div class="head head-row"><div><h1 class="large-title">Meal ideas</h1><p class="sub">${u.tab === 'saved' ? 'Recipes you’ve saved.' : 'Pick what you have — get specific, protein-forward recipes with nutrition worked out.'}</p></div><a class="btn btn-plain btn-sm" href="#/food">${I('food', 15)}Food log</a></div>`;
+    const seg = H.seg([['plan', 'Week plan'], ['ideas', 'What I have'], ['saved', `Saved${favN ? ' · ' + favN : ''}`]], u.tab, 'mlTab', '', 'full');
+    const sub = { plan: 'Real recipes for the week and one grocery list that reuses ingredients across meals.', saved: 'Recipes you’ve saved.', ideas: 'Pick what you have — get specific, protein-forward recipes with nutrition worked out.' }[u.tab];
+    const head = `<div class="head head-row"><div><h1 class="large-title">Meal plan</h1><p class="sub">${sub}</p></div><a class="btn btn-plain btn-sm" href="#/food">${I('food', 15)}Food log</a></div>`;
+    if (u.tab === 'plan') return `<div class="page">${head}${seg}${WT.planPage()}${prefsHtml()}<p class="footnote t3 mt16">Recipes, quantities and nutrition are worked out on this device from Forge’s recipe library and ingredient database — no recipe service, account or connection needed.</p></div>`;
     if (u.tab === 'saved') {
       const list = s.favorites.map(M.normalizeRecipe);
       return `<div class="page">${head}${seg}
