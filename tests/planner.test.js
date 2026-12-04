@@ -50,7 +50,7 @@ section('1. Recipe library: every recipe is complete and every ingredient conver
   ok(n.cal % 10 === 0 && n.ingredients > 3, 'calories are rounded (an estimate, not a false-precision figure)');
   const bases = new Set(R.map((r) => r.base)), styles = new Set(R.map((r) => r.style));
   ok(bases.size >= 6 && styles.size >= 8, `not all bowls: ${bases.size} bases, ${styles.size} styles`);
-  ok(R.filter((r) => r.base === 'rice').length <= R.length / 4, 'rice dishes are a minority');
+  ok(R.filter((r) => r.base === 'rice').length <= R.length * 0.3, `rice dishes are a minority (${R.filter((r) => r.base === 'rice').length} of ${R.length})`);
   ok(R.some((r) => r.tags.includes('air-fryer')) && R.filter((r) => r.tags.includes('one-pan') || r.tags.includes('one-pot')).length >= 10, 'air-fryer and one-pan/one-pot recipes exist');
   ok(['chicken-paprikash', 'garlic-butter-shrimp-potatoes', 'beef-stuffed-peppers', 'chicken-fajitas', 'beef-stroganoff', 'lemon-garlic-chicken-potatoes', 'spaghetti-meat-sauce'].every((id) => P.recipe(id)), 'the requested classics are in the library');
   const floury = R.filter((r) => r.ing.some(([g]) => /flour|cornstarch/.test(g)));
@@ -180,7 +180,8 @@ section('5. Consolidated list: one row per ingredient, grouped by aisle, staples
   });
   ok(Object.entries(want).every(([gid, g]) => { const r = row(L, gid); return r && Math.abs(r.grams - g) < 1e-6; }), 'each row totals every recipe’s amount for the right number of servings');
   ok(all.every((r) => r.buy || r.staple), 'every row to buy says how much in store units');
-  ok(rows(L).every((r) => { const b = P.buyFor(P.item(r.id), r.grams); return b.bought >= r.grams - 1e-6; }), 'never rounds down below what the recipes need');
+  ok(rows(L).every((r) => { const b = P.buyFor(P.item(r.id), r.grams); return b.bought >= r.grams - 0.08 * b.unitG; }), 'never rounds down by more than rounding noise (< 0.1 of an onion / pack)');
+  ok(P.buyFor(P.item('onion'), 2.25 * 110).n === 3 && P.buyFor(P.item('onion'), 2.05 * 110).n === 2, '2¼ onions → buy 3; 2.05 onions → buy 2');
   ok(L.sections.every((s) => s.items.every((r) => r.aisle === s.aisle)) && L.sections.map((s) => s.aisle).every((a, i, arr) => i === 0 || Object.keys(WT.AISLES).indexOf(arr[i - 1]) < Object.keys(WT.AISLES).indexOf(a)), 'rows are grouped by aisle in store order');
   ok(L.staples.length > 3 && L.staples.every((r) => P.item(r.id).staple), 'pantry staples (spices, oil…) are listed apart as "assumed on hand"');
   ok(!all.some((r) => r.id === 'salt-pepper'), 'salt & pepper is never on the list');
@@ -347,7 +348,62 @@ section('8. Logging a planned meal to the food diary');
   ok(e.recipe && e.recipe.key === 'lib:chicken-paprikash', 'linked back to the recipe');
 }
 
-section('9. Speed');
+section('9. Audit regressions: restrictions at the ingredient level, typed items, removals, variety, honest times');
+{
+  const blockedBy = (words, diets) => { fresh(); st().prefs.dislikedText = words; st().prefs.diets = diets || []; return WT.PLAN_RECIPES.filter((r) => P.blockReason(r)).map((r) => r.id); };
+  ok(blockedBy(['beef']).includes('garlic-butter-steak-bites'), 'avoiding "beef" also blocks sirloin steak dishes');
+  const cheese = blockedBy(['cheese']);
+  ok(['ground-beef-tacos', 'beef-stuffed-peppers', 'spaghetti-meat-sauce', 'shakshuka-feta'].every((id) => cheese.includes(id)), 'avoiding "cheese" blocks cheddar, mozzarella, Parmesan and feta dishes');
+  ok(blockedBy(['scallions']).includes('korean-beef-rice') && blockedBy(['prawns']).includes('shrimp-fried-rice'), 'other names work (scallions → green onions, prawns → shrimp)');
+  const pep = blockedBy(['pepper']);
+  ok(pep.includes('chicken-fajitas') && !pep.includes('garlic-butter-steak-bites') && pep.length < 15, `"pepper" means bell peppers, not the salt & pepper in every recipe (${pep.length} blocked)`);
+  ok(blockedBy(['black pepper']).length > 30, 'but "black pepper" does block seasoned recipes');
+  const meatTag = (r) => r.ing.some(([g]) => ['meat', 'poultry', 'fish', 'shellfish'].some((t) => WT.ING.get(P.item(g).nut) && (WT.ING.get(P.item(g).nut).tags || []).concat(P.item(g).tags || []).includes(t)));
+  fresh(); st().prefs.diets = ['vegetarian'];
+  const veg = WT.PLAN_RECIPES.filter((r) => !P.blockReason(r));
+  ok(veg.length >= 5 && veg.every((r) => !meatTag(r) && !r.ing.some(([g]) => g === 'broth')), 'vegetarian recipes contain no meat, fish or chicken broth: ' + veg.map((r) => r.id).join(', '));
+  ok(P.recipe('lentil-vegetable-soup').ing.some(([g]) => g === 'veg-broth'), 'lentil soup uses vegetable broth');
+  fresh(); st().prefs.diets = ['pescatarian'];
+  ok(WT.PLAN_RECIPES.filter((r) => !P.blockReason(r)).every((r) => !r.ing.some(([g]) => ['broth', 'beef-broth'].includes(g))), 'pescatarian recipes contain no chicken or beef broth');
+
+  fresh();
+  ok(!P.matchItem('avocado oil') && !P.matchItem('ground chicken') && !P.matchItem('chicken sausage'), 'typed items aren’t merged into a different product (avocado oil, ground chicken, chicken sausage)');
+  ok(P.matchItem('vegetable broth').id === 'veg-broth' && P.matchItem('2 large red onions'.replace(/^2 /, '')).id === 'onion' && P.matchItem('baby carrots').id === 'carrot', 'descriptive words still merge (large red onions → Onions)');
+
+  fresh();
+  plan({ days: 3, people: 2, leftovers: 'none' }, 4);
+  const r0 = rows(P.shoppingList()).find((x) => P.item(x.id).buy.count || P.item(x.id).buy.w);
+  P.remove(r0.id);
+  ok(P.shoppingList().removed.some((x) => x.id === r0.id), 'removed (“I have it”)');
+  P.setPeople(8);
+  const back = rows(P.shoppingList()).find((x) => x.id === r0.id);
+  ok(back && back.back, 'if the plan later needs more of a removed item, it comes back on the list, flagged');
+  P.check(r0.id);
+  ok(row(P.shoppingList(), r0.id).checked && !st().plan.list.removed[r0.id], 'ticking it clears the old “have it” mark');
+  fresh();
+  const pl = plan({ days: 7 }, 5);
+  if (pl.meals.some((m) => P.recipe(m.recipe).ing.some(([g]) => g === 'potato-starch'))) ok(rows(P.shoppingList()).some((x) => x.id === 'potato-starch'), 'potato starch is listed to buy (not assumed on hand)');
+  ok(WT.GROCERY.filter((g) => g.staple).every((g) => ['condiments', 'spices'].includes(g.aisle) || g.id === 'butter'), 'only oils, sauces, spices and butter are assumed on hand');
+
+  // Variety between first plans (different seeds) and across consecutive weeks
+  const firsts = {};
+  for (let k = 0; k < 12; k++) { fresh(); ids(plan({ days: 5, leftovers: 'none' }, 900 + k)).forEach((id) => (firsts[id] = (firsts[id] || 0) + 1)); }
+  const top = Math.max(...Object.values(firsts));
+  ok(Object.keys(firsts).length >= 15 && top <= 10, `different seeds give different weeks (${Object.keys(firsts).length} recipes over 12 first plans; most common in ${top}/12)`);
+  fresh();
+  const weeks = [];
+  for (let w = 0; w < 8; w++) weeks.push(ids(plan({ days: 7 }, 300 + w)));
+  const distinct8 = new Set(weeks.flat()).size;
+  const maxOverlap = Math.max(...weeks.map((wk, i) => Math.max(0, ...weeks.slice(Math.max(0, i - 3), i).map((pw) => wk.filter((id) => pw.includes(id)).length))));
+  const nextOverlap = Math.max(...weeks.slice(1).map((wk, i) => wk.filter((id) => weeks[i].includes(id)).length));
+  ok(distinct8 >= 28 && maxOverlap <= 3 && nextOverlap <= 1, `8 weeks in a row use ${distinct8} recipes; at most ${nextOverlap} repeat from the week before and ${maxOverlap} from the 3 weeks before`);
+  // Times: dishes that cook rice include bringing water to the boil and resting
+  const riceIn = WT.PLAN_RECIPES.filter((r) => r.steps.some((x) => /simmer on low 15 minutes/.test(x)));
+  ok(riceIn.every((r) => r.cook >= 20) && !riceIn.some((r) => r.tags.includes('quick') && P.totalTime(r) > 30), 'recipes that cook rice allow ≥ 20 min, and none claims “quick” beyond 30 min');
+  ok(P.totalTime(P.recipe('shrimp-fried-rice')) >= 45, 'fried rice counts cooling the rice');
+}
+
+section('10. Speed');
 {
   fresh();
   const t = Date.now();

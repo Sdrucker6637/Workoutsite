@@ -108,6 +108,7 @@
   function rowSub(r) {
     const bits = [];
     if (r.short) bits.push('<span style="color:var(--danger)">The plan now needs more</span>');
+    if (r.back) bits.push('<span style="color:var(--danger)">You marked this as on hand, but the plan now needs more</span>');
     if (r.need && !r.exact && !r.extraOnly) bits.push(`uses ${esc(r.need)}${r.leftover ? ` · ${esc(r.leftover)} spare` : ''}`);
     if (r.uses.length) bits.push(`for ${esc(short(r.uses, 2))}`);
     if (r.manual.length) bits.push(r.extraOnly ? 'added by you' : `+ ${esc(r.manual.join(', '))} (yours)`);

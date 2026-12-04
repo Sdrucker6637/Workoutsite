@@ -10,7 +10,8 @@
  *   staple    usually already in the kitchen (oil, spices, sauces): listed under "Pantry staples", not as a purchase
  *   perish    roughly how many days it keeps once bought (0 = shelf-stable); used to judge waste
  *   approx    shown when the nutrition comes from a close relative (kidney beans → typical black-bean values)
- *   a         other names people type (used to merge items you add by hand)
+ *   a         other names people type (used to merge items you add by hand, and to match your avoid list)
+ *   kw        broader words that also mean this item on an avoid list (sirloin → beef, cheddar → cheese)
  *
  * RECIPE LIBRARY (WT.PLAN_RECIPES) — written for ordinary kitchens: accessible ingredients, one pan / one pot or the air
  * fryer where it suits, and no flour or cornstarch (sauces are thickened by reduction, sour cream, cream cheese,
@@ -61,52 +62,53 @@
     /* ── Meat & seafood ── */
     G('chicken-thigh', 'Boneless skinless chicken thighs', 'meat', { g: { thigh: 113 }, buy: { w: 'lb', step: 0.25, each: [113, 'thigh', 'thighs'] }, perish: 2, a: ['chicken thighs', 'chicken thigh', 'boneless chicken thighs', 'thighs'] }),
     G('chicken-breast', 'Boneless skinless chicken breasts', 'meat', { g: { breast: 227 }, buy: { w: 'lb', step: 0.25, each: [227, 'breast', 'breasts'] }, perish: 2, a: ['chicken breasts', 'chicken breast', 'boneless chicken breast', 'chicken'] }),
-    G('ground-beef', 'Ground beef (90% lean)', 'meat', { buy: { pack: '1 lb pack', pl: '1 lb packs', g: 454 }, perish: 2, a: ['ground beef', 'lean ground beef', 'hamburger meat', 'beef mince'] }),
-    G('steak', 'Sirloin steak', 'meat', { buy: { w: 'lb', step: 0.25 }, perish: 3, a: ['sirloin', 'top sirloin', 'steak', 'flank steak', 'beef sirloin'] }),
+    G('ground-beef', 'Ground beef (90% lean)', 'meat', { kw: ['beef'], buy: { pack: '1 lb pack', pl: '1 lb packs', g: 454 }, perish: 2, a: ['ground beef', 'lean ground beef', 'hamburger meat', 'beef mince'] }),
+    G('steak', 'Sirloin steak', 'meat', { kw: ['beef'], buy: { w: 'lb', step: 0.25 }, perish: 3, a: ['sirloin', 'top sirloin', 'steak', 'flank steak', 'beef sirloin'] }),
     G('ground-turkey', 'Ground turkey (93% lean)', 'meat', { buy: { pack: '1 lb pack', pl: '1 lb packs', g: 454 }, perish: 2, a: ['ground turkey', 'lean ground turkey', 'turkey mince'] }),
     G('ground-pork', 'Ground pork', 'meat', { buy: { pack: '1 lb pack', pl: '1 lb packs', g: 454 }, perish: 2, a: ['ground pork', 'pork mince'] }),
     G('italian-sausage', 'Italian sausage', 'meat', { g: { link: 100 }, buy: { pack: '1 lb pack (≈ 4–5 links)', pl: '1 lb packs (≈ 4–5 links each)', g: 454 }, perish: 3, a: ['italian sausages', 'sweet italian sausage', 'hot italian sausage', 'sausage links'] }),
-    G('kielbasa', 'Kielbasa (smoked sausage)', 'meat', { buy: { pack: '14 oz rope', pl: '14 oz ropes', g: 397 }, perish: 10, a: ['kielbasa', 'smoked sausage', 'polska kielbasa', 'andouille'] }),
+    G('kielbasa', 'Kielbasa (smoked sausage)', 'meat', { kw: ['pork'], buy: { pack: '14 oz rope', pl: '14 oz ropes', g: 397 }, perish: 10, a: ['kielbasa', 'smoked sausage', 'polska kielbasa', 'andouille'] }),
     G('pork-chop', 'Boneless pork chops', 'meat', { g: { chop: 170 }, buy: { count: 'boneless chop (≈ 6 oz)', pl: 'boneless chops (≈ 6 oz each)', g: 170 }, perish: 3, a: ['pork chops', 'pork chop', 'boneless pork chops'] }),
     G('pork-tenderloin', 'Pork tenderloin', 'meat', { buy: { pack: 'tenderloin (≈ 1¼ lb)', pl: 'tenderloins (≈ 1¼ lb each)', g: 567 }, perish: 3, a: ['tenderloin', 'pork tenderloins'] }),
-    G('shrimp', 'Shrimp (raw, peeled & deveined)', 'frozen', { buy: { pack: '1 lb bag', pl: '1 lb bags', g: 454 }, perish: 0, a: ['shrimp', 'prawns', 'raw shrimp', 'frozen shrimp', 'jumbo shrimp'] }),
-    G('salmon', 'Salmon fillets', 'meat', { g: { fillet: 170 }, buy: { w: 'lb', step: 0.25, each: [170, 'fillet', 'fillets'] }, perish: 2, a: ['salmon', 'salmon fillet', 'atlantic salmon'] }),
-    G('cod', 'Cod fillets', 'meat', { g: { fillet: 170 }, buy: { w: 'lb', step: 0.25, each: [170, 'fillet', 'fillets'] }, perish: 2, a: ['cod', 'cod fillet', 'white fish', 'haddock'] }),
+    G('shrimp', 'Shrimp (raw, peeled & deveined)', 'frozen', { kw: ['prawn', 'seafood'], buy: { pack: '1 lb bag', pl: '1 lb bags', g: 454 }, perish: 0, a: ['shrimp', 'prawns', 'raw shrimp', 'frozen shrimp', 'jumbo shrimp'] }),
+    G('salmon', 'Salmon fillets', 'meat', { kw: ['seafood'], g: { fillet: 170 }, buy: { w: 'lb', step: 0.25, each: [170, 'fillet', 'fillets'] }, perish: 2, a: ['salmon', 'salmon fillet', 'atlantic salmon'] }),
+    G('cod', 'Cod fillets', 'meat', { kw: ['seafood'], g: { fillet: 170 }, buy: { w: 'lb', step: 0.25, each: [170, 'fillet', 'fillets'] }, perish: 2, a: ['cod', 'cod fillet', 'white fish', 'haddock'] }),
 
     /* ── Dairy & eggs ── */
     G('eggs', 'Eggs (large)', 'dairy', { g: { egg: 50 }, show: [50, 'egg', 'eggs'], buy: { pack: 'dozen', pl: 'dozen', g: 600 }, perish: 28, a: ['egg', 'eggs', 'large eggs', 'dozen eggs'] }),
     G('sour-cream', 'Sour cream', 'dairy', { g: { cup: 230 }, show: [230, 'cup', 'cups'], buy: { pack: '16 oz tub', pl: '16 oz tubs', g: 454 }, perish: 14, a: ['sour cream'] }),
-    G('greek-yogurt', 'Plain Greek yogurt', 'dairy', { g: { cup: 227 }, show: [227, 'cup', 'cups'], buy: { pack: '16 oz tub', pl: '16 oz tubs', g: 454 }, perish: 14, a: ['greek yogurt', 'plain greek yogurt', 'yogurt'] }),
-    G('cheddar', 'Shredded cheddar', 'dairy', { g: { cup: 113 }, show: [113, 'cup', 'cups'], buy: { pack: '8 oz bag', pl: '8 oz bags', g: 227 }, perish: 21, a: ['cheddar', 'cheddar cheese', 'shredded cheese', 'shredded cheddar'] }),
-    G('mozzarella', 'Shredded mozzarella', 'dairy', { g: { cup: 113 }, show: [113, 'cup', 'cups'], buy: { pack: '8 oz bag', pl: '8 oz bags', g: 227 }, perish: 21, a: ['mozzarella', 'mozzarella cheese', 'shredded mozzarella'] }),
-    G('parmesan', 'Grated Parmesan', 'dairy', { show: [80, 'cup', 'cups'], buy: { pack: '5 oz tub', pl: '5 oz tubs', g: 142 }, perish: 45, a: ['parmesan', 'parmesan cheese', 'parmigiano'] }),
-    G('feta', 'Crumbled feta', 'dairy', { g: { cup: 150 }, buy: { pack: '4 oz container', pl: '4 oz containers', g: 113 }, perish: 10, a: ['feta', 'feta cheese'] }),
-    G('cream-cheese', 'Cream cheese', 'dairy', { buy: { pack: '8 oz block', pl: '8 oz blocks', g: 227 }, perish: 21, a: ['cream cheese', 'light cream cheese'] }),
+    G('greek-yogurt', 'Plain Greek yogurt', 'dairy', { approx: 'Greek yogurt uses nonfat values.', g: { cup: 227 }, show: [227, 'cup', 'cups'], buy: { pack: '16 oz tub', pl: '16 oz tubs', g: 454 }, perish: 14, a: ['greek yogurt', 'plain greek yogurt', 'yogurt'] }),
+    G('cheddar', 'Shredded cheddar', 'dairy', { kw: ['cheese'], g: { cup: 113 }, show: [113, 'cup', 'cups'], buy: { pack: '8 oz bag', pl: '8 oz bags', g: 227 }, perish: 21, a: ['cheddar', 'cheddar cheese', 'shredded cheese', 'shredded cheddar'] }),
+    G('mozzarella', 'Shredded mozzarella', 'dairy', { kw: ['cheese'], approx: 'Mozzarella uses part-skim values.', g: { cup: 113 }, show: [113, 'cup', 'cups'], buy: { pack: '8 oz bag', pl: '8 oz bags', g: 227 }, perish: 21, a: ['mozzarella', 'mozzarella cheese', 'shredded mozzarella'] }),
+    G('parmesan', 'Grated Parmesan', 'dairy', { kw: ['cheese'], show: [80, 'cup', 'cups'], buy: { pack: '5 oz tub', pl: '5 oz tubs', g: 142 }, perish: 45, a: ['parmesan', 'parmesan cheese', 'parmigiano'] }),
+    G('feta', 'Crumbled feta', 'dairy', { kw: ['cheese'], g: { cup: 150 }, buy: { pack: '4 oz container', pl: '4 oz containers', g: 113 }, perish: 10, a: ['feta', 'feta cheese'] }),
+    G('cream-cheese', 'Cream cheese', 'dairy', { approx: 'Cream cheese uses light (⅓-less-fat) values; regular adds ≈ 40 cal per oz.', buy: { pack: '8 oz block', pl: '8 oz blocks', g: 227 }, perish: 21, a: ['cream cheese', 'light cream cheese'] }),
     G('milk', 'Milk', 'dairy', { g: { cup: 244 }, show: [244, 'cup', 'cups'], buy: { pack: 'quart', pl: 'quarts', g: 976 }, perish: 7, a: ['milk', '2% milk'] }),
     G('butter', 'Butter', 'dairy', { staple: true, buy: { pack: '1 lb (4 sticks)', g: 454 }, a: ['butter', 'unsalted butter', 'salted butter'] }),
 
     /* ── Bread & tortillas ── */
-    G('tortilla', 'Tortillas (8-inch)', 'bakery', { g: { tortilla: 45 }, show: [45, 'tortilla', 'tortillas'], buy: { pack: '10-count pack', pl: '10-count packs', g: 450 }, perish: 10, a: ['tortillas', 'flour tortillas', 'tortilla', 'wraps'] }),
-    G('hoagie-roll', 'Hoagie rolls', 'bakery', { nut: 'bun', g: { roll: 85 }, show: [85, 'roll', 'rolls'], buy: { pack: '6-count pack', pl: '6-count packs', g: 510 }, perish: 5, a: ['hoagie rolls', 'sub rolls', 'rolls'] }),
-    G('bun', 'Burger buns', 'bakery', { g: { bun: 52 }, show: [52, 'bun', 'buns'], buy: { pack: '8-count pack', pl: '8-count packs', g: 416 }, perish: 6, a: ['burger buns', 'hamburger buns', 'buns'] }),
-    G('pita', 'Pita bread', 'bakery', { g: { pita: 64 }, show: [64, 'pita', 'pitas'], buy: { pack: '6-count pack', pl: '6-count packs', g: 384 }, perish: 6, a: ['pita', 'pitas', 'naan', 'flatbread'] }),
+    G('tortilla', 'Tortillas (8-inch)', 'bakery', { kw: ['wheat'], g: { tortilla: 45 }, show: [45, 'tortilla', 'tortillas'], buy: { pack: '10-count pack', pl: '10-count packs', g: 450 }, perish: 10, a: ['tortillas', 'tortilla', 'wraps'] }),
+    G('hoagie-roll', 'Hoagie rolls', 'bakery', { kw: ['wheat'], nut: 'bun', g: { roll: 85 }, show: [85, 'roll', 'rolls'], buy: { pack: '6-count pack', pl: '6-count packs', g: 510 }, perish: 5, a: ['hoagie rolls', 'sub rolls', 'rolls'] }),
+    G('bun', 'Burger buns', 'bakery', { kw: ['wheat'], g: { bun: 52 }, show: [52, 'bun', 'buns'], buy: { pack: '8-count pack', pl: '8-count packs', g: 416 }, perish: 6, a: ['burger buns', 'hamburger buns', 'buns'] }),
+    G('pita', 'Pita bread', 'bakery', { kw: ['wheat'], g: { pita: 64 }, show: [64, 'pita', 'pitas'], buy: { pack: '6-count pack', pl: '6-count packs', g: 384 }, perish: 6, a: ['pita', 'pitas', 'naan', 'flatbread'] }),
 
     /* ── Pantry & canned ── */
     G('rice', 'Long-grain white rice', 'pantry', { nut: 'rice-dry', g: { cup: 185 }, show: [185, 'cup dry', 'cups dry'], buy: { pack: '2 lb bag', pl: '2 lb bags', g: 907 }, a: ['rice', 'white rice', 'jasmine rice', 'basmati rice'] }),
-    G('pasta', 'Pasta (dry)', 'pantry', { g: {}, buy: { pack: '1 lb box', pl: '1 lb boxes', g: 454 }, a: ['pasta', 'spaghetti', 'penne', 'rigatoni', 'rotini', 'fettuccine', 'linguine'] }),
-    G('egg-noodles', 'Wide egg noodles', 'pantry', { buy: { pack: '12 oz bag', pl: '12 oz bags', g: 340 }, a: ['egg noodles', 'wide egg noodles', 'noodles'] }),
-    G('canned-tomatoes', 'Canned diced tomatoes', 'pantry', { g: { can: 411, cup: 240 }, show: [411, 'can', 'cans'], buy: { pack: '14.5 oz can', pl: '14.5 oz cans', g: 411 }, a: ['diced tomatoes', 'canned tomatoes', 'crushed tomatoes', 'can of tomatoes'] }),
-    G('tomato-paste', 'Tomato paste', 'pantry', { show: [16, 'tbsp', 'tbsp'], buy: { pack: '6 oz can', pl: '6 oz cans', g: 170 }, perish: 7, a: ['tomato paste'] }),
-    G('marinara', 'Marinara sauce', 'pantry', { g: { cup: 250, jar: 680 }, show: [250, 'cup', 'cups'], buy: { pack: '24 oz jar', pl: '24 oz jars', g: 680 }, a: ['marinara', 'pasta sauce', 'spaghetti sauce', 'tomato sauce'] }),
-    G('broth', 'Chicken broth', 'pantry', { g: { cup: 240 }, show: [240, 'cup', 'cups'], buy: { pack: '32 oz carton', pl: '32 oz cartons', g: 960 }, perish: 10, a: ['chicken broth', 'chicken stock', 'vegetable broth', 'broth', 'stock'] }),
-    G('beef-broth', 'Beef broth', 'pantry', { g: { cup: 240 }, show: [240, 'cup', 'cups'], buy: { pack: '32 oz carton', pl: '32 oz cartons', g: 960 }, perish: 10, a: ['beef broth', 'beef stock'] }),
+    G('pasta', 'Pasta (dry)', 'pantry', { kw: ['wheat'], g: {}, buy: { pack: '1 lb box', pl: '1 lb boxes', g: 454 }, a: ['pasta', 'spaghetti', 'penne', 'rigatoni', 'rotini', 'fettuccine', 'linguine'] }),
+    G('egg-noodles', 'Wide egg noodles', 'pantry', { kw: ['wheat'], buy: { pack: '12 oz bag', pl: '12 oz bags', g: 340 }, a: ['egg noodles', 'wide egg noodles', 'noodles'] }),
+    G('canned-tomatoes', 'Canned diced tomatoes', 'pantry', { kw: ['tomato'], g: { can: 411, cup: 240 }, show: [411, 'can', 'cans'], buy: { pack: '14.5 oz can', pl: '14.5 oz cans', g: 411 }, a: ['diced tomatoes', 'canned tomatoes', 'crushed tomatoes', 'can of tomatoes'] }),
+    G('tomato-paste', 'Tomato paste', 'pantry', { kw: ['tomato'], show: [16, 'tbsp', 'tbsp'], buy: { pack: '6 oz can', pl: '6 oz cans', g: 170 }, perish: 7, a: ['tomato paste'] }),
+    G('marinara', 'Marinara sauce', 'pantry', { kw: ['tomato'], g: { cup: 250, jar: 680 }, show: [250, 'cup', 'cups'], buy: { pack: '24 oz jar', pl: '24 oz jars', g: 680 }, a: ['marinara', 'pasta sauce', 'spaghetti sauce', 'tomato sauce'] }),
+    G('broth', 'Chicken broth', 'pantry', { tags: ['meat', 'poultry'], g: { cup: 240 }, show: [240, 'cup', 'cups'], buy: { pack: '32 oz carton', pl: '32 oz cartons', g: 960 }, perish: 10, a: ['chicken broth', 'chicken stock', 'broth', 'stock'] }),
+    G('veg-broth', 'Vegetable broth', 'pantry', { nut: 'broth', g: { cup: 240 }, show: [240, 'cup', 'cups'], buy: { pack: '32 oz carton', pl: '32 oz cartons', g: 960 }, perish: 10, a: ['vegetable broth', 'vegetable stock', 'veggie broth'] }),
+    G('beef-broth', 'Beef broth', 'pantry', { kw: ['beef'], tags: ['meat'], g: { cup: 240 }, show: [240, 'cup', 'cups'], buy: { pack: '32 oz carton', pl: '32 oz cartons', g: 960 }, perish: 10, a: ['beef broth', 'beef stock'] }),
     G('black-beans', 'Black beans (canned)', 'pantry', { g: { can: 240 }, show: [240, 'can', 'cans'], buy: { pack: '15 oz can', pl: '15 oz cans', g: 240 }, a: ['black beans', 'can of black beans'] }),
     G('kidney-beans', 'Kidney beans (canned)', 'pantry', { nut: 'black-beans', approx: 'Kidney beans use typical canned black-bean values (very similar).', g: { can: 240 }, show: [240, 'can', 'cans'], buy: { pack: '15 oz can', pl: '15 oz cans', g: 240 }, a: ['kidney beans', 'red kidney beans'] }),
     G('chickpeas', 'Chickpeas (canned)', 'pantry', { g: { can: 250 }, show: [250, 'can', 'cans'], buy: { pack: '15 oz can', pl: '15 oz cans', g: 250 }, a: ['chickpeas', 'garbanzo beans'] }),
     G('cannellini', 'Cannellini (white) beans, canned', 'pantry', { nut: 'chickpeas', approx: 'White beans use typical canned chickpea values (close; white beans have slightly fewer calories).', g: { can: 250 }, show: [250, 'can', 'cans'], buy: { pack: '15 oz can', pl: '15 oz cans', g: 250 }, a: ['white beans', 'cannellini beans', 'great northern beans', 'navy beans'] }),
-    G('coconut-milk', 'Light coconut milk', 'pantry', { g: { can: 400, cup: 240 }, show: [400, 'can', 'cans'], buy: { pack: '13.5 oz can', pl: '13.5 oz cans', g: 400 }, perish: 5, a: ['coconut milk', 'canned coconut milk'] }),
+    G('coconut-milk', 'Light coconut milk', 'pantry', { approx: 'Light coconut milk varies a lot by brand (≈ 60–125 cal per ¼ cup); check your can’s label.', g: { can: 400, cup: 240 }, show: [400, 'can', 'cans'], buy: { pack: '13.5 oz can', pl: '13.5 oz cans', g: 400 }, perish: 5, a: ['coconut milk', 'canned coconut milk'] }),
     G('lentils-dry', 'Red or brown lentils (dry)', 'pantry', { g: { cup: 192 }, show: [192, 'cup dry', 'cups dry'], buy: { pack: '1 lb bag', pl: '1 lb bags', g: 454 }, a: ['lentils', 'red lentils', 'brown lentils', 'dry lentils'] }),
-    G('salsa', 'Salsa', 'pantry', { g: { cup: 260 }, show: [260, 'cup', 'cups'], buy: { pack: '16 oz jar', pl: '16 oz jars', g: 454 }, perish: 14, a: ['salsa', 'jarred salsa'] }),
+    G('salsa', 'Salsa', 'pantry', { kw: ['tomato'], g: { cup: 260 }, show: [260, 'cup', 'cups'], buy: { pack: '16 oz jar', pl: '16 oz jars', g: 454 }, perish: 14, a: ['salsa', 'jarred salsa'] }),
 
     /* ── Frozen ── */
     G('peas', 'Frozen peas', 'frozen', { g: { cup: 144 }, show: [144, 'cup', 'cups'], buy: { pack: '12 oz bag', pl: '12 oz bags', g: 340 }, a: ['peas', 'frozen peas', 'green peas'] }),
@@ -121,11 +123,11 @@
     cond('worcestershire', 'Worcestershire sauce', { a: ['worcestershire'] }),
     cond('sriracha', 'Sriracha', { a: ['sriracha', 'chili sauce'] }),
     cond('hot-sauce', 'Hot sauce (Frank’s-style)', { staple: false, buy: { pack: '12 oz bottle', pl: '12 oz bottles', g: 354 }, a: ['hot sauce', 'buffalo sauce', 'franks red hot', 'frank’s'] }),
-    cond('potato-starch', 'Potato starch', { a: ['potato starch'] }),
+    cond('potato-starch', 'Potato starch', { staple: false, buy: { pack: '16 oz bag', pl: '16 oz bags', g: 454 }, a: ['potato starch'] }), // not in most kitchens: listed to buy (remove it if you have some)
     cond('sesame-seeds', 'Sesame seeds', { a: ['sesame seeds'] }),
 
     /* ── Spices & seasonings (staples) ── */
-    spice('salt-pepper', 'Salt and black pepper', { nut: 'salt-pepper', a: ['salt', 'pepper', 'black pepper', 'kosher salt'] }),
+    spice('salt-pepper', 'Salt and black pepper', { nut: 'salt-pepper', a: ['salt', 'black pepper', 'kosher salt', 'ground black pepper'] }),
     spice('garlic-powder', 'Garlic powder'),
     spice('onion-powder', 'Onion powder'),
     spice('paprika', 'Smoked paprika', { a: ['smoked paprika'] }),
@@ -137,7 +139,7 @@
     spice('thyme', 'Dried thyme', { a: ['thyme'] }),
     spice('curry-powder', 'Curry powder', { a: ['curry'] }),
     spice('red-pepper-flakes', 'Red pepper flakes', { a: ['crushed red pepper', 'chili flakes'] }),
-    spice('cajun', 'Cajun seasoning', { a: ['cajun', 'creole seasoning'] }),
+    spice('cajun', 'Cajun seasoning', { staple: false, a: ['cajun', 'creole seasoning'] }), // a blend many kitchens don't keep
   ];
 
   /* ═════════════════════ RECIPES ═════════════════════
@@ -199,25 +201,25 @@
       ],
       storage: 'Tastes even better the next day. Keeps 4 days in the fridge, or freeze the curry (without rice) for up to 3 months. Reheat with a splash of water.' }),
 
-    R({ id: 'honey-garlic-chicken-broccoli', name: 'Honey garlic chicken with broccoli and rice', protein: 'chicken', cuisine: 'Asian-inspired', style: 'stir-fry', base: 'rice', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 20, keeps: 3,
+    R({ id: 'honey-garlic-chicken-broccoli', name: 'Honey garlic chicken with broccoli and rice', protein: 'chicken', cuisine: 'Asian-inspired', style: 'stir-fry', base: 'rice', tags: ['one-pan'], cost: 1, prep: 10, cook: 25, keeps: 3,
       summary: 'Seared chicken in a glossy honey, garlic and soy glaze with tender-crisp broccoli over rice.',
       ing: [['chicken-thigh', 1.5, 'lb', 'cut into bite-size pieces'], ['broccoli', 1, 'head', 'cut into florets'], ['garlic', 4, 'clove', 'minced'], ['ginger', 1, 'tbsp', 'grated'], ['soy-sauce', 0.25, 'cup'], ['honey', 3, 'tbsp'], ['vinegar', 1, 'tbsp'], ['potato-starch', 2, 'tsp'], ['olive-oil', 1, 'tbsp'], ['rice', 1.25, 'cup'], ['green-onion', 2, 'green onion', 'sliced'], ['sesame-seeds', 1, 'tsp']],
       steps: [
         'Cook the rice with 2½ cups water: boil, cover and simmer on low 15 minutes, then rest 5 minutes.',
         'Whisk the soy sauce, honey, rice vinegar, garlic, ginger, potato starch and 3 tbsp water in a bowl.',
-        'Heat the olive oil in a large skillet over medium-high heat. Add the chicken thighs in a single layer and cook 6–7 minutes, turning, until browned and cooked through (165°F / 74°C).',
+        'Heat the olive oil in a large skillet over medium-high heat. Add the chicken thighs in a single layer — in two batches if they don’t fit — and cook 6–7 minutes, turning, until browned and cooked through (165°F / 74°C). Return all the chicken to the pan.',
         'Add the broccoli and 3 tbsp water, cover, and steam 3 minutes until bright green and tender-crisp.',
         'Stir the sauce, pour it in and toss for 1–2 minutes until it bubbles and turns glossy. Serve over the rice with green onions and sesame seeds.',
       ],
       storage: 'Keeps 3 days. Reheat in the microwave with a splash of water; the broccoli softens a little.' }),
 
-    R({ id: 'air-fryer-cajun-chicken-sweet-potato', name: 'Air fryer Cajun chicken thighs with sweet potato wedges', protein: 'chicken', cuisine: 'Southern', style: 'roast', base: 'potato', tags: ['air-fryer'], cost: 1, prep: 10, cook: 30, keeps: 3,
+    R({ id: 'air-fryer-cajun-chicken-sweet-potato', name: 'Air fryer Cajun chicken thighs with sweet potato wedges', protein: 'chicken', cuisine: 'Southern', style: 'roast', base: 'potato', tags: ['air-fryer'], cost: 1, prep: 10, cook: 40, keeps: 3,
       summary: 'Crisp-edged Cajun-spiced chicken thighs and smoky sweet potato wedges, with a cool yogurt-lime dip.',
       ing: [['chicken-thigh', 1.5, 'lb'], ['sweet-potato', 1.5, 'lb', 'cut into wedges'], ['cajun', 1, 'tbsp'], ['paprika', 1, 'tsp'], ['garlic-powder', 1, 'tsp'], ['olive-oil', 2, 'tbsp'], ['greek-yogurt', 0.5, 'cup'], ['lime', 1, 'lime', 'juiced'], ['green-onion', 2, 'green onion', 'sliced']],
       steps: [
-        'Toss the sweet potato wedges with 1 tbsp olive oil, the smoked paprika and half the garlic powder. Air-fry at 400°F (200°C) for 12 minutes, shaking once. (Oven: 425°F / 220°C for 25 minutes on a sheet pan.)',
+        'Toss the sweet potato wedges with 1 tbsp olive oil, the smoked paprika and half the garlic powder. Air-fry in a single layer at 400°F (200°C) for 16–20 minutes, shaking once, until tender inside and browned — in two batches unless your basket is large. (Oven: 425°F / 220°C for 25–30 minutes on a sheet pan.)',
         'Rub the chicken thighs with the remaining olive oil, the Cajun seasoning and the rest of the garlic powder (Cajun seasoning is salty — no extra salt needed).',
-        'Move the wedges to a plate. Air-fry the chicken at 380°F (195°C) for 14–16 minutes, flipping halfway, until it reaches 165°F (74°C). Return the wedges for the last 3 minutes to re-crisp. (Oven: add the chicken to the pan for the last 20 minutes.)',
+        'Move the wedges to a plate. Air-fry the chicken in a single layer (in batches if needed) at 380°F (195°C) for 14–16 minutes, flipping halfway, until it reaches 165°F (74°C). Re-crisp the wedges for 2–3 minutes while the chicken rests. (Oven: add the chicken to the pan for the last 20 minutes.)',
         'Stir the Greek yogurt with half the lime juice and a pinch of the green onions for a dip. Squeeze the rest of the lime over the chicken and scatter the remaining green onions.',
       ],
       storage: 'Keeps 3 days. Re-crisp in the air fryer at 380°F (195°C) for 4–5 minutes. Keep the dip separate.' }),
@@ -252,13 +254,13 @@
       steps: [
         'Cook the pasta in salted boiling water until al dente. Save 1 cup of the pasta water, then drain.',
         'Meanwhile, season the chicken with the Italian seasoning, salt and pepper. Heat the olive oil in a large skillet over medium-high heat and cook the chicken 6–7 minutes until golden and cooked through (165°F / 74°C). Move to a plate.',
-        'Lower the heat to medium. Add the cherry tomatoes and garlic and cook 3 minutes until the tomatoes start to burst. Add the red pepper flakes.',
+        'Lower the heat to medium. Add the cherry tomatoes and cook 5–6 minutes, pressing a few with a spoon, until they start to burst. Add the garlic and red pepper flakes for 30 seconds.',
         'Pour in the chicken broth, add the cream cheese and stir until smooth, 2 minutes. Stir in the spinach until it wilts, then the Parmesan.',
         'Toss in the pasta and chicken, adding splashes of pasta water until the sauce coats the pasta. Season to taste.',
       ],
       storage: 'Keeps 3 days. Reheat with a splash of water or broth to loosen the sauce.' }),
 
-    R({ id: 'chicken-lo-mein', name: 'Chicken lo mein', protein: 'chicken', cuisine: 'Chinese-American', style: 'noodles', base: 'noodles', tags: ['one-pan', 'quick'], cost: 1, prep: 15, cook: 15, keeps: 3,
+    R({ id: 'chicken-lo-mein', name: 'Chicken lo mein', protein: 'chicken', cuisine: 'Chinese-American', style: 'noodles', base: 'noodles', tags: ['one-pan', 'quick'], cost: 1, prep: 15, cook: 20, keeps: 3,
       summary: 'Egg noodles tossed with chicken, cabbage, carrots and peppers in a savory soy–sesame sauce.',
       ing: [['chicken-breast', 1, 'lb', 'thinly sliced'], ['egg-noodles', 8, 'oz'], ['coleslaw', 3, 'cup'], ['carrot', 2, 'carrot', 'cut into matchsticks'], ['bell-pepper', 1, 'pepper', 'thinly sliced'], ['green-onion', 4, 'green onion', 'cut into 1-inch pieces'], ['garlic', 3, 'clove', 'minced'], ['ginger', 1, 'tbsp', 'grated'], ['soy-sauce', 3, 'tbsp'], ['honey', 1, 'tbsp'], ['sesame-oil', 2, 'tsp'], ['olive-oil', 1, 'tbsp']],
       steps: [
@@ -303,7 +305,7 @@
         'Heat the olive oil in a skillet over medium-high heat. Brown the ground beef with the onion, breaking it up, 7–8 minutes until no pink remains. Drain excess fat. Add the garlic for 30 seconds.',
         'Stir in the tomato paste, Italian seasoning, half the diced tomatoes, salt and pepper, and simmer 3 minutes. Mix in the cooked rice and half the mozzarella.',
         'Stand the peppers in a baking dish, fill them with the beef mixture and spoon the remaining diced tomatoes around them. Cover with foil and bake 25 minutes.',
-        'Uncover, top with the remaining mozzarella and bake 10 minutes more until the peppers are tender and the cheese bubbles. Scatter with parsley. (Air fryer: 360°F / 180°C for 12–15 minutes, cheese added for the last 3.)',
+        'Uncover, top with the remaining mozzarella and bake 10 minutes more until the peppers are tender and the cheese bubbles. Scatter with parsley. (Air fryer: microwave the empty peppers for 3 minutes first, then air-fry the filled peppers at 360°F / 180°C for 15–18 minutes, adding the cheese for the last 3.)',
       ],
       storage: 'Keeps 4 days and freezes well (wrap individually) for 3 months. Reheat covered at 350°F (175°C) or in the microwave.' }),
 
@@ -330,14 +332,14 @@
       ],
       storage: 'The beef keeps 3 days (and freezes for 3 months); the pico is best within 2 days. Keep tortillas and toppings separate.' }),
 
-    R({ id: 'beef-and-broccoli', name: 'Beef and broccoli with rice', protein: 'beef', cuisine: 'Chinese-American', style: 'stir-fry', base: 'rice', tags: ['one-pan', 'quick'], cost: 2, prep: 15, cook: 15, keeps: 3,
+    R({ id: 'beef-and-broccoli', name: 'Beef and broccoli with rice', protein: 'beef', cuisine: 'Chinese-American', style: 'stir-fry', base: 'rice', tags: ['one-pan'], cost: 2, prep: 15, cook: 25, keeps: 3,
       summary: 'Takeout-style tender beef and broccoli in a ginger-garlic soy sauce, over rice.',
       ing: [['steak', 1.25, 'lb', 'sliced thin against the grain'], ['broccoli', 1, 'head', 'cut into florets'], ['garlic', 3, 'clove', 'minced'], ['ginger', 1, 'tbsp', 'grated'], ['soy-sauce', 0.25, 'cup'], ['honey', 2, 'tbsp'], ['beef-broth', 0.5, 'cup'], ['potato-starch', 1, 'tbsp', 'divided'], ['sesame-oil', 1, 'tsp'], ['olive-oil', 1, 'tbsp'], ['rice', 1.25, 'cup'], ['green-onion', 2, 'green onion', 'sliced']],
       steps: [
         'Cook the rice with 2½ cups water: boil, cover, simmer on low 15 minutes, rest 5.',
         'Toss the steak with 1 tsp of the potato starch and 1 tbsp of the soy sauce. Whisk the rest of the soy sauce with the honey, beef broth, garlic, ginger, sesame oil and the remaining potato starch.',
         'Steam the broccoli: in a large skillet with ¼ cup water, covered, over high heat for 3 minutes. Drain and set aside.',
-        'Wipe the skillet, heat the olive oil over high heat and sear the beef in a single layer, 1–2 minutes per side.',
+        'Wipe the skillet, heat the olive oil over high heat and sear the beef in a single layer, in two batches, 1–2 minutes per side (a crowded pan steams the beef grey). Return all the beef to the pan.',
         'Pour in the sauce and simmer 1–2 minutes until thick and glossy. Return the broccoli and toss. Serve over rice with green onions.',
       ],
       storage: 'Keeps 3 days. Reheat briefly so the beef stays tender.' }),
@@ -383,12 +385,12 @@
       steps: [
         'Toss the potatoes with 1 tbsp olive oil, the paprika, garlic powder, salt and pepper. Air-fry at 400°F (200°C) for 18–20 minutes, shaking twice, until crisp. (Oven: 425°F / 220°C, 30 minutes.)',
         'Toss the green beans with a little of the remaining olive oil and salt and air-fry 7–8 minutes after the potatoes (or roast alongside them for the last 15 minutes).',
-        'Pat the steak dry and season well with salt and pepper. Heat the rest of the olive oil in a large skillet over high heat until shimmering. Sear the steak bites in a single layer, 2–3 minutes, turning once, for medium (135°F / 57°C).',
+        'Pat the steak dry and season well with salt and pepper. Heat the rest of the olive oil in a large skillet over high heat until shimmering. Sear the steak bites in a single layer in two or three batches — don’t crowd the pan — 2–3 minutes per batch, turning once, for medium (135°F / 57°C). Return all the steak to the pan.',
         'Lower the heat, add the butter and garlic and toss 1 minute until fragrant. Stir in the parsley. Serve with the potatoes and green beans, spooning over the garlic butter.',
       ],
       storage: 'Best fresh. Keeps 2 days; reheat the steak briefly in a hot pan so it doesn’t overcook.' }),
 
-    R({ id: 'korean-beef-rice', name: 'Korean-style ground beef with rice and quick cucumbers', protein: 'beef', cuisine: 'Korean-inspired', style: 'skillet', base: 'rice', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 15, keeps: 3,
+    R({ id: 'korean-beef-rice', name: 'Korean-style ground beef with rice and quick cucumbers', protein: 'beef', cuisine: 'Korean-inspired', style: 'skillet', base: 'rice', tags: ['one-pan'], cost: 1, prep: 10, cook: 25, keeps: 3,
       summary: 'Sweet-savory garlic-ginger ground beef over rice with crunchy quick-pickled cucumbers and green onions.',
       ing: [['ground-beef', 1, 'lb'], ['rice', 1.25, 'cup'], ['garlic', 4, 'clove', 'minced'], ['ginger', 1, 'tbsp', 'grated'], ['soy-sauce', 0.25, 'cup'], ['honey', 2, 'tbsp'], ['sesame-oil', 2, 'tsp'], ['sriracha', 2, 'tsp'], ['cucumber', 1, 'cucumber', 'thinly sliced'], ['vinegar', 2, 'tbsp'], ['carrot', 1, 'carrot', 'grated'], ['green-onion', 3, 'green onion', 'sliced'], ['sesame-seeds', 1, 'tsp']],
       steps: [
@@ -418,12 +420,12 @@
       steps: [
         'Heat the olive oil in a large skillet over medium heat. Brown the sausages on all sides, about 8 minutes. Move to a board and slice into thick coins (they finish cooking in the sauce).',
         'Add the bell peppers and onion to the skillet and cook 8 minutes until soft and lightly charred. Add the garlic and oregano for 30 seconds.',
-        'Return the sausage, add the diced tomatoes and simmer 6–8 minutes until the sausage reaches 160°F (71°C) and the sauce is thick.',
+        'Return the sausage, add the diced tomatoes and simmer 6–8 minutes until the sausage reaches 160°F (71°C) and the sauce is thick. Season with salt and pepper.',
         'Split the rolls, fill with the sausage and peppers and top with mozzarella. Toast under the broiler or in the air fryer at 380°F (195°C) for 2–3 minutes until the cheese melts.',
       ],
       storage: 'The filling keeps 3 days and freezes for 3 months. Assemble the rolls fresh.' }),
 
-    R({ id: 'kielbasa-potato-skillet', name: 'Kielbasa, potato and green bean skillet', protein: 'pork', cuisine: 'Polish-American', style: 'skillet', base: 'potato', tags: ['one-pan', 'air-fryer'], cost: 1, prep: 10, cook: 25, keeps: 3,
+    R({ id: 'kielbasa-potato-skillet', name: 'Kielbasa, potato and green bean skillet', protein: 'pork', cuisine: 'Polish-American', style: 'skillet', base: 'potato', tags: ['one-pan'], cost: 1, prep: 10, cook: 25, keeps: 3,
       summary: 'Crispy potatoes, smoky kielbasa coins, onion and green beans in one pan with a mustard-paprika finish.',
       ing: [['kielbasa', 14, 'oz', 'sliced into coins'], ['potato', 1.5, 'lb', 'cut into ¾-inch cubes'], ['green-beans', 0.5, 'lb', 'trimmed and halved'], ['onion', 1, 'onion', 'sliced'], ['garlic', 2, 'clove', 'minced'], ['paprika', 1, 'tsp'], ['dijon', 1, 'tbsp'], ['olive-oil', 1.5, 'tbsp'], ['parsley', 1, 'tbsp', 'chopped'], ['salt-pepper', 1, 'pinch']],
       steps: [
@@ -446,7 +448,7 @@
       ],
       storage: 'Keeps 3 days; sliced pork is also good cold in wraps or salads.' }),
 
-    R({ id: 'sausage-spinach-pasta', name: 'Italian sausage pasta with spinach and Parmesan', protein: 'pork', cuisine: 'Italian-American', style: 'pasta', base: 'pasta', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 20, keeps: 3,
+    R({ id: 'sausage-spinach-pasta', name: 'Italian sausage pasta with spinach and Parmesan', protein: 'pork', cuisine: 'Italian-American', style: 'pasta', base: 'pasta', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 25, keeps: 3,
       summary: 'Crumbled Italian sausage in a garlicky tomato–cream cheese sauce with spinach, tossed with rigatoni.',
       ing: [['italian-sausage', 1, 'lb', 'casings removed'], ['pasta', 12, 'oz', 'rigatoni or penne'], ['onion', 0.5, 'onion', 'diced'], ['garlic', 3, 'clove', 'minced'], ['canned-tomatoes', 1, 'can'], ['cream-cheese', 2, 'oz'], ['spinach', 4, 'cup'], ['parmesan', 0.33, 'cup'], ['red-pepper-flakes', 0.25, 'tsp'], ['salt-pepper', 1, 'pinch']],
       steps: [
@@ -457,7 +459,7 @@
       ],
       storage: 'Keeps 3 days. Reheat with a splash of water.' }),
 
-    R({ id: 'egg-roll-in-a-bowl', name: 'Egg roll in a bowl', protein: 'pork', cuisine: 'Chinese-American', style: 'stir-fry', base: 'none', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 15, keeps: 3,
+    R({ id: 'egg-roll-in-a-bowl', name: 'Egg roll in a bowl', protein: 'pork', cuisine: 'Chinese-American', style: 'stir-fry', base: 'rice', tags: ['one-pan', 'quick'], cost: 1, prep: 10, cook: 20, keeps: 3,
       summary: 'All the flavor of an egg roll without the wrapper: ground pork, cabbage and carrots stir-fried with ginger, garlic and soy.',
       ing: [['ground-pork', 1, 'lb'], ['coleslaw', 1, 'bag'], ['carrot', 1, 'carrot', 'grated'], ['garlic', 3, 'clove', 'minced'], ['ginger', 1, 'tbsp', 'grated'], ['soy-sauce', 3, 'tbsp'], ['vinegar', 1, 'tbsp'], ['sesame-oil', 2, 'tsp'], ['sriracha', 2, 'tsp'], ['green-onion', 3, 'green onion', 'sliced'], ['rice', 0.75, 'cup']],
       steps: [
@@ -550,11 +552,11 @@
       ],
       storage: 'Keeps 3 days. Reheat with a splash of water, just until hot so the shrimp stay tender.' }),
 
-    R({ id: 'shrimp-fried-rice', name: 'Shrimp fried rice', protein: 'shrimp', cuisine: 'Chinese-American', style: 'rice', base: 'rice', tags: ['one-pan', 'quick'], cost: 2, prep: 10, cook: 15, keeps: 3,
+    R({ id: 'shrimp-fried-rice', name: 'Shrimp fried rice', protein: 'shrimp', cuisine: 'Chinese-American', style: 'rice', base: 'rice', tags: ['one-pan', 'make-ahead'], cost: 2, prep: 10, cook: 45, keeps: 3,
       summary: 'Classic fried rice with shrimp, scrambled egg, peas and carrots — best with rice cooked ahead.',
       ing: [['shrimp', 1, 'lb', 'thawed, large ones halved'], ['rice', 1.25, 'cup'], ['eggs', 3, 'egg', 'beaten'], ['peas', 1, 'cup'], ['carrot', 2, 'carrot', 'diced small'], ['green-onion', 4, 'green onion', 'sliced'], ['garlic', 3, 'clove', 'minced'], ['soy-sauce', 3, 'tbsp'], ['sesame-oil', 2, 'tsp'], ['olive-oil', 1.5, 'tbsp']],
       steps: [
-        'Cook the rice with 2½ cups water (boil, cover, simmer on low 15 minutes), spread it on a tray and let it cool — or use rice cooked a day ahead, which fries best.',
+        'Cook the rice with 2½ cups water (boil, cover, simmer on low 15 minutes), spread it on a tray and let it cool for at least 15 minutes — or use rice cooked a day ahead, which fries best and makes this a 20-minute dinner.',
         'Heat ½ tbsp olive oil in a large skillet or wok over medium-high heat. Scramble the eggs softly, then move to a plate.',
         'Add another ½ tbsp oil and cook the shrimp 2–3 minutes until pink. Move to the plate.',
         'Add the remaining oil, the carrots and the white parts of the green onions for 3 minutes, then the garlic and frozen peas for 1 minute.',
@@ -574,12 +576,12 @@
       ],
       storage: 'Keeps 2 days. Good cold, flaked over salad, or reheated gently at low power.' }),
 
-    R({ id: 'cod-tomato-potatoes', name: 'Mediterranean cod with tomatoes and potatoes', protein: 'fish', cuisine: 'Mediterranean', style: 'braise', base: 'potato', tags: ['one-pan'], cost: 2, prep: 15, cook: 30, keeps: 2,
+    R({ id: 'cod-tomato-potatoes', name: 'Mediterranean cod with tomatoes and potatoes', protein: 'fish', cuisine: 'Mediterranean', style: 'braise', base: 'potato', tags: ['one-pan'], cost: 2, prep: 15, cook: 40, keeps: 2,
       summary: 'Flaky cod poached in a garlicky smoked-paprika tomato sauce with tender potatoes, finished with lemon and parsley.',
-      ing: [['cod', 1.5, 'lb', 'cut into 4 pieces'], ['potato', 1, 'lb', 'sliced ¼ inch thick'], ['onion', 1, 'onion', 'thinly sliced'], ['garlic', 4, 'clove', 'sliced'], ['canned-tomatoes', 1, 'can'], ['paprika', 1, 'tsp'], ['oregano', 1, 'tsp'], ['broth', 0.5, 'cup'], ['olive-oil', 2, 'tbsp'], ['lemon', 1, 'lemon', 'half juiced, half in wedges'], ['parsley', 2, 'tbsp', 'chopped'], ['salt-pepper', 1, 'pinch']],
+      ing: [['cod', 1.5, 'lb', 'cut into 4 pieces'], ['potato', 1, 'lb', 'sliced ¼ inch thick'], ['onion', 1, 'onion', 'thinly sliced'], ['garlic', 4, 'clove', 'sliced'], ['canned-tomatoes', 1, 'can'], ['paprika', 1, 'tsp'], ['oregano', 1, 'tsp'], ['veg-broth', 0.75, 'cup'], ['olive-oil', 2, 'tbsp'], ['lemon', 1, 'lemon', 'half juiced, half in wedges'], ['parsley', 2, 'tbsp', 'chopped'], ['salt-pepper', 1, 'pinch']],
       steps: [
         'Heat the olive oil in a large deep skillet with a lid over medium heat. Cook the onion 5 minutes until soft, then the garlic, smoked paprika and oregano for 1 minute.',
-        'Add the potatoes, diced tomatoes and chicken broth, season with salt and pepper, cover and simmer 15 minutes until the potatoes are just tender.',
+        'Add the potatoes and vegetable broth, season with salt and pepper, cover and simmer 10 minutes (potatoes soften slowly once tomatoes go in). Add the diced tomatoes, cover and simmer 10–12 minutes more, until a knife slides easily into the potatoes.',
         'Season the cod with salt and pepper and nestle it into the sauce. Cover and cook 8–10 minutes, until the fish flakes easily (145°F / 63°C).',
         'Squeeze over the lemon juice, scatter with parsley and serve with lemon wedges.',
       ],
@@ -611,23 +613,23 @@
 
     R({ id: 'lentil-vegetable-soup', name: 'Hearty lentil and vegetable soup', protein: 'vegetarian', cuisine: 'Mediterranean', style: 'soup', base: 'none', tags: ['one-pot', 'make-ahead', 'freezer'], cost: 1, prep: 15, cook: 35, keeps: 5, freezes: true, servings: 6,
       summary: 'Lentils simmered with carrots, celery, onion, tomatoes and cumin, brightened with lemon and spinach; topped with Parmesan.',
-      ing: [['lentils-dry', 1.5, 'cup', 'rinsed'], ['onion', 1, 'onion', 'diced'], ['carrot', 3, 'carrot', 'diced'], ['celery', 3, 'stalk', 'diced'], ['garlic', 4, 'clove', 'minced'], ['cumin', 2, 'tsp'], ['thyme', 1, 'tsp'], ['canned-tomatoes', 1, 'can'], ['broth', 6, 'cup'], ['spinach', 3, 'cup'], ['lemon', 1, 'lemon', 'juiced'], ['parmesan', 0.5, 'cup'], ['olive-oil', 2, 'tbsp'], ['salt-pepper', 1, 'pinch']],
+      ing: [['lentils-dry', 1.5, 'cup', 'rinsed'], ['onion', 1, 'onion', 'diced'], ['carrot', 3, 'carrot', 'diced'], ['celery', 3, 'stalk', 'diced'], ['garlic', 4, 'clove', 'minced'], ['cumin', 2, 'tsp'], ['thyme', 1, 'tsp'], ['canned-tomatoes', 1, 'can'], ['veg-broth', 6, 'cup'], ['spinach', 3, 'cup'], ['lemon', 1, 'lemon', 'juiced'], ['parmesan', 0.5, 'cup'], ['olive-oil', 2, 'tbsp'], ['salt-pepper', 1, 'pinch']],
       steps: [
         'Heat the olive oil in a large pot over medium heat. Cook the onion, carrots and celery 8 minutes until soft. Add the garlic, cumin and thyme for 1 minute.',
-        'Add the lentils, diced tomatoes and broth. Bring to a boil, then simmer partly covered 25–30 minutes until the lentils are tender (red lentils are faster and break down into a thicker soup).',
+        'Add the lentils, diced tomatoes and vegetable broth. Bring to a boil, then simmer partly covered 25–30 minutes until the lentils are tender (red lentils are faster and break down into a thicker soup).',
         'Stir in the spinach until wilted and the lemon juice. Season well with salt and pepper.',
         'Serve with Parmesan on top.',
       ],
       storage: 'Keeps 5 days and freezes for 4 months. It thickens as it sits — add water or broth when reheating.' }),
 
-    R({ id: 'spinach-feta-frittata', name: 'Potato, spinach and feta frittata', protein: 'vegetarian', cuisine: 'Mediterranean', style: 'eggs', base: 'potato', tags: ['one-pan', 'make-ahead'], cost: 1, prep: 10, cook: 30, keeps: 4,
+    R({ id: 'spinach-feta-frittata', name: 'Potato, spinach and feta frittata', protein: 'vegetarian', cuisine: 'Mediterranean', style: 'eggs', base: 'potato', tags: ['one-pan', 'make-ahead'], cost: 1, prep: 10, cook: 35, keeps: 4,
       summary: 'A thick oven frittata of crisp potato, onion, spinach and feta — great hot for dinner or cold for lunch.',
       ing: [['eggs', 10, 'egg'], ['potato', 0.75, 'lb', 'diced small'], ['onion', 1, 'onion', 'diced'], ['spinach', 3, 'cup'], ['feta', 3, 'oz'], ['milk', 0.25, 'cup'], ['garlic', 1, 'clove', 'minced'], ['olive-oil', 1.5, 'tbsp'], ['oregano', 0.5, 'tsp'], ['salt-pepper', 1, 'pinch']],
       steps: [
         'Heat the oven to 375°F (190°C). Heat the olive oil in a 10-inch oven-safe nonstick skillet over medium heat. Cook the potatoes 10 minutes, stirring, until golden and tender.',
         'Add the onion for 4 minutes, then the garlic and spinach until wilted.',
         'Whisk the eggs with the milk, oregano, salt and pepper. Pour over the vegetables, scatter with feta and cook undisturbed 3 minutes until the edges set.',
-        'Bake 12–15 minutes until the center is just set. Rest 5 minutes and cut into wedges.',
+        'Bake 15–20 minutes, until the center is just set (it barely jiggles). Rest 5 minutes and cut into wedges.',
       ],
       storage: 'Keeps 4 days. Eat cold, or reheat slices in the microwave for 45 seconds.' }),
 

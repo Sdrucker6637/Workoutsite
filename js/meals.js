@@ -46,7 +46,7 @@
     out.kitchen = [...new Set(out.kitchen.filter(known))];
     // Schema 2 → 3: the weekly plan and grocery list (absent before; validated on every load)
     out.plan = normalizePlan(m.plan);
-    out.planHistory = arr(m.planHistory).filter((x) => typeof x === 'string').slice(0, 14);
+    out.planHistory = arr(m.planHistory).filter((x) => typeof x === 'string').slice(0, 28);
     out.schema = M.SCHEMA;
     return out;
   };

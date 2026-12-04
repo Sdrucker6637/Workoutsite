@@ -161,6 +161,21 @@
     const n = item.nut ? ING.get(item.nut) : null;
     return [...new Set(((n && n.tags) || []).concat(item.tags || []))];
   };
+  // Words an avoid-list entry is matched against, as whole words: the item's name, the other names people use for it
+  // and broader words (sirloin → beef, cheddar → cheese, shrimp → prawn). Salt & pepper and chili flakes match only
+  // their own names, so avoiding "pepper" (bell peppers) doesn't knock out every recipe that is seasoned.
+  const EXACT_ONLY = new Set(['salt-pepper', 'red-pepper-flakes']);
+  const AVOID_NAMES = new Map();
+  function avoidNames(it) {
+    if (!AVOID_NAMES.has(it.id)) AVOID_NAMES.set(it.id, [it.name, it.name.replace(/\s*\(.*\)\s*/g, ' ')].concat(it.a || [], it.kw || []).map((n) => ' ' + ING.singAll(n) + ' '));
+    return AVOID_NAMES.get(it.id);
+  }
+  function avoidHit(it, word, tags) {
+    if (tags.includes(word)) return true;
+    const names = avoidNames(it);
+    if (EXACT_ONLY.has(it.id)) return names.includes(' ' + word + ' ');
+    return names.some((n) => n.includes(' ' + word + ' '));
+  }
   P.recipeTags = (r) => [...new Set(r.ing.flatMap(([gid]) => (CAT.get(gid) ? itemTags(CAT.get(gid)) : [])))];
   /** Why a recipe can't be planned with your preferences (null when it can). */
   P.blockReason = function (r) {
@@ -178,8 +193,7 @@
         return `Not ${d ? d.name.toLowerCase() : t}`;
       }
       if (it.nut && (pr.disliked || []).includes(it.nut)) return `You avoid ${lc(it.name)}`;
-      const name = ' ' + ING.singAll(it.name) + ' ';
-      const w = avoid.find((x) => name.includes(' ' + x + ' ') || tags.includes(x));
+      const w = avoid.find((x) => avoidHit(it, x, tags));
       if (w) return `You avoid ${w}`;
     }
     return null;
@@ -257,21 +271,36 @@
       return { n: q, unitG: WEIGHT.lb, bought: q * WEIGHT.lb, kind: 'w' };
     }
     const g = b.g || 100;
-    const slack = b.count ? 0.15 : 0.05;
+    // absorb only rounding noise (2.05 onions → 2); a real shortfall (2¼ onions) buys another
+    const slack = b.count ? 0.08 : 0.03;
     const n = Math.max(1, Math.ceil(grams / g - slack));
     return { n, unitG: g, bought: n * g, kind: b.count ? 'count' : 'pack' };
   };
-  // Waste weight by how fast an item spoils once bought
+  // Waste weight by how fast an item spoils once bought…
   const spoil = (it) => (!it.perish ? 0.06 : it.perish <= 7 ? 1 : it.perish <= 14 ? 0.6 : it.perish <= 30 ? 0.3 : 0.15);
+  // …and by what the leftover is worth: half a pack of salmon matters far more than most of a $1 can of tomato paste
+  const VALUE = { meat: 1, frozen: 0.5, dairy: 0.6, produce: 0.6, bakery: 0.35, pantry: 0.2, condiments: 0.15, spices: 0.15, other: 0.3 };
+  const value = (it) => VALUE[it.aisle] || 0.3;
+  // Every extra thing to buy costs a little; perishables cost more (another item to use up before it spoils)
+  const itemCost = (it) => (it.perish && it.perish <= 14 ? 0.3 : it.perish && it.perish <= 30 ? 0.18 : 0.1);
 
+  // How recently each recipe was planned (most recent first): last week's dishes are strongly discouraged,
+  // older ones less so — weeks rotate through the library instead of settling into a fixed cycle.
+  function recency(ids) {
+    const m = new Map();
+    [...new Set(ids)].forEach((id, k) => m.set(id, k < 7 ? 3 : k < 14 ? 2 : k < 21 ? 1.2 : 0.6));
+    return m;
+  }
   function context(opts) {
     const st = S();
     const pr = st.prefs;
     const styles = new Set(pr.styles || []);
     return {
       settings: opts.settings, rnd: opts.rnd || Math.random,
+      // taste draws from its own stream (seeded from the plan's) so it doesn't depend on search order; none when unseeded
+      tasteRnd: opts.rnd ? rng(Math.floor(opts.rnd() * 4294967296)) : () => 0.5,
       protein: pr.protein !== false || styles.has('protein'), air: pr.airFryer !== false, styles,
-      lowCarb: (pr.diets || []).includes('low-carb'), recent: new Set((st.planHistory || []).concat(st.plan ? st.plan.meals.map((m) => m.recipe) : [])),
+      lowCarb: (pr.diets || []).includes('low-carb'), taste: new Map(), recent: recency((st.plan ? st.plan.meals.map((m) => m.recipe) : []).concat(st.planHistory || [])),
     };
   }
   // Cuisine families for variety ("American" is broad and only capped loosely)
@@ -292,8 +321,11 @@
     if (ctx.styles.has('air') && tags.has('air-fryer')) s += 0.6;
     if (ctx.styles.has('adventurous') && !/American/.test(r.cuisine)) s += 0.3;
     if (ctx.lowCarb) s -= Math.max(0, n.c - 35) / 10;
-    if (ctx.recent.has(r.id)) s -= 2.5; // made recently: lean toward something different
+    if (ctx.recent.has(r.id)) s -= ctx.recent.get(r.id); // made recently: lean toward something different
     if (n.cal > 900) s -= (n.cal - 900) / 150;
+    // This plan's "mood": a fixed random lean per recipe, so different seeds give genuinely different (still good) weeks
+    if (!ctx.taste.has(r.id)) ctx.taste.set(r.id, (ctx.tasteRnd() - 0.5) * 3.2);
+    s += ctx.taste.get(r.id);
     return s;
   }
   const rScore = (r, ctx) => {
@@ -316,15 +348,17 @@
     // Shopping: grams per item across the plan
     const need = new Map();
     list.forEach((x) => perServing(x.r).forEach((g, gid) => need.set(gid, (need.get(gid) || 0) + g * x.sv)));
-    let distinct = 0, waste = 0, shared = 0;
+    let distinct = 0, waste = 0, shared = 0, cost = 0;
     const uses = new Map();
     list.forEach((x) => buyItems(x.r).forEach((gid) => uses.set(gid, (uses.get(gid) || 0) + 1)));
     need.forEach((g, gid) => {
       const it = CAT.get(gid);
       if (it.staple) return;
       distinct++;
+      cost += itemCost(it);
       const b = P.buyFor(it, g);
-      waste += spoil(it) * Math.max(0, (b.bought - g) / b.bought);
+      // leftover share of what was bought, × how fast it spoils × what it's worth (capped at one package's worth)
+      waste += spoil(it) * value(it) * Math.min(1, Math.max(0, b.bought - g) / b.unitG);
       if ((uses.get(gid) || 0) > 1) shared++;
     });
     // Variety
@@ -366,7 +400,7 @@
         else if (ra.style === rb.style && ra.base === rb.base) variety -= 1.5;
         if (ra.id === rb.id) variety -= 50;
       }
-    const shopping = -0.35 * distinct - 1.2 * waste;
+    const shopping = -cost - 3 * waste;
     return { total: base + shopping + variety, parts: { base, distinct, waste, shared, variety, shopping } };
   }
   P._planScore = (ids, settings) => planScore(ids.map((id) => (id ? P.recipe(id) : null)), context({ settings }));
@@ -471,7 +505,7 @@
     };
     const st = S();
     // Remember recent recipes so the next plan leans toward different ones
-    if (st.plan && st.plan.meals) st.planHistory = [...new Set(st.plan.meals.map((m) => m.recipe).concat(st.planHistory || []))].slice(0, 14);
+    if (st.plan && st.plan.meals) st.planHistory = [...new Set(st.plan.meals.map((m) => m.recipe).concat(st.planHistory || []))].slice(0, 28);
     st.plan = plan;
     touch(plan);
     return plan;
@@ -527,7 +561,7 @@
   };
   P.clear = function () {
     const st = S();
-    if (st.plan) st.planHistory = [...new Set(st.plan.meals.map((m) => m.recipe).concat(st.planHistory || []))].slice(0, 14);
+    if (st.plan) st.planHistory = [...new Set(st.plan.meals.map((m) => m.recipe).concat(st.planHistory || []))].slice(0, 28);
     st.plan = null;
     WT.save();
   };
@@ -655,13 +689,15 @@
     MATCH.sort((a, b) => b.key.length - a.key.length);
     return MATCH;
   }
+  const MODIFIERS = new Set('fresh organic large small medium big ripe red green yellow white sweet baby frozen chopped sliced diced minced whole raw low sodium reduced fat lean extra virgin boneless skinless plain unsalted salted shredded grated crumbled canned dried dry bag bags of a an the some more can cans jar jars box boxes pack packs package bunch bunches head heads loose flour corn wheat brand store family size value bulk few couple dozen'.split(' '));
   /** The catalog item a typed name refers to (exact name/alias first, then the longest alias inside the text). */
   P.matchItem = function (name) {
     const t = ING.singAll(name);
     if (!t) return null;
     const exact = matchIndex().find((e) => e.key === t);
     if (exact) return exact.it;
-    const inside = matchIndex().find((e) => e.key.length > 3 && (' ' + t + ' ').includes(' ' + e.key + ' '));
+    // "2 large red onions" → Onions, but "avocado oil" is not Avocados and "ground chicken" is not chicken breasts
+    const inside = matchIndex().find((e) => e.key.length > 3 && (' ' + t + ' ').includes(' ' + e.key + ' ') && (' ' + t + ' ').replace(' ' + e.key + ' ', ' ').trim().split(/\s+/).every((w) => !w || MODIFIERS.has(w)));
     return inside ? inside.it : null;
   };
   /** Grams for a parsed manual quantity of a catalog item (null when it can't be converted). */
@@ -756,7 +792,10 @@
       };
       row.checked = L.checked[gid] != null && +L.checked[gid] >= b.n - 1e-9;
       row.short = L.checked[gid] != null && !row.checked; // checked earlier, but the plan now needs more
-      if (L.removed[gid]) removed.push(row);
+      // Removed ("I have it") with the amount needed then: if a swap or more people needs more, it comes back, flagged
+      const rem = L.removed[gid];
+      row.back = typeof rem === 'number' && b.n > rem + 1e-9;
+      if (rem && !row.back) removed.push(row);
       else if (row.staple) staples.push(row);
       else rows.push(row);
     });
@@ -784,7 +823,10 @@
     const row = L.sections.flatMap((s) => s.items).find((r) => r.id === id);
     if (!row) return false;
     if (row.checked) delete plan.list.checked[id];
-    else plan.list.checked[id] = row.extraOnly ? 1 : row.buyN;
+    else {
+      plan.list.checked[id] = row.extraOnly ? 1 : row.buyN;
+      delete plan.list.removed[id]; // bought after all
+    }
     touch(plan);
     return !row.checked;
   };
@@ -793,7 +835,9 @@
     if (!plan) return;
     if (String(id).startsWith('x:')) plan.list.extra = plan.list.extra.filter((e) => e.key !== id);
     else {
-      plan.list.removed[id] = true;
+      const row = P.shoppingList(plan).sections.flatMap((x) => x.items).find((r) => r.id === id);
+      // remember how much the plan needed when you said you have it (true = any amount, from older data)
+      plan.list.removed[id] = row && row.buyN != null ? row.buyN : true;
       plan.list.extra = plan.list.extra.filter((e) => e.gid !== id);
     }
     delete plan.list.checked[id];
