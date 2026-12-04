@@ -101,3 +101,20 @@ Concerns:
 - **Enforced at ingredient level:** diets (ingredient tags), avoid words (C3–C5), disliked ingredients (nutrition id), time limit, servings 1–8, the three leftover modes (only dishes that keep are doubled or carried to the next night).
 - **Air fryer:** a preference weight only. Every air-fryer recipe has an oven or skillet alternative in its steps.
 - **Not modelled:** other equipment (no oven, no broiler). Steps describe the base recipe size; only quantities scale with servings.
+
+## 9. Pre-merge verification
+
+- **Chickpeas:** USDA SR Legacy *Chickpeas, mature seeds, canned, drained, rinsed* (FDC 173801) is ≈ 138 kcal, 7.0 g protein, 22.9 g carbs, 2.5 g fat per 100 g; drained but not rinsed (FDC 173800) is ≈ 139 kcal. The database entry (100 / 5 / 16.7 / 1.7) is about 28% low for the drained, rinsed state the recipes use.
+  - Its ½ cup = 120 g serving is also heavy: USDA puts 1 cup drained at ≈ 152 g.
+  - The entry predates this branch and the food diary shares it, so it is left unchanged here and recommended as a separate fix.
+  - These figures come from sources citing FDC; the FDC site itself couldn't be reached from the test environment.
+- **Avoid list:** a word that matched a Food-mode kitchen ingredient ("rice", "tomatoes") was stored as that ingredient's id and blocked only plan items with the same nutrition id.
+  - So avoiding Rice blocked none of the 11 rice dishes, and avoiding Tomatoes missed canned tomatoes, paste, marinara and salsa.
+  - Fixed: kitchen picks are now also matched by name, like typed words.
+  - Exceptions keep "potatoes" from blocking sweet potatoes, and "pasta" from blocking marinara ("pasta sauce").
+- **Grocery list end to end:** checked in the browser. With leftovers on, mark an item owned, swap so it needs more, tick an item, swap again, remove an item, swap it away and back, then swap so it needs more.
+  - Each step shows the right quantity and tick state, and the state survives a reload.
+  - A returned or short row shows the full new total, with a "needs more" note, not the difference.
+- **forge-v24:** checked on a fresh install, and on updates from forge-v22 (main) and forge-v23 (first branch commit).
+  - All 41 shell assets are cached fresh, and the old cache is removed.
+  - Workouts, food log, custom foods, saved meals, custom exercises, kitchen and avoid lists, and the saved plan with its ticks are byte-identical after the update, offline.

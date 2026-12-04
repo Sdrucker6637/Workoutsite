@@ -37,7 +37,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     await page.goto(URL);
     ok(await swReady(page), 'service worker installed and controlling the page');
     const caches = await page.evaluate(() => caches.keys());
-    ok(caches.includes('forge-v24'), 'app cache forge-v23 created: ' + caches.join(', '));
+    ok(caches.includes('forge-v24'), 'app cache forge-v24 created: ' + caches.join(', '));
     const cached = await page.evaluate(async () => (await (await caches.open('forge-v24')).keys()).map((r) => new URL(r.url).pathname));
     ok(['/js/ingredients.js', '/js/meals.js', '/js/achievements.js', '/js/views-meals.js', '/js/feedback.js', '/js/health.js', '/js/views-health.js', '/js/recipes.js', '/js/planner.js', '/js/views-plan.js', '/index.html'].every((p) => cached.includes(p)), 'new scripts are in the cache');
     await ctx.setOffline(true);
@@ -98,7 +98,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
       await page.waitForTimeout(200);
     }
     const keys = await page.evaluate(() => caches.keys());
-    ok(keys.includes('forge-v24') && !keys.includes('forge-v10'), 'update installs forge-v23 and removes the old cache: ' + keys.join(', '));
+    ok(keys.includes('forge-v24') && !keys.includes('forge-v10'), 'update installs forge-v24 and removes the old cache: ' + keys.join(', '));
     const idx = await page.evaluate(async () => (await (await (await caches.open('forge-v24')).match('./index.html')).text()));
     ok(idx.includes('js/meals.js') && idx.includes('js/views-meals.js'), 'the new cache holds the NEW index.html (not a stale copy from the HTTP cache)');
     // Normal use right after the deploy: the shell is refreshed in the background on every load

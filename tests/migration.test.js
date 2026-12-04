@@ -217,7 +217,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     await np.evaluate((raw) => { WT.flush = WT.save = () => {}; localStorage.clear(); localStorage.setItem('wt.data.v1', raw); }, prevData.raw);
     await np.reload(); await np.waitForTimeout(1200);
     const up = await np.evaluate(() => JSON.parse(JSON.stringify(WT.db)));
-    ok(up.meals.schema === 2, 'meal store upgraded to schema 2');
+    ok(up.meals.schema === 3, 'meal store upgraded to the current schema (3: weekly plan)');
     ok(JSON.stringify(up.history) === JSON.stringify(prev.history) && JSON.stringify(up.nutrition.entries) === JSON.stringify(prev.nutrition.entries) && JSON.stringify(up.achievements) === JSON.stringify(prev.achievements), 'workouts, runs, food diary and achievements untouched');
     const cod = up.meals.custom.find((x) => x.name === 'Cod');
     const kb = up.meals.custom.find((x) => x.name === 'Turkey kielbasa');
@@ -241,7 +241,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
     // The previous release's backup restores into the new version
     await np.evaluate((b) => { WT.resetAll(); WT.importData(b, 'replace'); }, prevData.backup);
     const rb = await np.evaluate(() => JSON.parse(JSON.stringify(WT.db)));
-    ok(rb.meals.schema === 2 && rb.meals.custom.find((x) => x.name === 'Cod').macros.p === 26 && rb.meals.favorites.length === 1 && rb.history.length === prev.history.length, 'a backup from the previous release restores and upgrades');
+    ok(rb.meals.schema === 3 && rb.meals.custom.find((x) => x.name === 'Cod').macros.p === 26 && rb.meals.favorites.length === 1 && rb.history.length === prev.history.length, 'a backup from the previous release restores and upgrades');
     await nctx.close();
   }
 

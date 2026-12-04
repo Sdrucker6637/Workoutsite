@@ -358,6 +358,13 @@ section('9. Audit regressions: restrictions at the ingredient level, typed items
   const pep = blockedBy(['pepper']);
   ok(pep.includes('chicken-fajitas') && !pep.includes('garlic-butter-steak-bites') && pep.length < 15, `"pepper" means bell peppers, not the salt & pepper in every recipe (${pep.length} blocked)`);
   ok(blockedBy(['black pepper']).length > 30, 'but "black pepper" does block seasoned recipes');
+  ok(blockedBy(['chicken broth']).length < blockedBy(['broth']).length && !blockedBy(['chicken broth']).includes('lentil-vegetable-soup') && blockedBy(['vegetable broth']).includes('lentil-vegetable-soup'), 'chicken broth and vegetable broth are told apart');
+  const fromKitchen = (id) => { fresh(); st().prefs.disliked = [id]; return WT.PLAN_RECIPES.filter((r) => P.blockReason(r)); };
+  const uses = (rs, g) => WT.PLAN_RECIPES.filter((r) => r.ing.some(([x]) => x === g)).every((r) => rs.includes(r));
+  ok(uses(fromKitchen('rice'), 'rice') && fromKitchen('rice').length >= 5, 'avoiding Rice picked from the kitchen list blocks the plan’s rice dishes');
+  ok(['canned-tomatoes', 'tomato-paste', 'marinara'].every((g) => uses(fromKitchen('tomato'), g)), 'and avoiding Tomatoes covers canned tomatoes, paste and marinara');
+  ok(!fromKitchen('potato').some((r) => r.ing.some(([g]) => g === 'sweet-potato') && !r.ing.some(([g]) => g === 'potato' || g === 'potato-starch')) && P.blockReason({ ing: [['marinara', 1, 'jar']] }) === null, 'without knocking out sweet potatoes for "potatoes" or marinara for "pasta"');
+  fresh(); st().prefs.disliked = ['pasta']; ok(P.blockReason({ ing: [['marinara', 1, 'jar']] }) === null, 'pasta ≠ pasta sauce');
   const meatTag = (r) => r.ing.some(([g]) => ['meat', 'poultry', 'fish', 'shellfish'].some((t) => WT.ING.get(P.item(g).nut) && (WT.ING.get(P.item(g).nut).tags || []).concat(P.item(g).tags || []).includes(t)));
   fresh(); st().prefs.diets = ['vegetarian'];
   const veg = WT.PLAN_RECIPES.filter((r) => !P.blockReason(r));

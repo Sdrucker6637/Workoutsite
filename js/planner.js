@@ -165,6 +165,9 @@
   // and broader words (sirloin → beef, cheddar → cheese, shrimp → prawn). Salt & pepper and chili flakes match only
   // their own names, so avoiding "pepper" (bell peppers) doesn't knock out every recipe that is seasoned.
   const EXACT_ONLY = new Set(['salt-pepper', 'red-pepper-flakes']);
+  // Broader words an item's own name contains that shouldn't knock it out: avoiding potatoes isn't avoiding sweet potatoes,
+  // nor is avoiding pasta avoiding the jar of sauce ("pasta sauce").
+  const NOT_FOR = { 'sweet-potato': ['potato'], marinara: ['pasta', 'spaghetti'] };
   const AVOID_NAMES = new Map();
   function avoidNames(it) {
     if (!AVOID_NAMES.has(it.id)) AVOID_NAMES.set(it.id, [it.name, it.name.replace(/\s*\(.*\)\s*/g, ' ')].concat(it.a || [], it.kw || []).map((n) => ' ' + ING.singAll(n) + ' '));
@@ -174,6 +177,7 @@
     if (tags.includes(word)) return true;
     const names = avoidNames(it);
     if (EXACT_ONLY.has(it.id)) return names.includes(' ' + word + ' ');
+    if ((NOT_FOR[it.id] || []).includes(word)) return false;
     return names.some((n) => n.includes(' ' + word + ' '));
   }
   P.recipeTags = (r) => [...new Set(r.ing.flatMap(([gid]) => (CAT.get(gid) ? itemTags(CAT.get(gid)) : [])))];
@@ -182,7 +186,10 @@
     const st = S();
     const pr = st.prefs;
     const no = blockedTags();
-    const avoid = (pr.dislikedText || []).map((w) => ING.singAll(w)).filter(Boolean);
+    // Something picked from the kitchen list ("Rice", "Tomatoes") is avoided by name as well as by its own food id, so it
+    // also covers the plan's other forms of it (dry rice, canned tomatoes, marinara) just as typing the word does.
+    const kitchenNames = (pr.disliked || []).map((id) => (M.get(id) || {}).name || '');
+    const avoid = (pr.dislikedText || []).concat(kitchenNames).map((w) => ING.singAll(w)).filter(Boolean);
     for (const [gid] of r.ing) {
       const it = CAT.get(gid);
       if (!it) continue;
