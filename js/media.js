@@ -46,6 +46,7 @@
     'bb-bench-press': ['ek', '0042', 2], // Bench Press: Barbell
     'bb-curl': ['ek', '0211', 2], // Biceps Curl: Barbell
     'bb-incline-press': ['ek', '0043', 2], // Bench Press: Barbell (Incline)
+    'bb-decline-press': ['ek', '0051', 2], // Bench Press: Barbell (Decline) — head below the hips, legs hooked
     'bench-dip': ['ek', '0162', 2], // Bench Dips
     'bicycle-crunch': ['ek', '0284', 2], // Air Bike
     'cable-crossover-bench': ['ek', '0057', 2], // Flat Bench Cable Flys
@@ -63,7 +64,6 @@
     'close-grip-pulldown': ['ek', '0096', 2], // Pull Down: V Bar
     'concentration-curl': ['ek', '0220', 2], // Concentration Curls with Dumbbell
     'cross-body-hammer': ['ek', '0221', 2], // Cross Body Hammer Curl with Dumbbell
-    'crunch': ['ek', '0291', 2], // Crunches
     'db-bench-press': ['ek', '0055', 2], // Bench Press: Dumbbell
     'db-curl': ['ek', '0224', 2], // Biceps Curl: Dumbbell
     'db-decline-fly': ['ek', '0053', 2], // Decline Dumbbell Fly's
@@ -108,7 +108,6 @@
     'seated-cable-row': ['ek', '0025', 2], // Seated Cable Rows
     'side-plank': ['ek', '0113', 2], // Side Plank
     'single-arm-pushdown': ['ek', '0166', 2], // Single-Arm Triceps Pushdown: Cable
-    'sissy-squat': ['ek', '0158', 2], // Weighted Sissy Squat with Weight Plate
     'spider-curl': ['ek', '0225', 2], // Prone Incline Biceps Curl with Dumbbell
     'straight-arm-pulldown': ['ek', '0092', 2], // Straight Arm Push Down
     'superman-hold': ['ek', '0105', 2], // Supermans
@@ -154,7 +153,6 @@
     'jumping-jacks': ['wg', 'jumping-jack', 3], // Jumping Jack
     'kb-swing': ['wg', 'kettlebell-swing', 3], // Kettlebell Swing
     'kroc-row': ['wg', 'one-arm-dumbbell-row', 3], // One-Arm Dumbbell Row
-    'lat-pulldown': ['wg', 'wide-grip-lat-pulldown', 3], // Wide-Grip Lat Pulldown
     'lateral-lunge': ['wg', 'dumbbell-lateral-lunge', 3], // Dumbbell Lateral Lunge
     'machine-shoulder-press': ['wg', 'machine-shoulder-press', 3], // Machine Shoulder Press
     'mountain-climber': ['wg', 'mountain-climber', 3], // Mountain Climber
@@ -167,7 +165,6 @@
     'pullup-negative': ['wg', 'negative-pull-up', 3], // Negative Pull-up
     'rowing-machine': ['wg', 'rowing', 3], // Rowing
     'single-arm-cable-row': ['wg', 'single-arm-cable-row', 3], // Single-Arm Cable Row
-    'single-leg-calf-raise': ['wg', 'single-leg-calf-raise', 3], // Single-Leg Calf Raise
     'single-leg-glute-bridge': ['wg', 'single-leg-glute-bridge', 3], // Single-Leg Glute Bridge
     'single-leg-rdl': ['wg', 'single-leg-romanian-deadlift', 3], // Single-Leg Romanian Deadlift
     'skater-jumps': ['wg', 'skater-hop', 3], // Skater Hop
@@ -219,6 +216,25 @@
     'seated-db-calf-raise': ['oei', 'seated-calf-raise', 2], // Seated Calf Raise
     'slider-leg-curl': ['oei', 'sliding-hamstring-curl', 2], // Sliding Hamstring Curl
     'suitcase-carry': ['oei', 'suitcase-carry', 2], // Suitcase Carry
+    // Added in the library audit (each frame reviewed against the exercise's cue, equipment and position)
+    'crunch': ['oei', 'crunches', 2], // Crunch on the floor (replaces Everkinetic 0291: calves up on a bench)
+    'sissy-squat': ['oei', 'sissy-squat', 2], // Bodyweight sissy squat on the toes (replaces Everkinetic 0158: a supported plate squat)
+    'lat-pulldown': ['oei', 'lat-pulldown', 2], // Lat Pulldown (was sharing the Wide-Grip Lat Pulldown drawing)
+    'reverse-snow-angel': ['oei', 'reverse-snow-angels', 2], // Reverse Snow Angels (no plates)
+    'prone-ytw': ['oei', 'prone-y-t-w', 3], // Prone Y, T and W raises: the raised frame of each, in order
+    'prone-floor-pulldown': ['oei', 'superman-pulldown', 2], // Superman (prone) Pulldown
+    'reverse-plank': ['oei', 'reverse-plank', 1], // Reverse Plank (hold)
+    'sphinx-pushup': ['oei', 'sphinx-push-up', 2], // Sphinx Push-Up
+    'reverse-lunge': ['oei', 'reverse-lunge', 2], // Reverse Lunge (bodyweight)
+    'jump-lunge': ['oei', 'jump-lunge', 2], // Jump Lunge
+    'bridge-walkout': ['oei', 'hamstring-walkout', 2], // Hamstring (glute bridge) Walkout
+    'broad-jump': ['oei', 'broad-jump', 2], // Broad Jump
+    'v-up': ['oei', 'v-up', 2], // V-Up
+    'flutter-kick': ['oei', 'flutter-kicks', 2], // Flutter Kick, lying flat
+    'windshield-wiper': ['oei', 'windshield-wipers', 2], // Lying Windshield Wipers
+    'bear-plank': ['oei', 'bear-plank', 1], // Bear Plank (hold, knees hovering)
+    'situp': ['oei', 'sit-up', 2], // Sit-Up (arms crossed)
+    'tuck-jump': ['oei', 'tuck-jump', 2], // Tuck Jump
     // ── RepDB (free tier)
     'db-front-squat': ['rdb', 'dumbbell-front-squat', 2], // Dumbbell Front Squat
     'db-snatch': ['rdb', 'dumbbell-snatch', 2], // Dumbbell Snatch (one rep of the alternating snatch)
@@ -229,11 +245,24 @@
     'seated-lateral-raise': ['rdb', 'seated-dumbbell-lateral-raise', 2], // Seated Dumbbell Lateral Raise
     'single-arm-pulldown': ['rdb', 'one-arm-lat-pulldown', 2], // One-Arm Lat Pulldown
     'wide-cable-row': ['rdb', 'wide-grip-seated-cable-row', 2], // Wide-Grip Seated Cable Row
+    // Added in the library audit
+    'single-leg-calf-raise': ['rdb', 'single-leg-calf-raise', 2], // On the floor, hand on a rail (replaces WG: on a raised stand)
+    'calf-raise': ['rdb', 'bodyweight-calf-raise', 2], // Bodyweight Calf Raise on the floor
+    'spiderman-pushup': ['rdb', 'spiderman-push-up', 2], // Spiderman Push-Up
+    'pseudo-planche-pushup': ['rdb', 'pseudo-planche-push-ups', 2], // Pseudo-Planche Push-Up
+    'planche-lean': ['rdb', 'planche-lean-floor', 1], // Planche Lean (single pose)
+    'freestanding-handstand': ['rdb', 'handstand-hold', 1], // Handstand Hold, free-standing (single pose)
+    'floor-dip': ['rdb', 'crab-dips', 2], // Crab Dips (knees bent)
+    'split-squat': ['rdb', 'split-squat', 2], // Split Squat (bodyweight)
+    'walking-lunge': ['rdb', 'walking-lunge', 2], // Walking Lunge (bodyweight)
+    'shrimp-squat': ['rdb', 'shrimp-squat', 2], // Shrimp Squat
+    'side-lying-adduction': ['rdb', 'side-lying-hip-adduction', 2], // Side-Lying Hip Adduction (bottom leg lifts)
   };
 
   // Demonstrations of a specific variation (exercise id ~ modification id), shown when that variation is chosen.
   const VAR_MAP = {
     'pushup~knees': ['wg', 'knee-push-up', 3], // Knee Push-up
+    'floor-dip~straight-legs': ['rdb', 'reverse-plank-dips', 2], // Floor dip with straight legs (RepDB "reverse plank dips")
   };
 
   WT.MEDIA = {

@@ -86,7 +86,6 @@ Each Forge exercise below was compared by eye against all three frames. A drawin
 | Jumping Jacks | `jumping-jacks` | `jumping-jack` | 3 |
 | Kettlebell Swing | `kb-swing` | `kettlebell-swing` | 3 |
 | Kroc Row (High-Rep DB Row) | `kroc-row` | `one-arm-dumbbell-row` | 3 |
-| Lat Pulldown | `lat-pulldown` | `wide-grip-lat-pulldown` | 3 |
 | Machine Shoulder Press | `machine-shoulder-press` | `machine-shoulder-press` | 3 |
 | Mountain Climber | `mountain-climber` | `mountain-climber` | 3 |
 | Nordic Hamstring Curl | `nordic-curl` | `nordic-hamstring-curl` | 3 |
@@ -100,7 +99,6 @@ Each Forge exercise below was compared by eye against all three frames. A drawin
 | Rowing Machine | `rowing-machine` | `rowing` | 3 |
 | Seated Dumbbell Shoulder Press | `db-shoulder-press` | `seated-dumbbell-press` | 3 |
 | Single-Arm Cable Row | `single-arm-cable-row` | `single-arm-cable-row` | 3 |
-| Single-Leg Calf Raise | `single-leg-calf-raise` | `single-leg-calf-raise` | 3 |
 | Single-Leg Dumbbell RDL | `single-leg-rdl` | `single-leg-romanian-deadlift` | 3 |
 | Single-Leg Glute Bridge | `single-leg-glute-bridge` | `single-leg-glute-bridge` | 3 |
 | Skater Jumps | `skater-jumps` | `skater-hop` | 3 |

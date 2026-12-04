@@ -79,7 +79,8 @@
   X('chest-dip', 'Chest Dip', 'chest', 'triceps front-delts', 'dip', 'c', 'dip', 2, 'hrb', '6-12', 120, 'bwl', 'lower-chest', { cue: 'Lean forward ~30° and let elbows flare slightly to bias the lower chest.' });
   X('mb-chest-pass', 'Medicine Ball Chest Pass', 'chest', 'triceps front-delts', 'mb', 'c', 'plyo', 1, 'r', '8-12', 60, 'mb', 'power');
   X('bb-bench-press', 'Barbell Bench Press', 'chest', 'front-delts triceps', 'bb bench', 'c', 'h-push', 2, 'hr', '5-8', 150, 'bb', '');
-  X('bb-incline-press', 'Incline Barbell Press', 'chest', 'front-delts triceps', 'bb bench', 'c', 'incline-push', 2, 'hr', '6-10', 150, 'bb', 'upper-chest');
+  X('bb-incline-press', 'Incline Barbell Bench Press', 'chest', 'front-delts triceps', 'bb bench', 'c', 'incline-push', 2, 'hr', '6-10', 150, 'bb', 'upper-chest');
+  X('bb-decline-press', 'Decline Barbell Bench Press', 'chest', 'triceps front-delts', 'bb bench', 'c', 'decline-push', 2, 'hr', '6-10', 150, 'bb', 'lower-chest', { cue: 'Decline bench with the legs hooked, head lower than the hips. Grip a little wider than the shoulders and lower the bar to the lower chest. Use a rack and a spotter: the bar is hard to dump safely at this angle.' });
   X('machine-chest-press', 'Machine Chest Press', 'chest', 'triceps front-delts', 'machine', 'c', 'h-push', 1, 'hrb', '8-12', 90, 'machine', '');
   X('pec-deck', 'Pec Deck', 'chest', 'front-delts', 'machine', 'i', 'fly', 1, 'rb', '12-15', 60, 'machine', '');
   X('reverse-grip-db-press', 'Reverse-Grip Dumbbell Bench Press', 'chest', 'front-delts triceps', 'db bench', 'c', 'incline-push', 2, 'r', '8-12', 90, 'db', 'upper-chest reverse-grip-press');
@@ -100,16 +101,16 @@
   X('db-row', 'One-Arm Dumbbell Row', 'lats', 'upper-back biceps rear-delts', 'db bench', 'c', 'h-pull', 1, 'hr', '8-12', 90, 'db', 'staple');
   X('chest-supported-row', 'Chest-Supported Dumbbell Row', 'upper-back', 'rear-delts lats biceps', 'db bench', 'c', 'h-pull', 1, 'hrb', '8-12', 90, 'db', '', { cue: 'Lie face-down on an incline bench — zero lower-back load.' });
   X('db-bent-row', 'Bent-Over Dumbbell Row', 'upper-back', 'lats biceps lower-back', 'db', 'c', 'h-pull', 2, 'hr', '8-12', 90, 'db', 'spinal-load');
-  X('kroc-row', 'Kroc Row (High-Rep DB Row)', 'lats', 'upper-back forearms biceps', 'db bench', 'c', 'h-pull', 2, 'b', '15-20', 90, 'db', '');
+  X('kroc-row', 'Kroc Row (High-Rep Dumbbell Row)', 'lats', 'upper-back forearms biceps', 'db bench', 'c', 'h-pull', 2, 'b', '15-20', 90, 'db', '');
   X('renegade-row', 'Renegade Row', 'upper-back', 'abs lats obliques', 'db', 'c', 'h-pull', 3, 'r', '6-10', 75, 'db', '');
   X('inverted-row', 'Inverted Row', 'upper-back', 'lats biceps rear-delts', 'rings', 'c', 'h-pull', 1, 'rb', '8-15', 60, 'bw', '');
   X('db-shrug', 'Dumbbell Shrug', 'traps', 'forearms', 'db', 'i', 'shrug', 1, 'hrb', '10-15', 60, 'db', '');
   X('cable-shrug', 'Cable Shrug', 'traps', 'forearms', 'cable', 'i', 'shrug', 1, 'rb', '12-15', 60, 'cable', '');
   X('bb-row', 'Barbell Row', 'upper-back', 'lats biceps lower-back', 'bb', 'c', 'h-pull', 2, 'hr', '6-10', 120, 'bb', 'spinal-load');
   X('deadlift', 'Conventional Deadlift', 'hamstrings', 'glutes lower-back upper-back forearms', 'bb', 'c', 'hinge', 2, 'hr', '3-6', 180, 'bb', 'deadlift spinal-load');
-  X('romanian-deadlift', 'Romanian Deadlift (Barbell)', 'hamstrings', 'glutes lower-back', 'bb', 'c', 'hinge', 2, 'hr', '6-10', 150, 'bb', 'rdl spinal-load');
+  X('romanian-deadlift', 'Barbell Romanian Deadlift', 'hamstrings', 'glutes lower-back', 'bb', 'c', 'hinge', 2, 'hr', '6-10', 150, 'bb', 'rdl spinal-load');
   X('db-rdl', 'Dumbbell Romanian Deadlift', 'hamstrings', 'glutes lower-back', 'db', 'c', 'hinge', 1, 'hr', '8-12', 120, 'db', 'rdl spinal-load');
-  X('single-leg-rdl', 'Single-Leg Dumbbell RDL', 'hamstrings', 'glutes lower-back', 'db', 'c', 'hinge', 2, 'r', '8-12', 75, 'db', 'rdl');
+  X('single-leg-rdl', 'Single-Leg Dumbbell Romanian Deadlift', 'hamstrings', 'glutes lower-back', 'db', 'c', 'hinge', 2, 'r', '8-12', 75, 'db', 'rdl');
   X('back-extension', 'Back Extension', 'lower-back', 'glutes hamstrings', 'machine', 'i', 'hinge', 1, 'r', '12-15', 60, 'bwl', 'spinal-load');
   X('superman-hold', 'Superman Hold', 'lower-back', 'glutes', 'bw', 'i', 'anti-ext', 1, 'rb', '20-40', 45, 'time', '');
   X('bird-dog', 'Bird Dog', 'lower-back', 'abs glutes', 'bw', 'i', 'anti-rot', 1, 'r', '8-12', 45, 'bw', 'back-friendly');
@@ -230,7 +231,7 @@
   X('cable-woodchop', 'Cable Woodchopper', 'obliques', 'abs', 'cable', 'i', 'rotation', 1, 'r', '10-12', 45, 'cable', 'love-handles');
   X('pallof-press', 'Pallof Press', 'obliques', 'abs', 'cable', 'i', 'anti-rot', 1, 'r', '10-12', 45, 'cable', 'back-friendly');
   X('mb-russian-twist', 'Medicine Ball Russian Twist', 'obliques', 'abs', 'mb', 'i', 'rotation', 1, 'rb', '16-24', 45, 'mb', 'love-handles');
-  X('mb-rotational-toss', 'Medicine Ball Rotational Wall Toss', 'obliques', 'abs', 'mb', 'i', 'rotation', 2, 'r', '8-12', 45, 'mb', 'power');
+  X('mb-rotational-toss', 'Medicine Ball Rotational Wall Toss', 'obliques', 'abs', 'mb wall', 'i', 'rotation', 2, 'r', '8-12', 45, 'mb', 'power');
   X('bicycle-crunch', 'Bicycle Crunch', 'obliques', 'abs', 'bw', 'i', 'rotation', 1, 'b', '20-30', 30, 'bw', 'love-handles');
   X('heel-taps', 'Heel Taps', 'obliques', 'abs', 'bw', 'i', 'lateral-flex', 1, 'b', '20-30', 30, 'bw', '');
   X('db-side-bend', 'Dumbbell Side Bend', 'obliques', 'abs', 'db', 'i', 'lateral-flex', 1, 'r', '12-15', 45, 'db', '');
@@ -252,7 +253,7 @@
   X('skater-jumps', 'Skater Jumps', 'cardio', 'glutes quads', 'bw', 'k', 'conditioning', 2, 'rb', '16-24', 45, 'bw', 'conditioning');
   X('bear-crawl', 'Bear Crawl', 'cardio', 'abs front-delts quads', 'bw', 'k', 'conditioning', 1, 'r', '30-45', 45, 'time', 'conditioning');
   X('db-thruster', 'Dumbbell Thruster', 'quads', 'front-delts glutes triceps cardio', 'db', 'k', 'conditioning', 2, 'rb', '10-12', 60, 'db', 'conditioning');
-  X('mb-wall-ball', 'Medicine Ball Wall Ball', 'quads', 'front-delts glutes cardio', 'mb', 'k', 'conditioning', 1, 'rb', '12-20', 45, 'mb', 'conditioning');
+  X('mb-wall-ball', 'Medicine Ball Wall Ball', 'quads', 'front-delts glutes cardio', 'mb wall', 'k', 'conditioning', 1, 'rb', '12-20', 45, 'mb', 'conditioning');
   X('db-snatch', 'Alternating Dumbbell Snatch', 'cardio', 'glutes front-delts upper-back', 'db', 'k', 'conditioning', 3, 'r', '10-16', 60, 'db', 'conditioning');
   X('squat-thrust', 'Squat Thrust', 'cardio', 'quads abs', 'bw', 'k', 'conditioning', 1, 'rb', '12-20', 45, 'bw', 'conditioning');
 

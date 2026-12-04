@@ -43,7 +43,7 @@ A quiet, precise interface in the spirit of Apple, Linear and Things: generous w
 | **Selection logic** | Slot templates per workout type (for example, full body = squat + chest press + back pull + hips + arms + core). Exercises are scored on goal emphasis (lower chest, arm size, obliques), priority muscles, favorites, weekly volume shortfall per muscle, fatigue from the last 48 hours, overlap within the workout, recency and difficulty. Heavy work goes to compound lifts, burnouts go to finishers, and supersets pair non-competing muscles. |
 | **Active workout** | A set table with *previous*, weight, reps and ✓ columns. Blank fields fall back to last time's numbers. Supports per-set weights, adding/removing sets, skipping, replacing, reordering, notes and an effort rating. A rest timer starts on its own (with sound and vibration) and is superset-aware. |
 | **Progressive overload** | Uses your recorded sets (double progression). For example, 30 lb × 10, 10, 9 gives "Maintain 30 lb — aim for 10, 10, 10". All sets at the top of the range → add weight (+5 lb upper-body dumbbell or +2.5 if you have micro-plates, +5–10 lb lower body, snapped to dumbbells you own). Within range → add reps. Missed reps once → hold; missed twice → drop about 10%. Long layoffs restart conservatively. Bodyweight lifts get more reps, added load or a harder variation. **Weights only change when you tap Apply.** Every recommendation explains why. |
-| **Library** | 244 exercises (90 need no equipment at all), each with muscles, equipment, category, movement pattern, difficulty, sets, reps, rest, intensity class and a video link. Search, filters, favorites, exclusions, custom exercises and editing are supported. |
+| **Library** | 245 exercises (90 need no equipment at all), each with muscles, equipment, category, movement pattern, difficulty, sets, reps, rest, intensity class and a video link. Search, filters, favorites, exclusions, custom exercises and editing are supported. |
 | **Plan customisation** | Before you start: drag any exercise (or a whole superset) by its handle to reorder — or focus the handle and use the arrow keys, or *Move up / down* in the row menu. Tap a *Superset* label to separate it (each exercise keeps its sets, reps and intensity and gets its own rest back) or swap who goes first; *Superset with…* pairs any two exercises by hand. Your order and supersets carry into the workout, history and *Repeat*; re-rolling intensities keeps them. |
 | **Bodyweight & variations** | *Equipment → None* on Generate builds a workout that needs only your body and the floor (no bar, bench, wall, towel or band). Exercises have **modifications** (same exercise: knee, reduced-range, slow-negative, knuckle, tempo…) and **progressions** (the next exercise down or up, e.g. Push-Up → Archer → One-Arm). Pick either from the variation tag or the row menu, before or during a workout. The variation is shown on the plan, the workout and history, kept on Repeat, and tracked separately for progression — with “top of range on knee push-ups → try the next variation”. Beginners start on an easier modification of harder exercises; nobody is moved to an advanced one unprompted. |
 | **Learns from your notes** | Notes on exercises (during a workout or from an exercise's detail sheet) and workout notes are read locally — no AI service — and shape future plans. “Push-ups are tough on my wrists” → wrist-loading moves are left out and **one** wrist-friendly modification (e.g. push-ups on knuckles) is offered per workout as a labelled *trial*; after its last set Forge asks how your wrists felt. *Fine* makes it a regular option (also for related push-ups, at most two per workout); *Not good* rules it out. You can also mark modifications as working or not in the variation sheet, or say so in a note (“knuckle push-ups are fine on my wrists”). Other joints work the same way, except that only demanding exercises (advanced, jumping) are left out — partial-range squats are the knee trial. Substitutes come from the same slot, so muscle coverage stays. “Too hard” / “too easy” → one step easier / harder variation (or the neighbouring progression). “Love these” → chosen more; “hate lunges” → not suggested. Temporary notes (“knee a bit sore today”) fade in about a week; ongoing ones (“always”, “old injury”) last; a later note (“wrists feel fine now”) overrides an earlier one. The plan lists every adjustment; *Settings → Learned from notes* shows what Forge has learned and lets you forget any of it. |
@@ -68,14 +68,14 @@ A quiet, precise interface in the spirit of Apple, Linear and Things: generous w
 - **Favorites:** Sissy Squat and Pull-Up. The generator prefers them.
 
 ### Exercise demonstrations
-185 of the 244 built-in exercises show a demonstration (16 bodyweight exercises and Medicine Ball Russian Twist were added later from the same Workout Guide package; the push-up's knee variation has its own drawing) in the plan, the active workout, the library, exercise details and when swapping. Each one was matched to its exercise by hand and checked visually. Exercises without an exact match show a placeholder. The demonstrations come from four licensed sources, each bundled under `media/` with its license text and attribution:
+211 of the 245 built-in exercises show a demonstration (the push-up's knee variation and the floor dip's straight-leg variation have their own drawings) in the plan, the active workout, the library, exercise details and when swapping. Each one was matched to its exercise by hand and checked visually. Exercises without an exact match show a placeholder. The demonstrations come from four licensed sources, each bundled under `media/` with its license text and attribution:
 
 | Source | License | Exercises |
 |---|---|---|
-| [Everkinetic](https://github.com/everkinetic/data) (Greg Priday & contributors) | CC BY-SA 4.0 | 75 |
-| [Workout Guide](https://github.com/bryllim/workout-guide) (Bryl Lim, partly adapted from Everkinetic) | CC BY-SA 4.0 | 79 |
-| [Open Exercise Illustrations](https://github.com/hitmanrepo/open-exercise-illustrations) (AI-generated, each frame reviewed) | CC0 1.0 | 22 |
-| [RepDB free dataset](https://github.com/RepDB/exercise-dataset) (AI-generated, each frame reviewed) | RepDB Free Tier License: in-app use with attribution; not for reuse outside Forge | 9 |
+| [Everkinetic](https://github.com/everkinetic/data) (Greg Priday & contributors) | CC BY-SA 4.0 | 74 |
+| [Workout Guide](https://github.com/bryllim/workout-guide) (Bryl Lim, partly adapted from Everkinetic) | CC BY-SA 4.0 | 77 |
+| [Open Exercise Illustrations](https://github.com/hitmanrepo/open-exercise-illustrations) (AI-generated, each frame reviewed) | CC0 1.0 | 40 |
+| [RepDB free dataset](https://github.com/RepDB/exercise-dataset) (AI-generated, each frame reviewed) | RepDB Free Tier License: in-app use with attribution; not for reuse outside Forge | 20 |
 
 Exercise data by [RepDB](https://repdb.co).
 
@@ -503,6 +503,8 @@ node tests/v6.test.js                               # v6 in the browser: navigat
 node tests/migration.test.js                        # builds realistic data with the previous version (worktree of 5d64e76 on :8766) and upgrades / restores it
 node tests/offline.test.js                          # service worker: fresh install offline, and updating an installed v5 copy (serves its own files)
 node tests/learning.test.js                         # bodyweight library, variations, plan editing, note parsing (+ tests/note-phrasings.json), trials, joints, allocation, quality, demos
+node tests/library.test.js                          # library audit: unique names, valid muscles / equipment, flat / incline / decline bench, demo files decode,
+                                                    #   no drawing shared by different movements, rejected drawings stay out, generation, swaps, old workouts
 node tests/customize.test.js                        # browser: reorder (drag + keys), supersets, variations, no-equipment plans, notes → next plan, history
 node tests/body.test.js                             # Apple Health: parsing, dedupe, incremental + failed sync (mocked), averages, trends, every
                                                     #   scenario, generator/progression changes, closed-loop conditioning / volume / balance checks
@@ -522,7 +524,7 @@ The end-to-end test generates every workout type, swaps exercises, logs a full s
 ```
 index.html            app shell
 css/app.css           design system (dark/light), responsive layout
-js/exercises.js       exercise database (244): muscles, equipment, cues, modifications, progressions, joint demands
+js/exercises.js       exercise database (245): muscles, equipment, cues, modifications, progressions, joint demands
 js/feedback.js        learning from notes: parsing, decay, preferences, variation choice
 js/core.js            taxonomy, default profile, storage, import/export
 js/engine.js          history queries, progression, generator, stats

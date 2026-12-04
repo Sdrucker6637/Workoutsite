@@ -13,7 +13,7 @@ These frames come from the RepDB free public dataset: <https://github.com/RepDB/
 |---|---|
 | 1. In-app use | The images are used only as exercise demonstrations inside Forge. |
 | 2. Attribution | The visible link "Exercise data by RepDB (repdb.co)" appears under every RepDB demonstration and in Settings → About. It is also at the top of this file and in the project README. |
-| 3. No redistribution as a dataset | Only the 15 frames Forge displays are included, as app assets. **They are not offered for reuse.** If you fork Forge, these files stay under RepDB's license, not Forge's license or the CC licenses of the other folders. To build something else, take the images from RepDB directly. |
+| 3. No redistribution as a dataset | Only the 37 frames Forge displays are included, as app assets. **They are not offered for reuse.** If you fork Forge, these files stay under RepDB's license, not Forge's license or the CC licenses of the other folders. To build something else, take the images from RepDB directly. |
 | 4. Modifications | The frames were resized from 512 px to 400 px and re-encoded as WebP. In the dark theme they are dimmed with a CSS brightness filter. Upscaling and background removal were not done. |
 | 5. No generative-AI derivation | The images were not used as input to any generative model. |
 | 6. Premium samples | Nothing from `premium-samples/` or any paid tier is used. |
@@ -46,5 +46,17 @@ RepDB's images are AI-generated, so every frame was inspected for:
 | Alternating Dumbbell Snatch | `db-snatch` | `dumbbell-snatch` | start, peak | One rep of the snatch; Forge's version alternates arms each rep. |
 | Outdoor Run | `outdoor-run` | `running` | single pose | A runner on open ground, with no treadmill. |
 | Run Intervals | `interval-run` | `running` | single pose | The same running movement; only the pacing differs. |
+| Single-Leg Calf Raise | `single-leg-calf-raise` | `single-leg-calf-raise` | start, peak | On the floor, one hand on a rail for balance, as Forge's cue says. |
+| Calf Raise | `calf-raise` | `bodyweight-calf-raise` | start, peak | Both feet on the floor, no step and no weights. |
+| Spiderman Push-Up | `spiderman-pushup` | `spiderman-push-up` | start, peak | Knee comes out to the elbow at the bottom. |
+| Pseudo-Planche Push-Up | `pseudo-planche-pushup` | `pseudo-planche-push-ups` | start, peak | Hands by the lower ribs and shoulders forward of the hands at the bottom. Fingers point forward rather than out. |
+| Planche Lean | `planche-lean` | `planche-lean-floor` | single pose | Arms locked, shoulders past the hands. |
+| Freestanding Handstand Hold | `freestanding-handstand` | `handstand-hold` | single pose | No wall. |
+| Floor Dip (Crab Dip) | `floor-dip` | `crab-dips` | start, peak | Knees bent, hands behind, elbows bend. |
+| Floor Dip · straight legs (variation) | `floor-dip` + `straight-legs` | `reverse-plank-dips` | start, peak | The same dip with the legs straight. |
+| Split Squat | `split-squat` | `split-squat` | start, peak | Bodyweight, staggered stance, back knee lowers toward the floor. |
+| Walking Lunge | `walking-lunge` | `walking-lunge` | start, peak | Bodyweight, hands on hips. A still pair cannot show the travel; the lunge itself is the same. |
+| Shrimp Squat | `shrimp-squat` | `shrimp-squat` | start, peak | Rear foot held behind, back knee lowers to the floor. |
+| Side-Lying Hip Adduction | `side-lying-adduction` | `side-lying-hip-adduction` | start, peak | Top foot planted in front; the bottom leg lifts. |
 
 Rejected RepDB candidates are listed in `media/README.md`.

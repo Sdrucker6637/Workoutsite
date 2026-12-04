@@ -16,7 +16,7 @@ Because of that, Forge applies a stricter check than for the hand-drawn sources.
 - grip;
 - any anatomical or equipment errors.
 
-Only 22 exercises passed that check. The app labels these frames as AI-generated wherever their credit appears.
+40 exercises passed that check (22 at first; 18 more were added in the library audit once the full catalog could be listed). The app labels these frames as AI-generated wherever their credit appears.
 
 ## Changes made for Forge
 
@@ -48,3 +48,21 @@ Only 22 exercises passed that check. The app labels these frames as AI-generated
 | Standing Cable Chest Press | `cable-chest-press` | `standing-cable-chest-press` | 2 |
 | Standing Dumbbell Calf Raise | `db-calf-raise` | `dumbbell-calf-raise` | 2 |
 | Suitcase Carry | `suitcase-carry` | `suitcase-carry` | 2 |
+| Crunch | `crunch` | `crunches` | 2 |
+| Sissy Squat | `sissy-squat` | `sissy-squat` | 2 |
+| Lat Pulldown | `lat-pulldown` | `lat-pulldown` | 2 |
+| Reverse Snow Angel | `reverse-snow-angel` | `reverse-snow-angels` | 2 |
+| Prone Y-T-W Raise | `prone-ytw` | `prone-y-raise`, `prone-t-raise`, `prone-w-raise` (the raised `end` frame of each, in Y → T → W order) | 3 |
+| Prone Floor Pulldown | `prone-floor-pulldown` | `superman-pulldown` | 2 |
+| Reverse Plank | `reverse-plank` | `reverse-plank` | 1 (hold) |
+| Sphinx Push-Up | `sphinx-pushup` | `sphinx-push-up` | 2 |
+| Reverse Lunge | `reverse-lunge` | `reverse-lunge` | 2 |
+| Jump Lunge | `jump-lunge` | `jump-lunge` | 2 |
+| Glute Bridge Walkout | `bridge-walkout` | `hamstring-walkout` | 2 |
+| Broad Jump | `broad-jump` | `broad-jump` | 2 |
+| V-Up | `v-up` | `v-up` | 2 |
+| Flutter Kicks | `flutter-kick` | `flutter-kicks` | 2 |
+| Lying Windshield Wiper | `windshield-wiper` | `windshield-wipers` | 2 |
+| Bear Plank Hold | `bear-plank` | `bear-plank` | 1 (hold) |
+| Sit-Up | `situp` | `sit-up` | 2 |
+| Tuck Jump | `tuck-jump` | `tuck-jump` | 2 |

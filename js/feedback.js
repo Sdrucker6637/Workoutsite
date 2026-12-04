@@ -77,6 +77,8 @@
   // Short names people actually type for specific exercises.
   const ALIASES = {
     pistols: 'pistol-squat', pistol: 'pistol-squat', shrimp: 'shrimp-squat', sissy: 'sissy-squat', archer: 'archer-pushup', diamond: 'diamond-pushup', diamonds: 'diamond-pushup',
+    // Names used before the library audit renamed them, so older notes and habits still resolve.
+    'incline barbell press': 'bb-incline-press', 'romanian deadlift': 'romanian-deadlift', 'single leg dumbbell rdl': 'single-leg-rdl', 'decline barbell press': 'bb-decline-press',
     nordic: 'nordic-curl', nordics: 'nordic-curl', hindu: 'hindu-pushup', 'dive bomber': 'dive-bomber-pushup', sphinx: 'sphinx-pushup', 'tiger bend': 'tiger-bend-pushup',
     'mountain climber': 'mountain-climber', superman: 'superman-raise', 'v up': 'v-up', 'l sit': 'floor-l-sit', 'pike push up': 'pike-pushup', 'pike': 'pike-pushup',
     'wall sit': 'wall-sit', 'jumping jack': 'jumping-jacks', 'bear crawl': 'bear-crawl', 'hollow hold': 'hollow-hold', 'dead bug': 'dead-bug', 'bird dog': 'bird-dog',
