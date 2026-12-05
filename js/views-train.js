@@ -1044,7 +1044,7 @@
             (p.seq || []).forEach((lab, k) =>
               lines.push(`<div class="li"><span class="footnote t3 tnum" style="width:20px">${k + 1}</span><input class="input grow" style="height:34px" data-in="techSeq" data-n="${k}" value="${esc(lab)}" aria-label="Variant ${k + 1}"><button class="icon-btn sm" data-act="techSeqDel" data-n="${k}" aria-label="Remove variant ${k + 1}" ${(p.seq || []).length < 3 ? 'disabled' : ''}>${I('x', 15)}</button></div>`)
             );
-            lines.push(H.li({ act: 'techSeqAdd', title: `<span class="accent">${I('plus', 14)} Add a variant</span>`, attrs: (p.seq || []).length >= 6 ? 'disabled' : '' }));
+            lines.push(H.li({ act: 'techSeqAdd', title: '<span class="accent">+ Add a variant</span>', attrs: (p.seq || []).length >= 6 ? 'disabled' : '' }));
           }
         });
         params = `<div class="list-head mt24" style="padding-left:0">How to do it</div>

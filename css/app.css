@@ -4398,7 +4398,8 @@ button.tech-tag:hover {
   color: var(--text-2);
 }
 .tech-cue .grow {
-  flex: 1 1 160px;
+  flex: 1 1 100%;
+  order: 2;
   min-width: 0;
 }
 .tech-cue.off .tech-tag {
@@ -4407,6 +4408,7 @@ button.tech-tag:hover {
   text-decoration: line-through;
 }
 .tech-acts {
+  order: 3;
   display: inline-flex;
   gap: 12px;
 }
