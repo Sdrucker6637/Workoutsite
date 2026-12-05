@@ -382,12 +382,17 @@
               return head + st.stages.map((x, k) => `<tr class="stage-row"><td class="n"></td><td><span class="t3">Stage ${k + 1}</span> ${k ? I(st.type === 'drop' ? 'trendDown' : 'trendUp', 12) : ''}${WT.fmtNum(+x.w)} ${u} × ${x.r}${x.tr ? `<span class="t3"> / ${x.tr}</span>` : ''}</td></tr>`).join('');
             }
             const v = tt === 'cardio' ? `${WT.fmtRunTime(st.time) || '—'}${st.dist ? ' · ' + st.dist + ' mi' : ''}` : tt === 'time' ? `${st.r} sec` : `${+st.w ? WT.fmtNum(+st.w) + ' ' + u : tt === 'reps' ? 'Bodyweight' : '—'} × ${st.r}${sec ? ' sec' : ''}`;
-            return `<tr><td class="n">${i + 1}</td><td>${v}</td></tr>`;
+            // Techniques: rest-pause / mechanical-drop mini-sets and per-set overrides
+            const mini = WT.miniSummary ? WT.miniSummary(st, e) : '';
+            const ov = st.tech ? (st.tech.id === 'none' ? (WT.techOf(e, null) ? ' <span class="tech-mark off">no technique</span>' : '') : WT.techOf(e, st) ? ` <span class="tech-mark">${esc(WT.techLabel(WT.techOf(e, st)))}</span>` : '') : '';
+            const labels = Array.isArray(st.mini) && st.mini.some((m) => m.label) ? `<div class="footnote t3">${st.mini.map((m) => esc(`${m.label || 'Mini-set'} × ${m.r}`)).join(' · ')}</div>` : '';
+            return `<tr><td class="n">${i + 1}</td><td>${v}${mini ? ` <span class="mini-sum">${esc(mini)}</span>` : ''}${ov}${labels}</td></tr>`;
           })
           .join('');
         return `<div class="section" style="margin-top:28px;${e.skipped ? 'opacity:.5' : ''}">
           <div class="row between base"><button class="headline" data-act="exDetail" data-id="${e.exId}" style="text-align:left">${esc(def ? WT.itemName(e) : e.name || e.exId)}</button>${prIds.has(e.exId) ? `<span class="badge-pr">PR</span>` : e.skipped ? '<span class="footnote t3">Skipped</span>' : ''}</div>
-          <div class="row wrap footnote t2 mt4" style="gap:4px 12px">${e.intensity && e.intensity !== 'standard' && WT.INTENSITY_INFO[e.intensity] ? H.intensity(e.intensity) : ''}<span class="tnum">Target ${WT.STAGED[e.intensity] ? `${e.targetSets || '?'} × ${e.stageCount || '?'} stages` : `${e.targetSets || '?'} × ${e.repMin}–${e.repMax}`}</span>${e.effort ? `<span>${{ easy: 'Felt easy', good: 'Felt solid', hard: 'Felt hard' }[e.effort]}</span>` : ''}</div>
+          <div class="row wrap footnote t2 mt4" style="gap:4px 12px">${e.intensity && e.intensity !== 'standard' && WT.INTENSITY_INFO[e.intensity] ? H.intensity(e.intensity) : ''}${WT.techTagHtml ? WT.techTagHtml(e, e.uid ? 'hist:' + s.id : null) : ''}<span class="tnum">Target ${WT.STAGED[e.intensity] ? `${e.targetSets || '?'} × ${e.stageCount || '?'} stages` : `${e.targetSets || '?'} × ${e.repMin}–${e.repMax}`}</span>${e.effort ? `<span>${{ easy: 'Felt easy', good: 'Felt solid', hard: 'Felt hard' }[e.effort]}</span>` : ''}</div>
+          ${WT.techOf && WT.techOf(e, null) ? `<p class="footnote t3 mt4">${esc(WT.techCue(WT.techOf(e, null)))}</p>` : ''}
           ${rows ? `<table class="table mt8"><tbody>${rows}</tbody></table>` : ''}
           ${e.notes ? `<p class="footnote t2 mt8">${esc(e.notes)}</p>` : ''}</div>`;
       })
@@ -412,8 +417,23 @@
   A.histMenu = (d) =>
     WT.openSheet(() => ({
       title: WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? 'Run' : 'Workout',
-      body: `<div class="list inset">${WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? H.li({ act: 'runEdit', attrs: `data-id="${d.id}"`, title: 'Edit run', sub: 'Distance, time, date, effort and notes' }) : ''}${H.li({ act: 'histNotes', attrs: `data-id="${d.id}"`, title: 'Edit notes' })}${H.li({ act: 'histDelete', attrs: `data-id="${d.id}"`, title: 'Delete workout', cls: 'danger' })}</div>`,
+      body: `<div class="list inset">${WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? H.li({ act: 'runEdit', attrs: `data-id="${d.id}"`, title: 'Edit run', sub: 'Distance, time, date, effort and notes' }) : ''}${H.li({ act: 'histNotes', attrs: `data-id="${d.id}"`, title: 'Edit notes' })}${WT.isRunSession(WT.db.history.find((x) => x.id === d.id)) ? '' : H.li({ act: 'histTech', attrs: `data-id="${d.id}"`, title: 'Edit techniques', sub: 'Slow negatives, pauses, rest-pause… per exercise', chev: true })}${H.li({ act: 'histDelete', attrs: `data-id="${d.id}"`, title: 'Delete workout', cls: 'danger' })}</div>`,
     }));
+  /** Correct the technique recorded for an exercise in a saved workout. */
+  A.histTech = (d) => {
+    WT.closeSheet(true);
+    WT.openSheet(() => {
+      const s = WT.db.history.find((x) => x.id === d.id);
+      if (!s) return { title: '' };
+      const list = s.exercises.filter((e) => e.uid && WT.ex(e.exId) && !e.skipped && WT.trackType(WT.ex(e.exId)) !== 'cardio');
+      return {
+        title: 'Techniques',
+        body: list.length
+          ? `<div class="list inset">${list.map((e) => H.li({ act: 'pickTechnique', attrs: `data-ctx="hist:${s.id}" data-uid="${esc(e.uid)}"`, title: esc(WT.itemName(e)), sub: WT.techOf(e, null) ? esc(WT.techLabel(WT.techOf(e, null))) : 'None', chev: true })).join('')}</div><p class="footnote t3 mt12">Sets keep their logged weights and reps; only the recorded technique changes.</p>`
+          : `<p class="t2">No strength exercises in this workout.</p>`,
+      };
+    });
+  };
   A.histRepeat = (d) => {
     const s = WT.db.history.find((x) => x.id === d.id);
     const begin = () => {
@@ -508,7 +528,8 @@
             ? block(`${H.oddsBar(odds)}<div class="mt8">${['heavy', 'regular', 'burnout', 'standard', 'drop', 'buildup'].map((k) => `<div class="odds-row"><span class="int ${k}">${WT.INTENSITY_INFO[k].name}</span><input class="range" type="range" min="0" max="60" step="1" value="${odds[k]}" data-in="pfOdds" data-k="${k}" aria-label="${k} odds"><span class="tnum footnote t2" style="text-align:right" id="odds-${k}">${H.pct(odds, k)}%</span></div>`).join('')}</div>`)
             : `${H.li({ title: '<span class="int heavy">Heavy per workout</span>', trail: H.stepper(p.intensityFixed.heavy, 'pfFixed', 'heavy', 0, 6) })}${H.li({ title: '<span class="int burnout">Burnout per workout</span>', trail: H.stepper(p.intensityFixed.burnout, 'pfFixed', 'burnout', 0, 6) })}${H.li({ title: '<span class="int drop">Drop sets per workout</span>', trail: H.stepper(+p.intensityFixed.drop || 0, 'pfFixed', 'drop', 0, 3) })}${H.li({ title: '<span class="int buildup">Build-up sets per workout</span>', trail: H.stepper(+p.intensityFixed.buildup || 0, 'pfFixed', 'buildup', 0, 3) })}`
         }
-        ${H.li({ title: 'Allow burnout sets', trail: H.toggle(p.burnouts, 'pfToggle', 'data-k="burnouts"') })}`, p.intensityRandom !== false ? 'Heavy and build-up sets favour compound lifts early in a workout; burnout and drop sets favour isolation work near the end and are never put on spinal-loading, explosive or free-weight squat / hinge lifts. Drop and build-up sets need a weighted exercise, appear at most once or twice per workout, and a workout never stacks too many techniques. Set any slider to 0 to turn that type off. <button class="btn-link" data-act="pfOddsReset">Reset</button>' : 'The rest are regular.', 'intensity')}
+        ${H.li({ title: 'Allow burnout sets', trail: H.toggle(p.burnouts, 'pfToggle', 'data-k="burnouts"') })}
+        ${WT.TECH_FREQ ? block(`<div class="ti">Advanced techniques</div><div class="footnote t3 mt4">Slow negatives, pause and tempo reps, partials, rest-pause and mechanical drops — added only to suitable exercises, usually at most one per workout (two in long sessions). You can always choose one yourself from an exercise’s menu.</div><div class="mt12" id="techFreq">${H.seg(Object.entries(WT.TECH_FREQ).map(([k, v]) => [k, v.name]), WT.techFreq(), 'pfSeg', 'techniqueFreq', 'full')}</div>`) : ''}`, p.intensityRandom !== false ? 'Heavy and build-up sets favour compound lifts early in a workout; burnout and drop sets favour isolation work near the end and are never put on spinal-loading, explosive or free-weight squat / hinge lifts. Drop and build-up sets need a weighted exercise, appear at most once or twice per workout, and a workout never stacks too many techniques. Set any slider to 0 to turn that type off. <button class="btn-link" data-act="pfOddsReset">Reset</button>' : 'The rest are regular.', 'intensity')}
       ${grp('Equipment', block(H.chipGroup(WT.EQUIPMENT, p.equipment, 'pfEquip', 'sm')) + `
         ${H.li({ title: 'Lightest dumbbell', trail: num('min', p.dumbbells.min, 2.5, 'dumbbells') })}
         ${H.li({ title: 'Heaviest dumbbell', trail: num('max', p.dumbbells.max, 2.5, 'dumbbells') })}

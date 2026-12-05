@@ -328,6 +328,7 @@
     const fixSets = (e) => (e && Array.isArray(e.sets) ? e.sets.forEach(normalizeStagedSet(e)) : null);
     out.history.forEach((sess) => (sess.exercises || []).forEach(fixSets));
     if (out.active) (out.active.exercises || []).forEach(fixSets);
+    normalizeTechniques(out);
     return out;
   }
   function normalizeNutrition(n) {
@@ -358,6 +359,16 @@
     return b;
   }
   WT.normalizeBody = normalizeBody;
+  /* Techniques (js/techniques.js): sanitise item.technique, set.tech and set.mini where present. Additive — data
+   * without them is untouched (no keys added), so older history stays byte-identical. */
+  function normalizeTechniques(db) {
+    if (!WT.normalizeTechItem || !db) return db;
+    const items = (w) => (w && Array.isArray(w.exercises) ? w.exercises.forEach((e) => WT.normalizeTechItem(e)) : null);
+    (Array.isArray(db.history) ? db.history : []).forEach(items);
+    items(db.active);
+    items(db.draft);
+    return db;
+  }
   const normalizeStagedSet = (e) => (set) => {
     if (!set || set.stages == null) return;
     if (!Array.isArray(set.stages)) return delete set.stages;
@@ -437,6 +448,7 @@
     const data = WT.validateImport(text);
     if (mode === 'merge') {
       const ids = new Set(WT.db.history.map((s) => s.id));
+      normalizeTechniques({ history: data.history });
       data.history.forEach((s) => {
         if (!ids.has(s.id)) WT.db.history.push(s);
       });
