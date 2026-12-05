@@ -310,6 +310,26 @@ All calculations run on the device; nothing is sent anywhere.
 - **Intensity**: heavy / regular / burnout / standard plus **drop** and **build-up** sets are drawn from configurable odds (Settings → Intensity; defaults 7 each). Build-up sets favour compound lifts early in the session; drop sets favour isolation (especially cable / machine) work near the end and never go on spinal-loading, explosive, free-weight squat / hinge / lunge or advanced compound lifts; burnouts are also kept off those loaded lifts. Caps per workout: drop and build-up at most one each and two together (7+ exercises), and all techniques together at most ~60% of the exercises. Because suitability and these caps apply after the odds, the share you see is lower than the slider's percentage (default 7 → about 3–4% of exercises; one appears in roughly a fifth to a third of workouts depending on length); 0 always means never. A pattern identical to your last two workouts of that type is redrawn. Fixed mode has drop / build-up counts too. Stage counts and sets can be edited in the plan before starting, and every stage is editable during the workout.
 - **Weight progression**: weight goes up only when the top of the range is confirmed — the previous session at that weight was also at (or one rep from) the top, it was rated easy, or every set overshot by 3+ reps. Repeated Hard ratings hold the weight, a 3-week-old comparison becomes a check-in, a declining trend backs off, and a big relative dumbbell jump (>20%) asks for two extra reps first. The *Why* lists the recent sessions. Weights still change only when you tap Apply.
 
+## Set types, techniques and like-for-like progress
+
+Forge keeps four things apart: the **exercise**, its **variation** (knee push-up, reduced range…), the **set type** (heavy, regular, burnout, standard, drop, build-up) and the **technique** — *how* the reps are done. Techniques coexist with set types (Regular + slow negatives, Heavy + pause reps, Burnout + rest-pause). The shared model is in [`docs/ENHANCEMENT_CONTRACT.md`](docs/ENHANCEMENT_CONTRACT.md).
+
+| Technique | Parameters | Logged as |
+|---|---|---|
+| Slow negatives | lowering seconds | the plain set |
+| Pause reps | pause seconds, bottom / middle / top | the plain set |
+| Tempo reps | down–pause–up–top seconds (e.g. 3-1-1-0) | the plain set |
+| Partial reps | lengthened / shortened / half / top / bottom | the plain set (kept out of records and strength estimates) |
+| Rest-pause | mini-sets and the rest between them | the set plus compact mini-set rows (same weight) |
+| Mechanical drop set | the sequence of variants (e.g. incline → flat → decline) | the set plus a mini-set row per variant |
+| Drop set | stages | the existing staged **drop** set type |
+
+- **Choosing:** plan row menu → *Technique* (unsuitable techniques are disabled with the reason; parameters are editable), the exercise menu during a workout, or per set (*Skip this set* / *Change*). Saved workouts: History → workout menu → *Edit techniques*. Logging a plain set is still one tap; the technique shows as a tag with its cue.
+- **Generation:** techniques are added sparingly and only where they suit the exercise (rep-based strength work; never on cardio, timed holds, explosive lifts or drop / build-up sets; rest-pause, partials and mechanical drops never on spinal-loading or fatigue-risky lifts), usually at most one per workout. Settings → Intensity → *Advanced techniques*: Off / Rarely / Sometimes (default, about a third of workouts for an intermediate lifter) / Often. Techniques never change a set type's sets, rep range or rest; the time estimate includes them.
+- **Like-for-like history:** placeholders, *Last time*, recommendations, records, the Progress improving / declining counts, charts and the body-composition strength signal compare a set only with the same set type and technique. A Regular set's suggested weight comes from earlier Regular sets — never from a Heavy one. When only other kinds of sets exist, the recommendation is a labelled estimate (~ from your estimated 1-rep max), never called an increase or a decrease. A different technique or tempo is flagged rather than compared. Sets logged before set types existed are kept and shown as *no set type*; nothing is invented for them.
+- **Records:** overall records plus *Best by set type*. Partial reps and rest-pause / mechanical-drop mini-sets never set a weight, rep or 1RM record; mini-sets do count toward volume.
+- **About this workout:** every generated plan explains, in a few sentences built from the exercises actually in it, what it trains and with what emphasis (strength / hypertrophy / endurance / mixed), why the exercises go together (movement patterns, supersets — described as they were actually paired) and what to focus on (heavy sets, finishing burnouts, each technique with its parameters). It is rule-based and updates when you edit the plan.
+
 ## Bodyweight library
 
 Everything tagged *No equipment* needs only your body and the floor. Exercises that need a wall (wall sit, wall handstand push-up), a towel or sliders (slider curls) or a foot anchor (Nordic curls) list that as equipment, so they never appear in a no-equipment plan. Existing profiles keep those three items ticked on upgrade.
@@ -568,6 +588,12 @@ node tests/body.test.js                             # Apple Health: parsing, ded
 node tests/shortcut.test.js                         # the generated Apple Shortcut executed against mock Apple Health + GitHub; payloads imported by Forge
 python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse>  # signed file = source, Apple chain
 node tests/sign-script.test.js                      # the Mac signing script with stand-ins for macOS commands (branch, checksum, iCloud message, output)
+node tests/progression-types.test.js                # set-type / technique-aware history, placeholders, recommendations, records, legacy sets
+node tests/progression-ui.test.js                   # browser: a Regular set's weight comes from earlier Regular sets, labels
+node tests/techniques.test.js                       # technique registry, suitability, generator frequency and caps, swaps / locks, normalisation
+node tests/techniques-ui.test.js                    # browser: choosing, logging, per-set overrides, rest-pause / mechanical-drop minis, history
+node tests/describe.test.js                         # workout descriptions over 360 generated workouts of every type
+node tests/describe-ui.test.js                      # browser: About this workout panel, updates after edits
 node tests/biometrics.test.js                       # Apple Watch heart & activity: parsing, dedupe, trends, clipboard shortcut (mock Health)
 node tests/biometrics-ui.test.js                    # browser: Heart & activity card, paste, removal
 node tests/body-ui.test.js                          # browser: Apple Health sync on launch and on return to the foreground (gist mocked),

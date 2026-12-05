@@ -233,7 +233,7 @@
   function sessionMetrics(sets, tt) {
     const m = { topWeight: 0, topReps: 0, e1rm: 0, volume: 0, bestReps: 0, totalReps: 0, time: 0, dist: 0 };
     // Partial-range sets never set the strength numbers (e1RM, best reps), and set the top weight only when
-    // nothing else was done. Rest-pause / mechanical-drop mini-sets (set.mini) are not part of these metrics.
+    // nothing else was done. Rest-pause / mechanical-drop mini-sets (set.mini) add to volume and total reps only.
     const full = sets.filter((s) => !isPartialTech(s.tech));
     const base = full.length ? full : sets;
     base.forEach((s) => {
@@ -249,6 +249,12 @@
     sets.forEach((s) => {
       m.volume += s.w * s.r;
       m.totalReps += s.r;
+      // Mini-sets are work done (volume, total reps) but never a record or a strength estimate
+      (Array.isArray(s.mini) ? s.mini : []).forEach((x) => {
+        if (!x || !(+x.r > 0) || x.done === false) return;
+        m.volume += (x.w != null && x.w !== '' ? +x.w || 0 : s.w) * +x.r;
+        m.totalReps += +x.r;
+      });
       m.time += s.time;
       m.dist += s.dist;
     });

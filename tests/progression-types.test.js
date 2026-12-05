@@ -74,7 +74,7 @@ section('History entries carry set type & technique (additive)');
   ok(h[1].technique && h[1].technique.id === 'slow-neg' && h[0].technique === null, 'entry technique: item-level or null');
   ok(h[1].sets[0].tech.id === 'slow-neg' && h[1].sets[1].tech === null && h[0].sets[0].tech === null, 'per-set effective tech (override { id: none } → null)');
   ok(h[1].sets[2].mini && h[1].sets[2].mini.length === 2 && h[1].sets[2].mini[0].w === 40 && h[1].sets[2].mini[1].w === 35, 'mini-sets carried on the flat set (weight defaults to the main weight)');
-  ok(h[1].sets.length === 3 && h[1].metrics.bestReps === 10 && h[1].metrics.totalReps === 27, 'mini-sets are not separate sets and not counted in the reps metrics');
+  ok(h[1].sets.length === 3 && h[1].metrics.bestReps === 10 && h[1].metrics.totalReps === 27 + 5, 'mini-sets are not separate sets, never best reps; their reps count toward total reps (work done)');
   ok(['date', 'sessionId', 'sets', 'groups', 'kind', 'intensity', 'variation', 'repMin', 'repMax', 'targetSets', 'effort', 'metrics'].every((k) => k in h[0]), 'existing entry fields kept');
   ok(WT.exerciseHistory('db-bench-press', null, 'straight').length === 3, "kind 'straight' still returns every plain-set entry (heavy, regular and legacy)");
   const sp = WT.splitHistory(h, { exId: 'x', intensity: 'regular', technique: { id: 'slow-neg', params: { ecc: 4 } } }, 'db-bench-press');
@@ -302,6 +302,24 @@ section('Old data loads byte-identical');
   WT.load();
   ok(JSON.stringify(WT.db.history) === hist0, 'history identical after reload');
   ok(WT.db.history[0].exercises[0].intensity === undefined, 'no invented set type written into the legacy item');
+}
+
+/* ═════════ Mini-sets: volume yes, records no (integration rule) ═════════ */
+section('Mini-sets count as volume, never as records');
+{
+  reset();
+  const rp = { id: 'rest-pause', params: { mini: 2, rest: 15 } };
+  sess(3, [{ exId: 'cable-fly', intensity: 'regular', sets: [[40, 10]] }]);
+  sess(1, [{ exId: 'cable-fly', intensity: 'regular', technique: rp, sets: [[40, 10, { mini: [{ r: '4', done: true }, { r: '3', done: true }, { r: '0' }] }]] }]);
+  const set = WT.db.history[1].exercises[0].sets[0];
+  ok(WT.setVolume(set) === 40 * (10 + 4 + 3), 'set volume includes performed minis at the set weight (' + WT.setVolume(set) + ')');
+  ok(WT.setVolume({ w: '40', r: '10', done: false, mini: [{ r: '5' }] }) === 0, 'an unfinished set adds no mini volume');
+  const h = WT.exerciseHistory('cable-fly');
+  ok(h[1].metrics.volume === 680 && h[1].metrics.totalReps === 17, 'history metrics: volume and total reps include minis');
+  ok(h[1].metrics.bestReps === 10 && Math.abs(h[1].metrics.e1rm - WT.e1rm(40, 10)) < 1e-9, 'best reps and e1RM come from the main set only');
+  const pr = WT.personalRecords('cable-fly');
+  ok(pr.reps.r === 10, 'rep record ignores rest-pause mini reps (' + pr.reps.r + ')');
+  ok(WT.setVolume({ w: '30', r: '8', done: true }) === 240, 'plain set volume unchanged');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

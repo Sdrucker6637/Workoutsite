@@ -390,7 +390,11 @@
   WT.isStagedSet = (s) => !!(s && Array.isArray(s.stages) && s.stages.length);
   /** Performed parts of a set: the done stages of a staged set, or the set itself. */
   WT.setParts = (s) => (WT.isStagedSet(s) ? s.stages.filter((st) => st.done) : s && s.done ? [s] : []);
-  WT.setVolume = (s) => WT.setParts(s).reduce((a, x) => a + (+x.w || 0) * (+x.r || 0), 0);
+  /** Performed rest-pause / mechanical-drop mini-sets of a plain set (same weight unless a mini has its own). */
+  WT.setMinis = (s) => (s && s.done && !WT.isStagedSet(s) && Array.isArray(s.mini) ? s.mini.filter((m) => m && +m.r > 0 && m.done !== false) : []);
+  /** Volume counts mini-sets as work; records, e1RM and best reps never do (see WT.sessionMetrics / personalRecords). */
+  WT.setVolume = (s) =>
+    WT.setParts(s).reduce((a, x) => a + (+x.w || 0) * (+x.r || 0), 0) + WT.setMinis(s).reduce((a, m) => a + (+(m.w != null && m.w !== '' ? m.w : s.w) || 0) * +m.r, 0);
 
   const storage = globalThis.localStorage || { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
