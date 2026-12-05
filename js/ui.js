@@ -319,6 +319,15 @@
   };
 
   /* ───────── Shared render helpers ───────── */
+  /* Exercise descriptions expanded in compact lists (see WT.h.how): kept here so a re-render doesn't collapse them. */
+  const howOpen = new Set();
+  WT.A.toggleHow = (d, el) => {
+    const open = !howOpen.has(d.k);
+    open ? howOpen.add(d.k) : howOpen.delete(d.k);
+    el.classList.toggle('open', open);
+    el.setAttribute('aria-expanded', String(open));
+    el.title = open ? 'Show less' : 'Show full instructions';
+  };
   WT.h = {
     intensity(int, act, uid, ctx) {
       const label = (WT.INTENSITY_INFO[int] || { name: int }).name;
@@ -405,6 +414,22 @@
       const tot = ['heavy', 'regular', 'burnout', 'standard', 'drop', 'buildup'].reduce((a, x) => a + Math.max(0, +odds[x] || 0), 0) || 1;
       return Math.round((Math.max(0, +odds[k] || 0) / tot) * 100);
     },
+    /**
+     * How to do an exercise (WT.exHow), shown under its name wherever it appears in a workout.
+     * opts.mod: the chosen variation (WT.modOf) — its own instruction follows the description.
+     * opts.clamp: a key (e.g. the plan item's uid). The text is cut to two lines and expands in place on tap,
+     * so a list of exercises stays compact; the open state survives re-renders. Without it, the full text shows.
+     */
+    how(ex, opts) {
+      opts = opts || {};
+      const t = WT.exHow(ex);
+      if (!t) return '';
+      const m = opts.mod;
+      const body = `${esc(t)}${m && m.cue ? ` <span class="how-var"><span class="strong">${esc(m.name)}:</span> ${esc(m.cue)}</span>` : ''}`;
+      if (!opts.clamp) return `<p class="ex-how${opts.cls ? ' ' + opts.cls : ''}">${body}</p>`;
+      const open = howOpen.has(opts.clamp);
+      return `<button type="button" class="ex-how clamp${open ? ' open' : ''}" data-act="toggleHow" data-k="${esc(opts.clamp)}" aria-expanded="${open}" title="${open ? 'Show less' : 'Show full instructions'}">${body}</button>`;
+    },
     li(o) {
       // Generic list row: {tag, attrs, title, sub, lead, trail, chev, cls}
       const tag = o.tag || (o.href ? 'a' : o.act ? 'button' : 'div');
@@ -452,7 +477,7 @@
     WT.openSheet(() => ({
       eyebrow: WT.muscleName(ex.primary),
       title: esc(ex.name),
-      body: `${WT.h.demo(ex.id, 'lg', { static: true, variation: d.v })}${WT.h.demoCredit(ex.id, d.v)}${ex.cue ? `<p class="mt16" style="line-height:1.6">${esc(ex.cue)}</p>` : ''}`,
+      body: `${WT.h.demo(ex.id, 'lg', { static: true, variation: d.v })}${WT.h.demoCredit(ex.id, d.v)}${WT.h.how(ex, { mod: WT.modOf(ex, d.v), cls: 'lg mt16' })}${WT.exTip(ex) ? `<p class="footnote t2 mt8" style="line-height:1.55">${esc(WT.exTip(ex))}</p>` : ''}`,
       foot: `<a class="btn btn-plain btn-sm" href="${esc(WT.videoUrl(ex))}" target="_blank" rel="noopener">${I('play', 14)}Video tutorial</a><span class="grow"></span><button class="btn btn-secondary btn-sm" data-act="exDetail" data-id="${ex.id}">Details</button>`,
     }), { wide: true });
   };

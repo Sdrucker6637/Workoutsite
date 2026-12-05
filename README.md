@@ -597,6 +597,8 @@ node tests/tech-edits-ui.test.js                    # browser: technique off / c
                                                     #   stored volume and badges only for that session; reload, backup, repeat
 node tests/describe.test.js                         # workout descriptions over 360 generated workouts of every type
 node tests/describe-ui.test.js                      # browser: About this workout panel, updates after edits
+node tests/exercise-how.test.js                     # exercise descriptions: all 245 covered, movement pattern / per-side reps stated, variations distinct, custom + generated
+node tests/exercise-how-ui.test.js                  # browser (phone + desktop): descriptions in plan rows, the workout screen, history, detail sheets
 node tests/biometrics.test.js                       # Apple Watch heart & activity: parsing, dedupe, trends, clipboard shortcut (mock Health)
 node tests/biometrics-ui.test.js                    # browser: Heart & activity card, paste, removal
 node tests/integration.test.js                      # one set through plan → log → records → comparison → repeat → backup → reload,

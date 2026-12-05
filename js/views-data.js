@@ -118,7 +118,8 @@
           title: esc(ex.name),
           headExtra: `<button class="icon-btn star ${fav ? 'on' : ''}" data-act="favToggle" data-id="${id}" aria-pressed="${fav}" aria-label="Favorite">${starSvg(fav)}</button>`,
           body: `${H.demo(id, 'lg', { static: true })}${H.demoCredit(id)}<div class="mt16">${video}</div>
-            ${ex.cue ? `<p class="mt24" style="line-height:1.6">${esc(ex.cue)}</p>` : ''}
+            ${WT.exHow(ex) ? `<div class="section-title mt24"><h2>How to do it</h2></div>${H.how(ex, { cls: 'lg' })}` : ''}
+            ${WT.exTip(ex) ? `<p class="footnote t2 mt8" style="line-height:1.55">${esc(WT.exTip(ex))}</p>` : ''}
             <div class="facts mt24">
               <div><div class="k">Recommended</div><div class="v">${ex.sets} × ${ex.repMin}–${ex.repMax}${unitTxt}</div></div>
               <div><div class="k">Rest</div><div class="v">${ex.rest ? WT.fmtClock(ex.rest) : '—'}</div></div>
@@ -236,7 +237,9 @@
     const base = id ? WT.ex(id) : null;
     const form = base
       ? JSON.parse(JSON.stringify(base))
-      : { name: '', primary: 'chest', secondary: [], equipment: ['db'], category: 'isolation', pattern: 'fly', difficulty: 'beginner', intensities: ['regular', 'standard'], repMin: 8, repMax: 12, rest: 60, load: 'db', tags: [], video: '', cue: '', sets: 3 };
+      : { name: '', primary: 'chest', secondary: [], equipment: ['db'], category: 'isolation', pattern: 'fly', difficulty: 'beginner', intensities: ['regular', 'standard'], repMin: 8, repMax: 12, rest: 60, load: 'db', tags: [], video: '', how: '', cue: '', sets: 3 };
+    // Custom exercises saved before descriptions existed kept theirs in Instructions (cue): it becomes the description.
+    if (base && base.custom && !form.how && form.cue) (form.how = form.cue), (form.cue = '');
     WT.closeSheet(true);
     WT.openSheet(
       () => {
@@ -255,7 +258,8 @@
             <div><span class="label" style="display:block;margin-bottom:8px">Secondary muscles</span>${H.chipGroup(muscles, form.secondary, 'exfSec', 'sm')}</div>
             <div><span class="label" style="display:block;margin-bottom:8px">Can be programmed as</span>${H.chipGroup({ heavy: 'Heavy', regular: 'Regular', burnout: 'Burnout' }, form.intensities, 'exfInt', 'sm')}</div>
             ${fld('YouTube link', `<input class="input" data-in="exf" data-k="video" value="${esc(form.video || '')}" placeholder="Optional">`)}
-            ${fld('Instructions', `<textarea class="input" data-in="exf" data-k="cue" placeholder="Setup and cues">${esc(form.cue || '')}</textarea>`)}
+            ${fld('How to do it', `<textarea class="input" data-in="exf" data-k="how" placeholder="Starting position, how to move, both arms together or one side at a time, what counts as one rep">${esc(form.how || '')}</textarea>`)}
+            ${fld('Extra tips', `<textarea class="input" data-in="exf" data-k="cue" placeholder="Optional">${esc(form.cue || '')}</textarea>`)}
           </div>`,
           foot: `${base && !base.custom && WT.db.overrides[id] ? `<button class="btn btn-plain btn-sm" data-act="exfReset">Reset</button>` : ''}${base && base.custom ? `<button class="btn btn-plain btn-sm" style="color:var(--danger)" data-act="exfDelete">Delete</button>` : ''}<span class="grow"></span><button class="btn btn-primary" data-act="exfSave">Save</button>`,
         };
@@ -290,7 +294,7 @@
       form.sets = form.load === 'cardio' ? 1 : form.category === 'compound' && form.intensities.includes('heavy') ? 4 : 3;
       form.secondary = form.secondary.filter((m) => m !== form.primary);
       if (base && !base.custom) {
-        const keys = ['name', 'primary', 'secondary', 'equipment', 'category', 'pattern', 'difficulty', 'intensities', 'repMin', 'repMax', 'rest', 'load', 'video', 'cue', 'sets'];
+        const keys = ['name', 'primary', 'secondary', 'equipment', 'category', 'pattern', 'difficulty', 'intensities', 'repMin', 'repMax', 'rest', 'load', 'video', 'how', 'cue', 'sets'];
         const orig = WT.BUILTIN_EXERCISES.find((e) => e.id === id);
         const patch = {};
         keys.forEach((k) => {
@@ -392,6 +396,7 @@
         return `<div class="section" style="margin-top:28px;${e.skipped ? 'opacity:.5' : ''}">
           <div class="row between base"><button class="headline" data-act="exDetail" data-id="${e.exId}" style="text-align:left">${esc(def ? WT.itemName(e) : e.name || e.exId)}</button>${prIds.has(e.exId) ? `<span class="badge-pr">PR</span>` : e.skipped ? '<span class="footnote t3">Skipped</span>' : ''}</div>
           <div class="row wrap footnote t2 mt4" style="gap:4px 12px">${e.intensity && e.intensity !== 'standard' && WT.INTENSITY_INFO[e.intensity] ? H.intensity(e.intensity) : ''}${WT.techTagHtml ? WT.techTagHtml(e, e.uid ? 'hist:' + s.id : null) : ''}<span class="tnum">Target ${WT.STAGED[e.intensity] ? `${e.targetSets || '?'} × ${e.stageCount || '?'} stages` : `${e.targetSets || '?'} × ${e.repMin}–${e.repMax}`}</span>${e.effort ? `<span>${{ easy: 'Felt easy', good: 'Felt solid', hard: 'Felt hard' }[e.effort]}</span>` : ''}</div>
+          ${def ? H.how(def, { mod: WT.modOf(def, e.variation), clamp: 'hist:' + s.id + ':' + (e.uid || e.exId) }) : ''}
           ${WT.techOf && WT.techOf(e, null) ? `<p class="footnote t3 mt4">${esc(WT.techCue(WT.techOf(e, null)))}</p>` : ''}
           ${rows ? `<table class="table mt8"><tbody>${rows}</tbody></table>` : ''}
           ${e.notes ? `<p class="footnote t2 mt8">${esc(e.notes)}</p>` : ''}</div>`;

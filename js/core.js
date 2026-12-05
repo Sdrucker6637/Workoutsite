@@ -546,6 +546,20 @@
     WT.exMap = Object.fromEntries(all.map((e) => [e.id, e]));
   };
   WT.ex = (id) => WT.exMap[id];
+  /** How to perform an exercise, in a few plain sentences: the built-in description (ex.how, js/exercises.js),
+   * or, for a custom exercise saved before descriptions existed, its Instructions (cue). '' when there is none. */
+  WT.exHow = (ex) => (ex ? String(ex.how || ex.cue || '').trim() : '');
+  /** An extra coaching note (ex.cue) worth showing beside the description in reference views — only when it adds
+   * something: cues whose words the description already mostly contains are skipped, so nothing reads twice. */
+  WT.exTip = function (ex) {
+    const how = WT.exHow(ex);
+    const cue = ex && ex.cue ? String(ex.cue).trim() : '';
+    if (!cue || !how || cue === how) return '';
+    const words = (t) => t.toLowerCase().match(/[a-z]{4,}/g) || [];
+    const have = new Set(words(how));
+    const w = words(cue);
+    return w.length && w.filter((x) => have.has(x)).length / w.length < 0.6 ? cue : '';
+  };
   WT.trackType = (ex) => (ex.load === 'cardio' ? 'cardio' : ex.load === 'time' ? 'time' : ex.load === 'bw' || ex.load === 'bwl' ? 'reps' : 'weight');
   WT.region = (ex) => {
     const g = (WT.MUSCLES[ex.primary] || {}).group;
