@@ -84,7 +84,7 @@
         count: inW.length,
         strength: inW.filter((s) => s.exercises.some((e) => doneSets(e).length && !isCardioEx(WT.ex(e.exId)))).length,
         sets: inW.reduce((a, s) => a + s.exercises.reduce((b, e) => b + doneSets(e).length, 0), 0),
-        volume: inW.reduce((a, s) => a + s.exercises.reduce((b, e) => b + doneSets(e).reduce((c, x) => c + WT.setVolume(x), 0), 0), 0),
+        volume: inW.reduce((a, s) => a + s.exercises.reduce((b, e) => b + doneSets(e).reduce((c, x) => c + WT.setVolume(x, e), 0), 0), 0),
       });
     });
     const months = WT.monthBuckets(r.start, r.end).map((m) => Object.assign(m, { count: ss.filter((s) => inR(s.startedAt, m.start, m.end)).length }));

@@ -593,6 +593,8 @@ node tests/progression-types.test.js                # set-type / technique-aware
 node tests/progression-ui.test.js                   # browser: a Regular set's weight comes from earlier Regular sets, labels
 node tests/techniques.test.js                       # technique registry, suitability, generator frequency and caps, swaps / locks, normalisation
 node tests/techniques-ui.test.js                    # browser: choosing, logging, per-set overrides, rest-pause / mechanical-drop minis, history
+node tests/tech-edits-ui.test.js                    # browser: technique off / changed / on never loses mini-sets; saved-workout edits update
+                                                    #   stored volume and badges only for that session; reload, backup, repeat
 node tests/describe.test.js                         # workout descriptions over 360 generated workouts of every type
 node tests/describe-ui.test.js                      # browser: About this workout panel, updates after edits
 node tests/biometrics.test.js                       # Apple Watch heart & activity: parsing, dedupe, trends, clipboard shortcut (mock Health)

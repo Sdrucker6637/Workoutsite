@@ -18,6 +18,8 @@ Staged sets (`set.stages`, `set.type ∈ WT.STAGED` = drop / buildup) are **unch
 still the `drop` set type; the technique picker may offer "Drop set", but choosing it sets
 `item.intensity = 'drop'` — there is no `technique.id === 'drop'`.
 
+**Mini-sets are never deleted by a technique change.** They count (volume, total reps) and show only while the set's effective technique uses mini-sets (`WT.minisActive(item, set)`); otherwise they stay stored and return when such a technique is chosen again. Editing the technique of a completed session moves its stored `totals.volume` by that exercise's difference and recomputes only that exercise's `prs` (`WT.refreshEditedSession`); no other session changes.
+
 ### Technique ids and params (registry: `js/techniques.js`, owned by Agent 2)
 
 | id | name | params (all optional, numbers in seconds unless stated) |

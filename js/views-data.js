@@ -385,7 +385,7 @@
             // Techniques: rest-pause / mechanical-drop mini-sets and per-set overrides
             const mini = WT.miniSummary ? WT.miniSummary(st, e) : '';
             const ov = st.tech ? (st.tech.id === 'none' ? (WT.techOf(e, null) ? ' <span class="tech-mark off">no technique</span>' : '') : WT.techOf(e, st) ? ` <span class="tech-mark">${esc(WT.techLabel(WT.techOf(e, st)))}</span>` : '') : '';
-            const labels = Array.isArray(st.mini) && st.mini.some((m) => m.label) ? `<div class="footnote t3">${st.mini.map((m) => esc(`${m.label || 'Mini-set'} × ${m.r}`)).join(' · ')}</div>` : '';
+            const labels = mini && Array.isArray(st.mini) && st.mini.some((m) => m.label) ? `<div class="footnote t3">${st.mini.map((m) => esc(`${m.label || 'Mini-set'} × ${m.r}`)).join(' · ')}</div>` : '';
             return `<tr><td class="n">${i + 1}</td><td>${v}${mini ? ` <span class="mini-sum">${esc(mini)}</span>` : ''}${ov}${labels}</td></tr>`;
           })
           .join('');

@@ -142,6 +142,8 @@ the average of a `Workout` in the same paste that has no `avgHr` (≥ 3 samples 
 JSON is also accepted: `{ "samples": [ {type, value, unit, date, end, source} ], "workouts": [ {start, end, durationMin, kcal, avgHr, kind, source} ] }`.
 
 ## 6. What needs the iPhone / Watch
+The full device checklist, including RENPHO and touch checks, is in [PHYSICAL_DEVICE_TESTS.md](PHYSICAL_DEVICE_TESTS.md).
+
 1. Find Health Samples offers *Resting Heart Rate* and *Active Energy*; the Unit strings it returns.
 2. Group By Day is read from the generated keys (else set it by hand in the editor); a grouped item's Start/End dates.
 3. Whether *Workouts* is offered as a type on the user's iOS version.

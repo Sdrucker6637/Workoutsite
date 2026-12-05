@@ -254,6 +254,8 @@
   WT.techCue = (t) => (valid(t) ? WT.TECH[t.id].cue(WT.techParams(t)) : '');
   /** Rest-pause and mechanical drops log mini-sets after the main set. */
   WT.techUsesMini = (t) => !!(valid(t) && WT.TECH[t.id].mini);
+  /** Whether a set's mini-sets are in use: its effective technique (item + per-set override) has mini-sets. */
+  WT.minisActive = (item, set) => WT.techUsesMini(WT.techOf(item, set));
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(+v);
@@ -351,18 +353,27 @@
     return seq.length > 1 ? seq.slice(1).map((label) => ({ r: '', label, done: false })) : [{ r: '', done: false }];
   };
   /**
-   * Bring an unlogged plain set's mini rows in line with its effective technique (keeps typed reps by position).
+   * Bring an unlogged plain set's mini rows in line with its effective technique. Never loses entered data:
+   *  - technique without mini-sets → the rows stay as they are (not shown, not counted) and come back when a
+   *    mini-set technique is chosen again;
+   *  - otherwise typed / logged values are kept by position, and rows beyond the new count are kept if they had
+   *    been logged (a set that was logged, then undone).
    * Logged sets and staged sets are left alone.
    */
   WT.syncSetMini = function (item, set) {
     if (!set || set.done || (WT.isStagedSet && WT.isStagedSet(set)) || set.stages) return set;
     const want = WT.miniFor(WT.techOf(item, set));
-    if (!want) {
-      delete set.mini;
-      return set;
-    }
+    if (!want) return set;
     const old = Array.isArray(set.mini) ? set.mini : [];
-    set.mini = want.map((m, k) => Object.assign(m, old[k] && old[k].r !== '' && old[k].r != null ? { r: old[k].r } : {}));
+    const typed = (m) => m && m.r !== '' && m.r != null;
+    const keep = (m) => {
+      const o = { r: m.r };
+      ['w', 'done', 'at'].forEach((f) => m[f] !== undefined && (o[f] = m[f]));
+      return o;
+    };
+    set.mini = want
+      .map((m, k) => Object.assign(m, typed(old[k]) ? keep(old[k]) : {}))
+      .concat(old.slice(want.length).filter((m) => typed(m) && (m.done || m.at)));
     return set;
   };
   /** On finishing: keep only the mini-sets actually performed; drop malformed technique data. */
@@ -386,6 +397,7 @@
   };
   /** Compact text for logged mini-sets: rest-pause "+ 4 + 3", mechanical drop "→ 6 → 5". */
   WT.miniSummary = function (set, item) {
+    if (item && !WT.minisActive(item, set)) return ''; // technique turned off: kept, not shown or counted
     const ms = (set && Array.isArray(set.mini) ? set.mini : []).filter((m) => m && m.r !== '' && m.r != null && (!set.done || m.done || +m.r > 0));
     if (!ms.length) return '';
     const t = WT.techOf(item, set);

@@ -73,8 +73,17 @@ section('History entries carry set type & technique (additive)');
   ok(h[2].intensity === undefined && h[2].setType === 'legacy', 'legacy keeps intensity undefined (nothing invented) and is classified legacy');
   ok(h[1].technique && h[1].technique.id === 'slow-neg' && h[0].technique === null, 'entry technique: item-level or null');
   ok(h[1].sets[0].tech.id === 'slow-neg' && h[1].sets[1].tech === null && h[0].sets[0].tech === null, 'per-set effective tech (override { id: none } → null)');
-  ok(h[1].sets[2].mini && h[1].sets[2].mini.length === 2 && h[1].sets[2].mini[0].w === 40 && h[1].sets[2].mini[1].w === 35, 'mini-sets carried on the flat set (weight defaults to the main weight)');
-  ok(h[1].sets.length === 3 && h[1].metrics.bestReps === 10 && h[1].metrics.totalReps === 27 + 5, 'mini-sets are not separate sets, never best reps; their reps count toward total reps (work done)');
+  // Set 3 carries mini-sets while its technique (slow negatives) has none: kept in the log, not counted
+  ok(!h[1].sets[2].mini && h[1].metrics.totalReps === 27, 'mini-sets under a technique without mini-sets are not carried or counted');
+  {
+    const saved = WT.db.history.slice();
+    sess(3, [{ exId: 'cable-fly', intensity: 'regular', technique: { id: 'rest-pause', params: { mini: 2, rest: 15 } }, sets: [[40, 10], [40, 9], [40, 8, { mini: [{ r: 3 }, { r: 2, w: '35' }] }]] }]);
+    const hr = WT.exerciseHistory('cable-fly');
+    const e = hr[hr.length - 1];
+    ok(e.sets[2].mini && e.sets[2].mini.length === 2 && e.sets[2].mini[0].w === 40 && e.sets[2].mini[1].w === 35, 'rest-pause: mini-sets carried on the flat set (weight defaults to the main weight)');
+    ok(e.sets.length === 3 && e.metrics.bestReps === 10 && e.metrics.totalReps === 27 + 5, 'mini-sets are not separate sets, never best reps; their reps count toward total reps (work done)');
+    WT.db.history = saved;
+  }
   ok(['date', 'sessionId', 'sets', 'groups', 'kind', 'intensity', 'variation', 'repMin', 'repMax', 'targetSets', 'effort', 'metrics'].every((k) => k in h[0]), 'existing entry fields kept');
   ok(WT.exerciseHistory('db-bench-press', null, 'straight').length === 3, "kind 'straight' still returns every plain-set entry (heavy, regular and legacy)");
   const sp = WT.splitHistory(h, { exId: 'x', intensity: 'regular', technique: { id: 'slow-neg', params: { ecc: 4 } } }, 'db-bench-press');

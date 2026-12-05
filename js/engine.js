@@ -46,7 +46,7 @@
         g++;
       } else if (validSet(x, tt)) {
         const f = { w: +x.w || 0, r: +x.r || 0, time: +x.time || 0, dist: +x.dist || 0, tech: techOfSet(e, x) || null };
-        if (Array.isArray(x.mini)) {
+        if (Array.isArray(x.mini) && (!WT.minisActive || WT.minisActive(e, x))) {
           const mini = x.mini
             .filter((m) => m && m.done !== false && +m.r > 0)
             .map((m) => Object.assign({ w: m.w != null && m.w !== '' ? +m.w || 0 : f.w, r: +m.r || 0 }, m.label ? { label: m.label } : {}));
@@ -67,13 +67,16 @@
    * Each entry also carries `setType` (WT.setTypeOf: 'legacy' when the log has no set type — never guessed)
    * and `technique` (item-level, or null); each plain flat set carries its effective `tech` and any `mini`.
    * Use WT.comparability / WT.splitHistory / WT.likeForLike before comparing entries with each other.
+   * before (optional ISO time): only sessions that started earlier — the records as they stood then.
    */
-  WT.exerciseHistory = function (exId, excludeSessionId, kind) {
+  WT.exerciseHistory = function (exId, excludeSessionId, kind, before) {
     const ex = WT.ex(exId);
     const tt = ex ? WT.trackType(ex) : 'weight';
     const out = [];
+    const cut = before ? new Date(before).getTime() : null;
     WT.sessions().forEach((s) => {
       if (s.id === excludeSessionId) return;
+      if (cut != null && !(new Date(s.startedAt).getTime() < cut)) return;
       s.exercises.forEach((e) => {
         if (e.exId !== exId || e.skipped) return;
         const { sets, groups, gtype } = flatSets(e, tt, kind);
@@ -272,8 +275,8 @@
    * partial-range sets (best one kept separately in `partial`), rest-pause / mechanical-drop mini-sets,
    * pre-fatigued drop-set stages (for e1RM) and every stage of a staged set (for reps).
    */
-  WT.personalRecords = function (exId, excludeSessionId) {
-    const h = WT.exerciseHistory(exId, excludeSessionId);
+  WT.personalRecords = function (exId, excludeSessionId, before) {
+    const h = WT.exerciseHistory(exId, excludeSessionId, undefined, before);
     const blank = () => ({ heaviest: null, e1rm: null, reps: null, volume: null, count: 0 });
     const pr = Object.assign(blank(), { count: h.length, last: h[h.length - 1] || null, byType: {}, partial: null });
     h.forEach((entry) => {
@@ -2711,6 +2714,35 @@
     };
   };
 
+  /** Record badges one finished exercise earns against `before` (WT.personalRecords as they stood). */
+  function itemPrs(e, tt, flat, groups, before) {
+    const prs = [];
+    if (before.count === 0 || tt === 'cardio') return prs; // first time = baseline, not a PR
+    // Records use the same rules as WT.personalRecords: no partial-range sets, no mini-sets (they are not
+    // flat sets), no pre-fatigued drop stages for e1RM and no stages at all for rep records.
+    const full = flat.filter((x) => !isPartialTech(x.tech));
+    const fresh = full.filter((x) => x.g == null || x.k === 0 || (groups[x.g] || {}).type === 'buildup');
+    const plain = full.filter((x) => x.g == null);
+    const top = full.reduce((b, x) => (x.w > b.w || (x.w === b.w && x.r > b.r) ? x : b), { w: 0, r: 0 });
+    const e1 = Math.max(0, ...fresh.map((x) => WT.e1rm(x.w, x.r)));
+    const bestReps = Math.max(0, ...plain.map((x) => x.r));
+    const unit = WT.db.profile.unit;
+    const n0 = prs.length;
+    if (top.w > 0 && (!before.heaviest || top.w > before.heaviest.w)) prs.push({ exId: e.exId, kind: 'Heaviest weight', value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}` });
+    else if (e1 > 0 && before.e1rm && e1 > before.e1rm.v + 0.01) prs.push({ exId: e.exId, kind: 'Est. 1RM', value: `${WT.fmtNum(Math.round(e1))} ${unit}` });
+    if ((tt === 'reps' || tt === 'time') && top.w === 0 && before.reps && bestReps > before.reps.r)
+      prs.push({ exId: e.exId, kind: tt === 'time' ? 'Longest hold' : 'Most reps', value: `${bestReps}${tt === 'time' ? 's' : ' reps'}` });
+    // Per set type: the best Regular / Heavy / … set, only when it isn't already an overall record and that
+    // set type has been logged before (the first of a type is its baseline). Legacy logs never get one.
+    const type = typeOf(e);
+    const bt = before.byType[type];
+    if (prs.length === n0 && type !== 'legacy' && bt && bt.count) {
+      const tn = WT.setTypeName(type);
+      if (top.w > 0 && bt.heaviest && top.w > bt.heaviest.w) prs.push({ exId: e.exId, kind: `Heaviest ${tn.toLowerCase()} set`, value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}`, type });
+      else if (top.w === 0 && bt.reps && bestReps > bt.reps.r) prs.push({ exId: e.exId, kind: `${tt === 'time' ? 'Longest hold' : 'Most reps'} · ${tn.toLowerCase()}`, value: `${bestReps}${tt === 'time' ? 's' : ' reps'}`, type });
+    }
+    return prs;
+  }
   /** Finalise an active session → returns the saved session including PRs. */
   WT.finishSession = function (session) {
     const end = new Date();
@@ -2734,35 +2766,49 @@
       const m = sessionMetrics(flat, tt);
       sets += e.sets.length;
       volume += m.volume;
-      if (before.count === 0) return; // first time = baseline, not a PR
-      if (tt === 'cardio') return;
-      // Records use the same rules as WT.personalRecords: no partial-range sets, no mini-sets (they are not
-      // flat sets), no pre-fatigued drop stages for e1RM and no stages at all for rep records.
-      const full = flat.filter((x) => !isPartialTech(x.tech));
-      const fresh = full.filter((x) => x.g == null || x.k === 0 || (fs.groups[x.g] || {}).type === 'buildup');
-      const plain = full.filter((x) => x.g == null);
-      const top = full.reduce((b, x) => (x.w > b.w || (x.w === b.w && x.r > b.r) ? x : b), { w: 0, r: 0 });
-      const e1 = Math.max(0, ...fresh.map((x) => WT.e1rm(x.w, x.r)));
-      const bestReps = Math.max(0, ...plain.map((x) => x.r));
-      const unit = WT.db.profile.unit;
-      const n0 = prs.length;
-      if (top.w > 0 && (!before.heaviest || top.w > before.heaviest.w)) prs.push({ exId: e.exId, kind: 'Heaviest weight', value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}` });
-      else if (e1 > 0 && before.e1rm && e1 > before.e1rm.v + 0.01) prs.push({ exId: e.exId, kind: 'Est. 1RM', value: `${WT.fmtNum(Math.round(e1))} ${unit}` });
-      if ((tt === 'reps' || tt === 'time') && top.w === 0 && before.reps && bestReps > before.reps.r)
-        prs.push({ exId: e.exId, kind: tt === 'time' ? 'Longest hold' : 'Most reps', value: `${bestReps}${tt === 'time' ? 's' : ' reps'}` });
-      // Per set type: the best Regular / Heavy / … set, only when it isn't already an overall record and that
-      // set type has been logged before (the first of a type is its baseline). Legacy logs never get one.
-      const type = typeOf(e);
-      const bt = before.byType[type];
-      if (prs.length === n0 && type !== 'legacy' && bt && bt.count) {
-        const tn = WT.setTypeName(type);
-        if (top.w > 0 && bt.heaviest && top.w > bt.heaviest.w) prs.push({ exId: e.exId, kind: `Heaviest ${tn.toLowerCase()} set`, value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}`, type });
-        else if (top.w === 0 && bt.reps && bestReps > bt.reps.r) prs.push({ exId: e.exId, kind: `${tt === 'time' ? 'Longest hold' : 'Most reps'} · ${tn.toLowerCase()}`, value: `${bestReps}${tt === 'time' ? 's' : ' reps'}`, type });
-      }
+      itemPrs(e, tt, flat, fs.groups, before).forEach((p) => prs.push(p));
     });
     session.totals = { sets, volume: Math.round(volume) };
     session.prs = prs;
     return session;
+  };
+  /**
+   * After a technique edit on a completed session (History → Techniques): bring that session's stored volume and
+   * the edited exercise's record badges in line with the edit. `prev` is a copy of the exercise before the edit.
+   *  - Only this session changes; other sessions keep their stored totals and badges.
+   *  - Volume moves by exactly the edited exercise's difference (the rest of the stored total is not re-derived).
+   *  - Badges are recomputed only for this exercise, and only when its record-relevant sets changed (a set now
+   *    counted as partial reps, …), against the records as they stood before this session.
+   * Returns true when anything changed.
+   */
+  WT.refreshEditedSession = function (session, prev, item) {
+    const ex = item && WT.ex(item.exId);
+    if (!session || !ex || !prev || item.skipped) return false;
+    const tt = WT.trackType(ex);
+    const a = flatSets(prev, tt), b = flatSets(item, tt);
+    let changed = false;
+    const dv = sessionMetrics(b.sets, tt).volume - sessionMetrics(a.sets, tt).volume;
+    if (dv && session.totals) {
+      session.totals = Object.assign({}, session.totals, { volume: Math.max(0, Math.round((+session.totals.volume || 0) + dv)) });
+      changed = true;
+    }
+    const recordKey = (fs) => JSON.stringify(fs.sets.map((x) => [x.w, x.r, x.g, x.k, isPartialTech(x.tech)]));
+    if (recordKey(a) !== recordKey(b)) {
+      const before = WT.personalRecords(item.exId, session.id, session.startedAt);
+      const fresh = [];
+      session.exercises.forEach((e) => {
+        if (e.exId !== item.exId || e.skipped) return;
+        const fs = flatSets(e, tt);
+        itemPrs(e, tt, fs.sets, fs.groups, before).forEach((p) => fresh.push(p));
+      });
+      const old = Array.isArray(session.prs) ? session.prs : [];
+      const next = old.filter((p) => p.exId !== item.exId).concat(fresh);
+      if (JSON.stringify(next) !== JSON.stringify(old)) {
+        session.prs = next;
+        changed = true;
+      }
+    }
+    return changed;
   };
 
   /* ═════════════════════ STATISTICS ═════════════════════ */
@@ -2770,7 +2816,7 @@
     const ss = WT.sessions();
     const now = new Date();
     const totalSets = ss.reduce((a, s) => a + s.exercises.reduce((b, e) => b + (e.skipped ? 0 : (e.sets || []).filter((x) => x.done).length), 0), 0);
-    const totalVolume = ss.reduce((a, s) => a + s.exercises.reduce((b, e) => b + (e.sets || []).filter((x) => x.done).reduce((c, x) => c + WT.setVolume(x), 0), 0), 0);
+    const totalVolume = ss.reduce((a, s) => a + s.exercises.reduce((b, e) => b + (e.sets || []).filter((x) => x.done).reduce((c, x) => c + WT.setVolume(x, e), 0), 0), 0);
     const totalTime = ss.reduce((a, s) => a + (s.durationSec || 0), 0);
     // Weekly buckets (last 12 weeks)
     const weeks = [];

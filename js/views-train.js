@@ -1007,9 +1007,11 @@
     const commit = (t, close) => {
       const it = get();
       if (!it) return;
+      const prev = hist ? clone(it) : null;
       if (si != null) setSetTech(it, it.sets[si], t);
       else setItemTech(hist ? 'hist' : ctx, it, t);
       const w = techWorkout(ctx);
+      if (hist) WT.refreshEditedSession(w, prev, it); // stored volume / record badges follow the correction
       if (ctx === 'draft') w.estimatedMin = WT.estimateMinutes(w.exercises);
       WT.save();
       if (close) WT.closeSheet();
@@ -1109,8 +1111,10 @@
       next.params.seq[+el.dataset.n] = el.value.trim() || next.params.seq[+el.dataset.n];
       const t = WT.sanitizeTech(next);
       const x = get();
+      const prev = hist ? clone(x) : null;
       if (si != null) setSetTech(x, x.sets[si], t);
       else setItemTech(hist ? 'hist' : ctx, x, t);
+      if (hist) WT.refreshEditedSession(techWorkout(ctx), prev, x);
       WT.save();
       WT.rerender();
     };
@@ -2215,7 +2219,7 @@
     if (!a) return;
     const done = doneSets(a), total = totalSets(a);
     let volume = 0;
-    a.exercises.forEach((e) => e.sets.forEach((s) => s.done && (volume += WT.setVolume(s))));
+    a.exercises.forEach((e) => e.sets.forEach((s) => s.done && (volume += WT.setVolume(s, e))));
     WT.openSheet(() => ({
       title: 'Finish workout?',
       body: `<div class="summary">

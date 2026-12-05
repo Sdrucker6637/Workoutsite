@@ -106,7 +106,15 @@ WT.syncSetMini({ technique: { id: 'rest-pause', params: { mini: 3 } } }, s1);
 ok(s1.mini.length === 3 && s1.mini[0].r === '4', 'syncSetMini resizes and keeps typed reps');
 s1.tech = { id: 'none' };
 WT.syncSetMini({ technique: { id: 'rest-pause' } }, s1);
-ok(!('mini' in s1), 'override none removes the rows');
+ok(s1.mini.length === 3 && s1.mini[0].r === '4', 'override none keeps the rows (not shown or counted)');
+ok(!WT.minisActive({ technique: { id: 'rest-pause' } }, s1), 'rows under "none" are inactive');
+delete s1.tech;
+WT.syncSetMini({ technique: { id: 'rest-pause', params: { mini: 3 } } }, s1);
+ok(s1.mini.length === 3 && s1.mini[0].r === '4' && WT.minisActive({ technique: { id: 'rest-pause' } }, s1), 'back to rest-pause: the typed reps return');
+// A set logged with minis, then undone, then switched to fewer rows: the logged minis are never dropped
+const undone = { w: '20', r: '10', done: false, mini: [{ r: '4', done: true, at: 'x' }, { r: '3', done: true, at: 'x' }, { r: '2', done: true, at: 'x' }] };
+WT.syncSetMini({ technique: { id: 'rest-pause', params: { mini: 1 } } }, undone);
+ok(undone.mini.length === 3 && undone.mini.map((m) => m.r).join() === '4,3,2' && undone.mini.every((m) => m.done && m.at), 'logged minis beyond the new count are kept with their log data');
 const doneSet = { w: '20', r: '10', done: true, mini: [{ r: '4', done: true }] };
 WT.syncSetMini({}, doneSet);
 ok(doneSet.mini.length === 1, 'logged sets are never touched');
