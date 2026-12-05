@@ -4390,3 +4390,12 @@ details.plan-about {
 .about-bio {
   margin: 8px 2px 0;
 }
+/* ═════════ Agent 4 — biometrics (Progress → Body → Heart & activity) ═════════ */
+.bio-block { margin-top: 32px; min-width: 0; }
+.bio-block .btiles { min-width: 0; }
+.bio-empty { padding: 16px; }
+.bio-rangebar { gap: 8px; flex-wrap: wrap; }
+.bio-obs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bio-obs li { position: relative; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.bio-obs li::before { content: ''; position: absolute; left: 2px; top: 0.55em; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.bio-block code, .sheet code { overflow-wrap: anywhere; }

@@ -345,6 +345,8 @@
     b = b && typeof b === 'object' ? b : {};
     b.samples = Array.isArray(b.samples) ? b.samples : [];
     b.sync = b.sync || {};
+    // Apple Watch biometrics (Agent 4, additive): kept only when present and an object; js/health.js sanitises it.
+    if (b.bio != null && typeof b.bio !== 'object') delete b.bio;
     return b;
   }
   function normalizeBody(b) {

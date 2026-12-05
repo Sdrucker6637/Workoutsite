@@ -46,7 +46,8 @@
     const r = await B.sync({ force: why === 'manual' });
     const quiet = !!document.querySelector('.scrim') || (WT.ui.route === 'workout' && WT.db.active);
     if (r.status === 'synced') {
-      WT.toast(`Imported ${r.added} new measurement${r.added === 1 ? '' : 's'} from Apple Health`, 'good');
+      const nb = r.bio ? r.bio.added + r.bio.updated : 0;
+      WT.toast(r.added || !nb ? `Imported ${r.added} new measurement${r.added === 1 ? '' : 's'} from Apple Health${nb ? ` · ${nb} heart & activity` : ''}` : `Imported ${nb} new heart & activity value${nb === 1 ? '' : 's'}`, 'good');
       if (!quiet && ['progress', 'dashboard', 'settings', 'generate'].includes(WT.ui.route)) WT.rerender();
     } else if (why === 'manual') {
       WT.toast(r.status === 'unchanged' ? 'Up to date — no new measurements' : r.status === 'empty' ? 'Connected, but no measurements were sent' : r.status === 'error' ? r.error : 'Set up Apple Health first', r.status === 'error' ? 'error' : '');
@@ -68,7 +69,8 @@
     const r = B.importText(text, 'link');
     history.replaceState(null, '', '#/progress/body');
     WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
-    setTimeout(() => WT.toast(r.received ? `Imported ${r.added} new measurement${r.added === 1 ? '' : 's'} (${r.duplicates} already here)` : 'The link contained no measurements', r.received ? 'good' : 'error'), 300);
+    const got = r.received || (r.bio && r.bio.received);
+    setTimeout(() => WT.toast(got ? `Imported ${r.added + (r.bio ? r.bio.added + r.bio.updated : 0)} new (${r.duplicates + (r.bio ? r.bio.duplicates : 0)} already here)` : 'The link contained no measurements', got ? 'good' : 'error'), 300);
     return r;
   };
 
@@ -92,7 +94,8 @@
     return `<div class="trow"><span>${label}</span><span>${txt}</span></div>`;
   }
 
-  WT.bodyView = function () {
+  WT.bodyView = () => bodyMain() + (WT.bioCard ? WT.bioCard() : '');
+  function bodyMain() {
     const st = syncState();
     const has = B.hasData();
     const statusRow = `<div class="sync-row">${dot(st.tone)}<div class="grow"><div class="strong">${esc(st.label)}</div><div class="footnote t2">${esc(st.sub)}</div></div>
@@ -208,6 +211,7 @@
   }
 
   WT.bodyAfter = function () {
+    if (WT.bioAfter) WT.bioAfter();
     const el = document.getElementById('bodyChart');
     if (!el) return;
     const u = ui();
@@ -342,7 +346,7 @@
     WT.closeSheet(true);
     WT.openSheet(() => ({
       title: 'Paste measurements',
-      body: `<p class="t2">Fallback for when sync isn’t set up: run the shortcut with “Copy to Clipboard” as its last step, then paste here. Duplicates are skipped automatically.</p>
+      body: `<p class="t2">Fallback for when sync isn’t set up: run the shortcut with “Copy to Clipboard” as its last step, then paste here. Duplicates are skipped automatically. Heart &amp; activity lines from the <b>Forge Biometrics</b> shortcut can be pasted here too, on their own or mixed with body measurements.</p>
         <textarea id="bodyPasteText" class="input mt16" style="min-height:140px;font-family:ui-monospace,monospace;font-size:12.5px" placeholder="Weight | 184.6 | lb | 2026-11-30T07:02:11-05:00 | RENPHO"></textarea>
         ${navigator.clipboard && navigator.clipboard.readText ? `<button class="btn btn-plain btn-sm mt8" data-act="bodyClip">${I('download', 14)}Paste from clipboard</button>` : ''}`,
       foot: `<button class="btn btn-secondary grow" data-act="closeSheet">Cancel</button><button class="btn btn-primary grow" data-act="bodyPasteGo">Import</button>`,
@@ -359,11 +363,19 @@
   A.bodyPasteGo = () => {
     const t = (document.getElementById('bodyPasteText') || {}).value || '';
     const r = B.importText(t, 'paste');
-    if (!r.received) return WT.toast(r.rejected ? `Nothing imported — ${r.rejectedSample[0].reason}` : 'No measurements found', 'error');
+    const bio = r.bio || { received: 0, added: 0, updated: 0, duplicates: 0, rejected: 0, rejectedSample: [] };
+    if (!r.received && !bio.received) {
+      const why = r.rejectedSample[0] || bio.rejectedSample[0];
+      return WT.toast(why ? `Nothing imported — ${why.reason}` : 'No measurements found', 'error');
+    }
     WT.closeSheet(true);
     WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
     WT.rerender();
-    WT.toast(`Imported ${r.added} new · ${r.duplicates} already here${r.rejected ? ` · ${r.rejected} skipped` : ''}`, 'good');
+    const skipped = r.rejected + bio.rejected;
+    const parts = [];
+    if (r.received) parts.push(`${r.added} new measurement${r.added === 1 ? '' : 's'}`);
+    if (bio.received) parts.push(`${bio.added + bio.updated} new heart & activity`);
+    WT.toast(`Imported ${parts.join(' · ')} · ${r.duplicates + bio.duplicates} already here${skipped ? ` · ${skipped} skipped` : ''}`, 'good');
   };
   A.bodyRemoveAll = () =>
     WT.confirm('Remove body data?', `This deletes ${B.samples().length} imported measurements from this device. Your sync link and Apple Health are untouched; the next sync re-imports whatever the shortcut sends.`, 'Remove', () => {
@@ -387,7 +399,8 @@
       ${B.resolveSource(WT.db.health.sync.url) ? H.li({ act: 'bodySync', title: 'Sync now', sub: 'Forge also checks automatically every time it opens', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
       ${H.li({ act: 'bodyPaste', title: 'Paste measurements', sub: 'Manual fallback' })}
       ${H.li({ title: 'Adaptive training', sub: 'Let body-composition and strength trends adjust generated workouts', trail: H.toggle(p.adaptive !== false, 'pfBodyAdaptive') })}
-      ${B.hasData() ? H.li({ act: 'bodyRemoveAll', title: 'Remove body data', sub: `${B.samples().length} measurements stored`, cls: 'danger' }) : ''}`;
+      ${B.hasData() ? H.li({ act: 'bodyRemoveAll', title: 'Remove body data', sub: `${B.samples().length} measurements stored`, cls: 'danger' }) : ''}
+      ${WT.bio && WT.bio.hasData() ? H.li({ act: 'bioRemoveAll', title: 'Remove heart & activity data', sub: esc(bioCountText()), cls: 'danger' }) : ''}`;
     return `<div class="group" id="health"><div class="list-head">Apple Health &amp; adaptive training</div><div class="list inset">${rows}</div><div class="list-foot">Imported from Apple Health — never typed in. Every adjustment is explained on the generated workout and can be overridden.</div></div>`;
   };
 
@@ -421,7 +434,7 @@
       ['Last payload', r ? `${r.received} read · ${r.added} new · ${r.duplicates} already stored · ${r.rejected} skipped` : '—'],
       ['Stored on this device', `${B.samples().length} <span class="t3">(${B.availableTypes().map((t) => `${B.TYPES[t].short} ${B.samples(t).length}`).join(' · ') || 'none'})</span>`],
       ['Newest stored reading', when(B.hasData() ? B.samples().slice(-1)[0].t : null)],
-    ], r && r.gap ? `Possible gap: nothing between ${WT.fmtDate(r.gap.from)} and ${WT.fmtDate(r.gap.to)}.` : r && r.rejected ? `Skipped lines: ${r.rejectedSample.map((x) => x.reason).join('; ')}` : null);
+    ].concat(WT.bio && WT.bio.hasData() ? [['Heart &amp; activity stored', esc(bioCountText())]] : []).concat(r && r.bio ? [['Last payload (heart &amp; activity)', `${r.bio.received} read · ${r.bio.added} new · ${r.bio.updated} updated · ${r.bio.duplicates} already stored · ${r.bio.rejected} skipped`]] : []), r && r.gap ? `Possible gap: nothing between ${WT.fmtDate(r.gap.from)} and ${WT.fmtDate(r.gap.to)}.` : r && r.rejected ? `Skipped lines: ${r.rejectedSample.map((x) => x.reason).join('; ')}` : null);
     const logRows = (s.log || []).map((e) => `<li><span class="t3 tnum">${WT.fmtDate(e.at, { month: 'short', day: 'numeric' })} ${new Date(e.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span> ${esc(e.status)}${e.added ? ` · ${e.added} new` : ''}${e.error ? ` · ${esc(e.error)}` : ''}</li>`).join('');
     return `${health}${gist}${fetchSt}${imp}${logRows ? `<div class="label mt16">Recent checks</div><ul class="diag-log">${logRows}</ul>` : ''}
       <p class="footnote t3 mt16">Nothing here includes your measurements’ values, the gist link, or any token.</p>`;
@@ -472,5 +485,93 @@
   A.bodyOpen = () => {
     WT.ui.prog = Object.assign(WT.ui.prog || {}, { tab: 'body' });
     WT.go('progress', 'body');
+  };
+
+  /* ───────── Heart & activity (Apple Watch biometrics, js/biometrics.js) — informational only ───────── */
+  const bioUi = () => (WT.ui.bio = WT.ui.bio || { range: 90 });
+  const r0 = (v) => (v == null ? '—' : String(Math.round(v)));
+  function bioCountText() {
+    const n = (WT.db.health && WT.db.health.bio) || {};
+    const c = (k) => (Array.isArray(n[k]) ? n[k].length : 0);
+    return `${c('rhr')} resting heart rate · ${c('daily')} days of active energy · ${c('workouts')} watch workouts`;
+  }
+  const BIO_CAVEAT = 'Resting heart rate moves day to day with sleep, stress, illness, heat, caffeine, alcohol and timing, so a single reading says little — Forge only compares averages. Informational only: it never changes your workouts, and it is not medical advice.';
+  WT.bioCard = function () {
+    const Bi = WT.bio;
+    if (!Bi) return '';
+    const head = `<div class="section-title"><h2>Heart &amp; activity</h2><span class="footnote t3">Apple Watch · informational</span></div>`;
+    if (!Bi.hasData())
+      return `<div class="bio-block" id="bioCard">${head}
+        <div class="panel bio-empty"><p class="t2" style="line-height:1.55">Resting heart rate, daily active energy and watch-recorded workouts can be shown here, for context only. Run the <b>Forge Biometrics</b> shortcut (it only copies to your clipboard — nothing is uploaded), then paste.</p>
+        <div class="row wrap mt12" style="gap:8px"><button class="btn btn-secondary btn-sm" data-act="bodyPaste">Paste heart &amp; activity</button><button class="btn-link footnote" data-act="bioHowTo">How to export from Apple Health</button></div></div></div>`;
+    const s = Bi.rhrSummary();
+    const a = Bi.activity();
+    const w = Bi.workoutSummary();
+    const obs = Bi.observations();
+    const tiles = [];
+    if (s) {
+      tiles.push(`<div class="btile"><div class="k">Resting heart rate</div><div class="v">${r0(s.latest.v)}<small>bpm</small></div><div class="s">Latest · ${WT.fmtRelDay(s.latest.t)}</div></div>`);
+      tiles.push(`<div class="btile"><div class="k">7-day average</div><div class="v">${r0(s.avg7)}<small>bpm</small></div><div class="s">${s.baseline ? `${s.baseline.days}-day baseline ${r0(s.baseline.v)} bpm` : 'Baseline needs more days'}</div></div>`);
+    }
+    if (a) tiles.push(`<div class="btile"><div class="k">Active energy</div><div class="v">${r0(a.avg7)}<small>kcal/day</small></div><div class="s">${a.avg7 != null ? '7-day average' : 'Needs 4 complete days'}${a.avg28 != null ? ` · 28-day ${r0(a.avg28)}` : ''}${a.today != null ? `<br>Today so far ${r0(a.today)}` : ''}</div></div>`);
+    if (w) tiles.push(`<div class="btile"><div class="k">Watch workouts</div><div class="v">${w.count}<small>in ${w.days} days</small></div><div class="s">${w.minutes} min${w.kcal != null ? ` · ${WT.fmtNum(w.kcal)} kcal` : ''}${w.avgHr != null ? ` · avg HR ${w.avgHr} bpm` : ''}</div></div>`);
+    const u = bioUi();
+    const last = w && w.last;
+    return `<div class="bio-block" id="bioCard">${head}
+      <div class="btiles">${tiles.join('')}</div>
+      ${s ? `<div class="row between mt16 bio-rangebar"><span class="footnote t3">Resting heart rate · bpm</span>${H.seg([[90, '90d'], [365, '1y'], [0, 'All']], u.range, 'bioRange')}</div>
+      <div id="bioRhrChart" class="mt8"></div><div class="legend"><span><i class="dotkey" style="background:var(--s1)"></i>Daily</span><span><i style="background:var(--s1)"></i>7-day average</span>${s.baseline ? `<span><i style="background:var(--s2)"></i>${s.baseline.days}-day baseline</span>` : ''}</div>` : ''}
+      ${a && a.weeks.length ? `<div class="footnote t3 mt16">Active energy · average kcal per day, by week${a.weeks[0].current ? ' (this week so far)' : ''}</div><div id="bioKcalChart" class="mt8"></div>` : ''}
+      ${obs.length ? `<ul class="bio-obs mt16">${obs.map((o) => `<li>${esc(o.text)}</li>`).join('')}</ul>` : ''}
+      ${last ? `<p class="footnote t3 mt8">Latest watch workout: ${WT.fmtRelDay(last.start)}${last.kind ? ` · ${esc(last.kind)}` : ''} · ${Math.round(last.durMin)} min${last.kcal != null ? ` · ${last.kcal} kcal` : ''}${last.avgHr != null ? ` · avg ${last.avgHr} bpm${last.avgHrFrom === 'samples' ? ' (from samples)' : ''}` : ''}. As recorded by Apple Watch — not matched to your Forge sessions.</p>` : ''}
+      <p class="footnote t3 mt12" style="line-height:1.55">${BIO_CAVEAT}</p>
+      <div class="row wrap mt8" style="gap:8px"><button class="btn btn-secondary btn-sm" data-act="bodyPaste">Paste heart &amp; activity</button><button class="btn-link footnote" data-act="bioHowTo">How to export</button></div>
+    </div>`;
+  };
+  WT.bioAfter = function () {
+    const Bi = WT.bio;
+    const el = document.getElementById('bioRhrChart');
+    if (el && Bi) {
+      const u = bioUi();
+      const from = u.range ? WT.startOfDay(new Date()).getTime() - (u.range - 1) * DAY : 0;
+      const daily = Bi.rhrDaily();
+      const inR = (arr) => arr.filter((d) => d.date.getTime() >= from);
+      const s = Bi.rhrSummary();
+      const pts = inR(daily);
+      const series = [
+        { label: 'Daily', style: 'dots', color: 'var(--s1)', points: pts.map((d) => ({ x: d.date, y: d.v })) },
+        { label: '7-day average', style: 'line', color: 'var(--s1)', points: inR(Bi.rolling(daily, 7, 3)).map((d) => ({ x: d.date, y: d.v })) },
+      ];
+      if (s && s.baseline && pts.length > 1) series.push({ label: `${s.baseline.days}-day baseline`, style: 'line', color: 'var(--s2)', points: pts.map((d) => ({ x: d.date, y: s.baseline.v })) }); // one point per day: the chart breaks lines across long gaps
+      if (pts.length) WT.trendChart(el, series, { height: 190, fmt: (v, tick) => WT.fmtNum(Math.round(v)) + (tick ? '' : ' bpm') });
+      else el.innerHTML = '<p class="footnote t3 chart-empty">No resting heart rate in this range.</p>';
+    }
+    const kc = document.getElementById('bioKcalChart');
+    if (kc && Bi) {
+      const a = Bi.activity();
+      const weeks = a ? a.weeks.slice().reverse() : [];
+      WT.barChart(kc, weeks.map((x, i) => ({ label: WT.fmtDate(x.start, { month: 'short', day: 'numeric' }), value: Math.round(x.avg), highlight: i === weeks.length - 1, tip: `<b>${WT.fmtNum(Math.round(x.avg))} kcal/day</b><br><span class="faint">${x.days} day${x.days === 1 ? '' : 's'} · week of ${WT.fmtDate(x.start, { month: 'short', day: 'numeric' })}${x.current ? ' · so far' : ''}</span>` })), { height: 160 });
+    }
+  };
+  A.bioRange = (d) => ((bioUi().range = +d.v), WT.rerender());
+  A.bioRemoveAll = () =>
+    WT.confirm('Remove heart & activity data?', `This deletes ${bioCountText()} from this device. Body measurements, workouts and Apple Health itself are untouched.`, 'Remove', () => {
+      WT.bio.removeAll();
+      WT.rerender();
+    }, true);
+  A.bioHowTo = () => {
+    WT.closeSheet(true);
+    WT.openSheet(() => ({
+      title: 'Heart & activity from Apple Health',
+      body: `<p class="t2" style="line-height:1.6">The <b>Forge Biometrics</b> shortcut reads resting heart rate (newest 400 readings) and active energy (one total per day, newest 120 days) from Apple Health and <b>copies them to your clipboard</b>. It has no network actions: nothing is uploaded, and it is separate from the Forge Health Sync gist.</p>
+        <ol class="hk-steps mt16">
+          <li><b>Build it once</b> in Shortcuts (README → <i>Heart &amp; activity</i> lists the steps), or install a signed copy of <i>tools/shortcut/Forge-Biometrics.unsigned.shortcut</i>.</li>
+          <li><b>Run it</b> → allow <i>Resting Heart Rate</i> and <i>Active Energy</i> when iOS asks.</li>
+          <li>Come back and tap <b>Paste heart &amp; activity</b>. Running it again later only adds what’s new.</li>
+        </ol>
+        <p class="footnote t3 mt12">Workouts recorded by the watch can be pasted as <code>Workout|45|min|&lt;start&gt;|Apple Watch|end=…|kcal=…|avgHr=…</code> lines if you export them another way; stock Shortcuts may not offer workouts.</p>
+        <div class="callout mt12"><div>${BIO_CAVEAT}</div></div>`,
+      foot: `<button class="btn btn-secondary grow" data-act="closeSheet">Close</button><button class="btn btn-primary grow" data-act="bodyPaste">Paste</button>`,
+    }));
   };
 })();
