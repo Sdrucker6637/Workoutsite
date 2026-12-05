@@ -157,7 +157,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok(now.profile.theme === 'dark' && (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'dark theme still applied');
   // Exercise history and records computed identically to v5
   const sample = ['db-incline-press', 'pullup', 'db-curl', 'goblet-squat', 'outdoor-run'];
-  const v6calc = await page.evaluate((ids) => ids.map((id) => [id, WT.exerciseHistory(id).length, JSON.stringify(WT.personalRecords(id).heaviest), WT.stats().count]), sample);
+  // Records may carry an additive `type` (the set type that set them); the values must match v5 exactly
+  const v6calc = await page.evaluate((ids) => ids.map((id) => { const h = WT.personalRecords(id).heaviest; return [id, WT.exerciseHistory(id).length, JSON.stringify(h && { w: h.w, r: h.r, date: h.date }), WT.stats().count]; }), sample);
   const ctxOld = await browser.newContext();
   const op2 = await ctxOld.newPage();
   await op2.goto(OLD);

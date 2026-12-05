@@ -2283,6 +2283,9 @@
     let arranged = WT.arrange(items, settings.supersets, type);
     const vf = adj && adj.volumeFactor < 1 ? adj.volumeFactor : 1;
     if (type === 'cardio') fitCardio(arranged, settings.duration);
+    // Advanced techniques (js/techniques.js): sparing, suitability-based. Assigned before the finisher check and
+    // before time fitting, so both see the extra time slower reps and mini-sets take.
+    if (WT.assignTechniques) WT.assignTechniques(arranged, ctx, settings.rnd, { duration: settings.duration, load: settings.load, type });
     // The conditioning finisher is extra work, never a replacement for resistance sets: when the session
     // already fills the time, it is left out instead of trimming lifting sets to make room for it.
     const fin = type !== 'cardio' ? arranged.find((i) => i.slot && i.slot.cardio) : null;
@@ -2291,8 +2294,6 @@
       WT.relabelSupersets(arranged);
       applied.push('No conditioning finisher today — the session already fills your time.');
     }
-    // Advanced techniques (js/techniques.js): sparing, suitability-based, before time fitting so it accounts for them
-    if (WT.assignTechniques) WT.assignTechniques(arranged, ctx, settings.rnd, { duration: settings.duration, load: settings.load, type });
     // Auto count sized the session to its volume budget (capped by the time available). Time then trims, and
     // for 60+ minute sessions may add a set to compounds — never extra exercises, and never on lighter days.
     // A long session still stays within sensible per-session volume (about 26 hard sets)

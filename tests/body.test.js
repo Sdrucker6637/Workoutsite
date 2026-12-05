@@ -2,6 +2,7 @@
  * Uses mock measurement histories (never real data) to drive every scenario and checks that the
  * generator and progression output actually change when the underlying data changes. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
+require('./clock').freezeAt(20, 0); // fixtures are 'N days ago at 07:05': pin the time of day (see tests/clock.js)
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true, writable: true });
@@ -12,7 +13,16 @@ const ok = (c, msg) => { if (c) passes++; else { fails++; console.log('  FAIL:',
 const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
 const LB = 0.45359237;
 const DAY = 864e5;
-const at = (daysAgo, h = 7, m = 5) => { const d = new Date(Date.now() - daysAgo * DAY); d.setHours(h, m, 0, 0); return d > Date.now() - 6e5 ? new Date(Date.now() - 6e5 - (24 - h) * 6e4) : d; };
+// A reading at h:m, daysAgo days back. When that time hasn't come yet today, the reading still falls TODAY:
+// at the same fraction of the time elapsed since midnight (order kept). Stepping back a fixed amount instead
+// crossed midnight before 00:27 and silently moved today's readings to yesterday.
+const at = (daysAgo, h = 7, m = 5) => {
+  const d = new Date(Date.now() - daysAgo * DAY);
+  d.setHours(h, m, 0, 0);
+  if (d <= Date.now() - 6e5) return d;
+  const midnight = new Date(Date.now()); midnight.setHours(0, 0, 0, 0);
+  return new Date(+midnight + (Date.now() - 60e3 - midnight) * ((h * 60 + m) / 1440));
+};
 const iso = (d) => d.toISOString();
 
 function reset() {
@@ -197,10 +207,15 @@ ok(S.DER.data.leanDerived && S.DER.trends.lean.dir === 'down', 'lean trend deriv
 
 /* ═════════ Generator integration ═════════ */
 console.log('Generator integration');
-function sample(type, N, settings, techFreq) {
+// Generated workouts are random; a fixed seed makes the statistics below the same on every run
+// (mulberry32). Before this, the finisher check below failed about one run in three even on unchanged code.
+{
+  let a = 20260601;
+  Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function sample(type, N, settings) {
   const out = { sets: 0, heavy: 0, cond: 0, condLast: 0, n: 0, count: 0, groups: {} };
   for (let k = 0; k < N; k++) {
-    if (techFreq) WT.db.profile.techniqueFreq = techFreq; // scenario() may replace the profile
     const w = WT.generate(Object.assign(WT.defaultSettings(type), settings || {}));
     out.n++;
     out.count += w.exercises.length;
@@ -218,20 +233,42 @@ function sample(type, N, settings, techFreq) {
 {
   // Neutral baseline (stable body + stable strength)
   scenario('baseline', (i) => ({ w: 190, fat: 22 }), flat);
-  // Techniques (js/techniques.js) add their own time to a plan and are tested in techniques.test.js;
-  // they are off here so this comparison isolates the conditioning finisher, as it did before techniques existed.
-  const base = sample('full', 150, null, 'off');
+  const base = sample('full', 150);
   ok(base.cond === 0, 'baseline full body: no conditioning finisher');
   ok(base.last.adapt && base.last.adapt.reasons.some((r) => /No sustained change/.test(r) || /stable/.test(r)), 'baseline explanation states stability');
   // D → conditioning finisher, placed last, full body only
   scenario('D', (i) => ({ w: 185 + i * 0.2, fat: 21 + i * 0.07 }), flat);
-  const d = sample('full', 150, null, 'off');
+  const d = sample('full', 150);
   ok(d.cond > 140, 'D: conditioning finisher in full-body workouts (' + d.cond + '/150)');
   ok(d.condLast === d.cond, 'D: finisher always at the end');
-  // The finisher is extra conditioning, never a replacement: resistance exercises and sets stay as they were
-  ok((d.count - d.cond) / d.n >= base.count / base.n - 0.35, `D: resistance exercises unchanged — the finisher doesn't replace lifting (${((d.count - d.cond) / d.n).toFixed(2)} vs ${(base.count / base.n).toFixed(2)})`);
-  ok(d.sets / d.n >= (base.sets / base.n) * 0.93, `D: resistance sets not reduced (${(d.sets / d.n).toFixed(1)} vs ${(base.sets / base.n).toFixed(1)})`);
+  // The finisher is extra conditioning, never a replacement for resistance VOLUME (the engine's rule): resistance
+  // sets must not drop at all. It can take one of the session's exercise slots — the sets are spread over the
+  // other exercises — so the exercise count may dip, but by well under one exercise on average. (Measured over
+  // 12 seeds: sets 105–109 % of baseline; exercise count 0.19–0.46 lower on the original code, 0.26–0.49 with
+  // advanced techniques, whose slower reps take real time. The old 0.35 limit sat at that average.)
+  ok((d.count - d.cond) / d.n >= base.count / base.n - 0.6, `D: the finisher takes at most an occasional exercise slot (${((d.count - d.cond) / d.n).toFixed(2)} vs ${(base.count / base.n).toFixed(2)} resistance exercises)`);
+  ok(d.sets / d.n >= base.sets / base.n, `D: resistance sets not reduced at all (${(d.sets / d.n).toFixed(1)} vs ${(base.sets / base.n).toFixed(1)})`);
   ok(sample('full', 20, { countMode: 'fixed', count: 6 }).last.exercises.length === 6, 'D: fixed count of 6 stays 6 with the finisher');
+  {
+    // The finisher is kept only when the session has time to spare. That check must see the time advanced
+    // techniques add (slower reps, mini-sets); otherwise a finisher kept on a stale estimate makes the time fit
+    // trim lifting sets to make room for it. Order of calls: techniques first, then the finisher's time check.
+    const realAssign = WT.assignTechniques, realEst = WT.estimateMinutes;
+    let ordered = 0, checks = 0;
+    for (let k = 0; k < 40; k++) {
+      WT.db.profile.techniqueFreq = 'often';
+      let assigned = false, seen = false;
+      WT.assignTechniques = function () { assigned = true; return realAssign.apply(this, arguments); };
+      WT.estimateMinutes = function (items) {
+        if (!seen && items.some((i) => i.slot && i.slot.cardio)) { seen = true; checks++; if (assigned) ordered++; }
+        return realEst.apply(this, arguments);
+      };
+      WT.generate(WT.defaultSettings('full'));
+      WT.assignTechniques = realAssign; WT.estimateMinutes = realEst;
+    }
+    delete WT.db.profile.techniqueFreq;
+    ok(checks > 0 && ordered === checks, `D: the finisher's time check counts advanced-technique time (${ordered}/${checks})`);
+  }
   ok(d.last.adapt.applied.some((t) => /conditioning finisher/.test(t)) && d.last.adapt.reasons.some((t) => /Weight .* body-fat estimate/.test(t)), 'D: explanation cites the trend');
   const dp = sample('push', 60);
   ok(dp.cond === 0, 'D: push workout stays cohesive (no cardio inserted)');
