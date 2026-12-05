@@ -54,7 +54,7 @@
       <section class="section"><div class="section-title"><h2>At a glance</h2></div>
       <div class="ov-grid">
         ${card('consistency', 'calendar', 'Consistency', c.count ? `<div class="ov-v tnum">${c.count}<small> workouts</small></div><div class="ov-s">${WT.fmtNum(WT.round(c.perWeek, 1))} per week · streak ${plural(c.streak, 'week')}</div>${delta(c.count, r.key === 'all' ? null : c.prevCount, '')}` : `<div class="ov-s">No workouts in this period</div>`, c.count)}
-        ${card('strength', 'dumbbell', 'Strength', sS.list.length ? `<div class="ov-v tnum">${sS.up.length}<small> of ${sS.list.length} improving</small></div><div class="ov-s">Median change ${sS.median >= 0 ? '+' : ''}${WT.round(sS.median, 1)}% · ${plural(sS.prs.length, 'PR')}</div>` : `<div class="ov-s">${sS.prs.length ? plural(sS.prs.length, 'PR') + ' · ' : ''}Log an exercise twice in this period to see its trend</div>`, sS.list.length || sS.prs.length)}
+        ${card('strength', 'dumbbell', 'Strength', sS.counted ? `<div class="ov-v tnum">${sS.up.length}<small> of ${sS.counted} improving</small></div><div class="ov-s">Median change ${sS.median >= 0 ? '+' : ''}${WT.round(sS.median, 1)}% · ${plural(sS.prs.length, 'PR')}</div>` : `<div class="ov-s">${sS.prs.length ? plural(sS.prs.length, 'PR') + ' · ' : ''}Log an exercise twice in this period to see its trend</div>`, sS.list.length || sS.prs.length)}
         ${card('cardio', 'run', 'Cardio', cs.total.n ? `<div class="ov-v tnum">${mi(cs.total.dist)}<small> mi</small></div><div class="ov-s">${plural(cs.total.n, 'run')} · ${cs.pace ? WT.fmtPace(cs.pace) : WT.fmtDuration(cs.total.time * 60)}</div>${delta(cs.total.dist, r.key === 'all' ? null : cs.prev.dist, ' mi')}` : `<div class="ov-s">${cs.acts.length ? plural(cs.acts.length, 'cardio session') : 'No runs in this period'}</div>`, cs.total.n || cs.acts.length)}
         ${card('nutrition', 'food', 'Nutrition', n.logged ? `<div class="ov-v tnum">${WT.fmtNum(N.rcal(n.avgCal))}<small> cal / day</small></div><div class="ov-s">${N.rp(n.avgP)} g protein avg · target met ${n.proteinMet}/${n.logged} days</div>` : `<div class="ov-s">No food logged in this period</div>`, n.logged)}
         ${card('body', 'scale', 'Body', b.latest ? `<div class="ov-v tnum">${WT.fmtNum(WT.round(b.latest.v, 1))}<small> ${b.unit}</small></div><div class="ov-s">${b.change != null ? `${b.change > 0 ? '+' : ''}${WT.fmtNum(WT.round(b.change, 1))} ${b.unit} this period` : '1 weigh-in this period'}</div>` : `<div class="ov-s">${b.latestAll ? `Last: ${WT.fmtNum(WT.round(b.latestAll.v, 1))} ${b.unit} on ${WT.fmtDate(N.parseDay(b.latestAll.date), { month: 'short', day: 'numeric' })}` : 'Optional · track weight or measurements'}</div>`, b.latest)}
@@ -73,36 +73,45 @@
     if (!tracked.length) return empty('No strength data yet', 'Charts appear after your first workout. Everything here comes from sets you’ve logged.', `<a class="btn btn-primary" href="#/generate">${I('sparkles', 16)}Generate workout</a>`);
     if (!s.ex || !tracked.find((t) => t.ex.id === s.ex)) s.ex = tracked[0].ex.id;
     const ex = WT.ex(s.ex);
-    const hist = WT.exerciseHistory(ex.id).filter((h) => WT.inRange(h.date, r.start, r.end));
+    const allHist = WT.exerciseHistory(ex.id);
+    const hist = allHist.filter((h) => WT.inRange(h.date, r.start, r.end));
     const pr = WT.personalRecords(ex.id);
-    const loaded = WT.exerciseHistory(ex.id).some((h) => h.metrics.topWeight > 0);
+    const loaded = allHist.some((h) => h.metrics.topWeight > 0);
+    const series = chartSeries(ex.id, allHist, s.type);
     let dl = '';
-    if (hist.length > 1 && loaded) {
-      const ch = Math.round(hist[hist.length - 1].metrics.e1rm - hist[0].metrics.e1rm);
-      dl = `<span class="${ch > 0 ? 'accent' : 't3'} strong">${ch > 0 ? '+' : ''}${ch} ${u}</span> <span class="t3">since ${WT.fmtDate(hist[0].date, { month: 'short', day: 'numeric' })}</span>`;
+    // Change since the start of the period: like-for-like only (same set type + technique), never across types.
+    const lf = WT.likeForLike(hist, ex.id);
+    const lfe = lf.entries.filter((h) => h.metrics.e1rm > 0);
+    if (lfe.length > 1 && loaded) {
+      const ch = Math.round(lfe[lfe.length - 1].metrics.e1rm - lfe[0].metrics.e1rm);
+      dl = `<span class="${ch > 0 && !lf.contextual ? 'accent' : 't3'} strong">${ch > 0 ? '+' : ''}${ch} ${u}</span> <span class="t3">${esc(WT.compareLabel(lf.key).toLowerCase())} since ${WT.fmtDate(lfe[0].date, { month: 'short', day: 'numeric' })}</span>`;
     }
+    const typeSel = series.options.length > 2 ? `<select class="pill-select" data-in="progType" aria-label="Set type">${series.options.map(([v, l]) => `<option value="${esc(v)}" ${v === series.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '';
+    const types = Object.keys(pr.byType || {}).filter((t) => pr.byType[t].heaviest && t !== 'legacy');
+    const byTypeRow = types.length > 1 ? `<p class="footnote t3 mt8">Best by set type: ${types.map((t) => `${esc(WT.setTypeName(t))} ${WT.fmtNum(pr.byType[t].heaviest.w)} × ${pr.byType[t].heaviest.r}`).join(' · ')}${pr.byType.legacy && pr.byType.legacy.heaviest ? ` · earlier logs ${WT.fmtNum(pr.byType.legacy.heaviest.w)} × ${pr.byType.legacy.heaviest.r}` : ''}</p>` : '';
     const metricSel = H.seg(loaded ? [['e1rm', 'Est. 1RM'], ['top', 'Top weight'], ['volume', 'Volume'], ['reps', 'Reps']] : [['reps', 'Reps'], ['volume', 'Volume']], loaded ? s.metric : s.metric === 'volume' ? 'volume' : 'reps', 'progMetric', '', '');
-    const rows = sum.list.slice(0, 8).map((x) => `<div class="li"><div class="grow"><div class="ti">${esc(x.ex.name)}</div><div class="su">${plural(x.sessions, 'session')} · ${x.loaded ? `${WT.fmtNum(Math.round(x.first))} → ${WT.fmtNum(Math.round(x.last))} ${u} est. 1RM` : `${Math.round(x.first)} → ${Math.round(x.last)} reps`}</div></div><span class="tnum strong ${x.pct >= 2 ? 'accent' : x.pct <= -2 ? 'neg' : 't3'}">${x.pct > 0 ? '+' : ''}${WT.round(x.pct, 1)}%</span></div>`).join('');
+    const rows = sum.list.slice(0, 8).map((x) => `<div class="li"><div class="grow"><div class="ti">${esc(x.ex.name)}</div><div class="su">${esc(x.label)} · ${plural(x.sessions, 'session')} · ${x.loaded ? `${WT.fmtNum(Math.round(x.first))} → ${WT.fmtNum(Math.round(x.last))} ${u} est. 1RM` : `${Math.round(x.first)} → ${Math.round(x.last)} reps`}</div></div><span class="tnum strong ${x.contextual ? 't3' : x.pct >= 2 ? 'accent' : x.pct <= -2 ? 'neg' : 't3'}">${x.pct > 0 ? '+' : ''}${WT.round(x.pct, 1)}%</span></div>`).join('');
     const st2 = WT.stats();
     const c = WT.consistency(r);
     const weeksIn = Math.max(1, r.days / 7);
     const groupRows = Object.keys(WT.GROUPS).filter((g) => g !== 'cardio').map((g) => ({ g, perWeek: c.groups[g].sets / weeksIn, target: Object.keys(WT.MUSCLES).filter((m) => WT.MUSCLES[m].group === g).reduce((a, m) => a + WT.weeklyTarget(m), 0) }));
     const maxG = Math.max(...groupRows.map((x) => Math.max(x.perWeek, x.target)), 1);
     return `<section class="section first">
-        <div class="summary">${metric(sum.list.length ? `${sum.up.length}<small>/ ${sum.list.length}</small>` : '—', 'Exercises improving')}${metric(sum.median == null ? '—' : `${sum.median >= 0 ? '+' : ''}${WT.round(sum.median, 1)}<small>%</small>`, 'Median change')}${metric(sum.prs.length, 'Personal records')}</div>
-        <p class="footnote t3 mt8">Overall strength compares your first and last sessions in this period for every exercise done at least twice (est. 1RM for weighted lifts, reps for bodyweight).</p>
+        <div class="summary">${metric(sum.counted ? `${sum.up.length}<small>/ ${sum.counted}</small>` : '—', 'Exercises improving')}${metric(sum.median == null ? '—' : `${sum.median >= 0 ? '+' : ''}${WT.round(sum.median, 1)}<small>%</small>`, 'Median change')}${metric(sum.prs.length, 'Personal records')}</div>
+        <p class="footnote t3 mt8">Overall strength compares your first and last sessions in this period for every exercise done at least twice (est. 1RM for weighted lifts, reps for bodyweight), like for like: the same set type and technique, so a lighter burnout session never counts as a decline from a heavy one.</p>
       </section>
       ${rows ? `<section class="section"><div class="section-title"><h2>By exercise</h2><span class="footnote t3">${sum.down.length ? `${sum.down.length} declining` : 'none declining'}</span></div><div class="list inset">${rows}</div></section>` : ''}
       <section class="section">
         <div class="section-title"><h2>Exercise detail</h2></div>
         <div class="row between wrap" style="gap:10px"><select class="pill-select" data-in="progEx" aria-label="Exercise">${tracked.map((t) => `<option value="${t.ex.id}" ${t.ex.id === ex.id ? 'selected' : ''}>${esc(t.ex.name)}</option>`).join('')}</select><span class="footnote tnum">${dl}</span></div>
-        <div class="mt12">${metricSel}</div>
+        <div class="row wrap mt12" style="gap:10px">${metricSel}${typeSel}</div>
         <div id="progChart" class="mt12"></div>
+        ${series.note ? `<p class="footnote t3 mt8">${esc(series.note)}</p>` : ''}
         <div class="summary mt24">
           ${pr.heaviest ? metric(`${WT.fmtNum(pr.heaviest.w)}<small>× ${pr.heaviest.r}</small>`, 'Heaviest set') : metric(pr.reps ? pr.reps.r : '—', 'Most reps')}
           ${pr.e1rm ? metric(`${WT.fmtNum(Math.round(pr.e1rm.v))}<small>${u}</small>`, 'Best est. 1RM') : '<div></div>'}
           ${metric(`${hist.length}<small>/ ${pr.count}</small>`, 'Sessions (period / all)')}
-        </div>
+        </div>${byTypeRow}
       </section>
       <section class="section">
         <div class="section-title"><h2>Personal records</h2><span class="footnote t3">This period</span></div>
@@ -242,12 +251,15 @@
       const ex = WT.ex(s.ex);
       const tt = WT.trackType(ex);
       const all = WT.exerciseHistory(ex.id);
-      const hist = all.filter((h) => WT.inRange(h.date, r.start, r.end));
+      const series = chartSeries(ex.id, all, s.type);
       const loaded = all.some((h) => h.metrics.topWeight > 0);
       const m = loaded ? s.metric : s.metric === 'volume' ? 'volume' : 'reps';
       const val = (h) => (m === 'e1rm' ? Math.round(h.metrics.e1rm) : m === 'top' ? h.metrics.topWeight : m === 'volume' ? Math.round(h.metrics.volume) : h.metrics.bestReps);
+      // Partial-range-only sessions have no est. 1RM / best reps: left out of those lines rather than plotted as 0.
+      const hist = series.entries.filter((h) => WT.inRange(h.date, r.start, r.end) && !((m === 'e1rm' || m === 'reps') && h.metrics.partialOnly));
       const unit = m === 'reps' ? 'reps' : u;
-      if (hist.length) WT.lineChart(el('progChart'), hist.map((h) => ({ x: h.date, y: val(h), tip: `<b>${WT.fmtNum(val(h))} ${unit}</b> · ${WT.fmtDate(h.date, { month: 'short', day: 'numeric' })}<br><span class="faint">${WT.fmtSets(h.sets, tt, ex)}</span>` })), { height: 220 });
+      const typeTip = (h) => (series.value === 'all' ? `${esc(WT.compareLabel(h, h.sets.find((x) => x.g == null) || h.sets[0]))} · ` : '');
+      if (hist.length) WT.lineChart(el('progChart'), hist.map((h) => ({ x: h.date, y: val(h), tip: `<b>${WT.fmtNum(val(h))} ${unit}</b> · ${WT.fmtDate(h.date, { month: 'short', day: 'numeric' })}<br><span class="faint">${typeTip(h)}${WT.fmtSets(h.sets, tt, ex)}</span>` })), { height: 220 });
       else el('progChart').innerHTML = `<p class="footnote t3 chart-empty">No sessions of this exercise in this period. Try a longer period.</p>`;
       if (hist.length === 1) el('progChart').insertAdjacentHTML('beforeend', '<p class="footnote t3" style="text-align:center">The line starts after your next session.</p>');
     }
@@ -284,8 +296,30 @@
   WT.I.progEx = (el, ev) => {
     if (ev.type !== 'change') return;
     st().ex = el.value;
+    st().type = null;
     WT.rerender();
   };
+  WT.I.progType = (el, ev) => {
+    if (ev.type !== 'change') return;
+    st().type = el.value;
+    WT.rerender();
+  };
+  /**
+   * The per-exercise chart's series. By default it follows one set type + technique (the most used one), so
+   * heavy, regular and burnout sessions aren't joined into one misleading line; "All set types" shows
+   * everything with each point's type in its tooltip. → { entries, options: [[value, label]], value, note }
+   */
+  function chartSeries(exId, all, want) {
+    const groups = WT.historyGroups(all, exId).sort((a, b) => b.n - a.n || b.last - a.last);
+    const lf = WT.likeForLike(all, exId);
+    const options = groups.map((g) => [g.key, `${WT.compareLabel(g.key)} (${g.n})`]).concat([['all', 'All set types']]);
+    // Default: the most used set type when it has a line to draw; otherwise everything (types in the tooltips).
+    const lfN = lf.key ? groups.find((g) => g.key === lf.key).n : 0;
+    const value = want && options.some(([v]) => v === want) ? want : lf.key && (lfN >= 2 || groups.length === 1) ? lf.key : 'all';
+    const entries = value === 'all' || !lf.key ? all : groups.find((g) => g.key === value).entries;
+    const note = groups.length > 1 && value !== 'all' ? `Showing ${WT.compareLabel(value).toLowerCase()} sets only; other set types aren't on the same line.` : groups.length > 1 ? 'All set types on one line: heavy, regular and burnout sets aren’t directly comparable.' : '';
+    return { entries, options, value, note };
+  }
   A.progTab = (d) => {
     st().tab = d.v;
     if (WT.ui.param) return WT.go('progress');

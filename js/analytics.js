@@ -136,22 +136,28 @@
 
   /* ───────── Strength ───────── */
   /** Per-exercise change across the period. Uses est. 1RM for loaded lifts and best reps for bodyweight work.
-   * Compares the mean of the first two sessions with the mean of the last two (one each if only 2–3). */
+   * Compares the mean of the first two sessions with the mean of the last two (one each if only 2–3).
+   * Like-for-like only: each exercise is measured on its most-used set type + technique + variation in the
+   * period (WT.likeForLike), so a lighter burnout session is never counted as a decline from a heavy one.
+   * Logs without a set type (legacy) are used only when nothing typed exists, and then never count as
+   * improving or declining (`contextual`). */
   WT.strengthSummary = function (r) {
     const list = [];
     WT.trackedExercises().forEach(({ ex }) => {
       if (isCardioEx(ex) || WT.trackType(ex) === 'time') return;
-      const h = WT.exerciseHistory(ex.id).filter((x) => inR(x.date, r.start, r.end));
-      if (h.length < 2) return;
-      const loaded = h.some((x) => x.metrics.topWeight > 0);
+      const lf = WT.likeForLike(WT.exerciseHistory(ex.id).filter((x) => inR(x.date, r.start, r.end)), ex.id);
+      const loaded = lf.entries.some((x) => x.metrics.topWeight > 0);
       const val = (x) => (loaded ? x.metrics.e1rm : x.metrics.bestReps);
+      const h = lf.entries.filter((x) => val(x) > 0);
+      if (h.length < 2) return;
       const k = h.length >= 4 ? 2 : 1;
       const first = h.slice(0, k).reduce((a, x) => a + val(x), 0) / k;
       const last = h.slice(-k).reduce((a, x) => a + val(x), 0) / k;
       if (!(first > 0)) return;
-      list.push({ ex, region: WT.region(ex), loaded, first, last, pct: ((last - first) / first) * 100, sessions: h.length, from: h[0].date, to: h[h.length - 1].date });
+      list.push({ ex, region: WT.region(ex), loaded, first, last, pct: ((last - first) / first) * 100, sessions: h.length, from: h[0].date, to: h[h.length - 1].date, key: lf.key, type: lf.type, label: WT.compareLabel(lf.key), contextual: lf.contextual, mixed: lf.groups > 1 });
     });
-    const up = list.filter((x) => x.pct >= 2), down = list.filter((x) => x.pct <= -2);
+    const counted = list.filter((x) => !x.contextual);
+    const up = counted.filter((x) => x.pct >= 2), down = counted.filter((x) => x.pct <= -2);
     const med = (a) => {
       if (!a.length) return null;
       const s = a.map((x) => x.pct).sort((x, y) => x - y);
@@ -159,12 +165,12 @@
     };
     const byRegion = {};
     ['upper', 'lower', 'core'].forEach((g) => {
-      const l = list.filter((x) => x.region === g);
+      const l = counted.filter((x) => x.region === g);
       byRegion[g] = { n: l.length, up: l.filter((x) => x.pct >= 2).length, down: l.filter((x) => x.pct <= -2).length, median: med(l) };
     });
     const prs = [];
     WT.sessionsIn(r.start, r.end).forEach((s) => (s.prs || []).forEach((p) => prs.push(Object.assign({ date: s.startedAt, sessionId: s.id }, p))));
-    return { list: list.sort((a, b) => b.pct - a.pct), up, down, median: med(list), byRegion, prs: prs.reverse() };
+    return { list: list.sort((a, b) => b.pct - a.pct), up, down, counted: counted.length, median: med(counted), byRegion, prs: prs.reverse() };
   };
 
   /* ───────── Cardio ───────── */
@@ -365,7 +371,7 @@
       if (v.up >= MIN.strengthExercises && v.up > v.down) items.push({ kind: 'up', area: 'Strength', text: `Your strength has improved across ${v.up} ${RN[g]} exercises over the past ${pw} (median ${pctTxt(v.median)} est. 1RM or reps).`, action: '' });
       else if (v.down >= MIN.strengthExercises && v.down > v.up) items.push({ kind: 'down', area: 'Strength', text: `${v.down} ${RN[g]} exercises have gone backward over the past ${pw} (median ${pctTxt(v.median)}).`, action: 'Check sleep and protein, or take a lighter week before pushing again.' });
     });
-    if (!items.some((i) => i.area === 'Strength') && s.list.length === 1 && Math.abs(s.list[0].pct) >= 5) {
+    if (!items.some((i) => i.area === 'Strength') && s.list.length === 1 && !s.list[0].contextual && Math.abs(s.list[0].pct) >= 5) {
       const x = s.list[0];
       items.push({ kind: x.pct > 0 ? 'up' : 'down', area: 'Strength', text: `${x.ex.name}: ${pctTxt(x.pct)} ${x.loaded ? 'est. 1RM' : 'reps'} over ${x.sessions} sessions this ${pw}.`, action: x.pct > 0 ? '' : 'Hold the weight for a session or two and build reps back up.' });
     }
