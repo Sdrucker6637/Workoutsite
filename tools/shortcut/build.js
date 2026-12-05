@@ -266,4 +266,15 @@ if (require.main === module) {
   const sum = crypto.createHash('sha256').update(body).digest('hex');
   fs.writeFileSync(file + '.sha256', `${sum}  Forge-Health-Sync.unsigned.shortcut\n`);
   console.log(`Wrote ${path.relative(process.cwd(), file)} — ${actions.length} actions, sha256 ${sum.slice(0, 12)}…`);
+  // A SEPARATE clipboard-only shortcut for Apple Watch heart & activity data (no network actions; never uses the
+  // gist). Generated alongside; the Forge Health Sync file above is unaffected. See biometrics-shortcut.js.
+  if (!process.argv[2]) {
+    const bio = require('./biometrics-shortcut.js');
+    const bfile = path.join(dir, bio.FILE);
+    const bbody = toPlist(bio.workflow);
+    fs.writeFileSync(bfile, bbody);
+    const bsum = crypto.createHash('sha256').update(bbody).digest('hex');
+    fs.writeFileSync(bfile + '.sha256', `${bsum}  ${bio.FILE}\n`);
+    console.log(`Wrote ${path.relative(process.cwd(), bfile)} — ${bio.workflow.WFWorkflowActions.length} actions, sha256 ${bsum.slice(0, 12)}…`);
+  }
 }

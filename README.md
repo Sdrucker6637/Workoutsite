@@ -456,6 +456,42 @@ Run these on the iPhone with Forge installed from the deployed site (home-screen
 14. **Deleted gist:** delete the gist on github.com, run the shortcut → *connected* with a new link → *Paste link* in Forge → only new readings are added.
 15. **Offline:** airplane mode, open Forge → no crash, last data shown, offline message; reconnect → it syncs.
 
+### Heart & activity (Apple Watch) — informational only
+Forge can show **resting heart rate**, **daily active energy** and a summary of **workouts recorded by the watch** (Apple Watch Series 3 and later) in Progress → Body → *Heart & activity*. It is context only: **nothing here changes generated workouts, weights, sets, reps or intensity** (a test generates workouts with and without this data from the same seed and checks they're identical), Forge never labels a single reading, and it isn't medical advice. Research, sources and what still needs a device test: `docs/BIOMETRICS_RESEARCH.md`.
+
+**Why it doesn't use the gist.** A secret gist is readable by anyone with its link and GitHub keeps every revision. That was accepted for scale data; a continuous heart-rate and activity history is more sensitive, so the Forge Health Sync shortcut is **not** changed to upload it. Instead a separate **Forge Biometrics** shortcut has **no network actions at all** — it copies the data to the clipboard and you paste it into Forge. (If you choose to put biometric lines in your own gist, Forge imports them, but nothing in this project puts them there.)
+
+**Set it up (iPhone):** the generated file is `tools/shortcut/Forge-Biometrics.unsigned.shortcut` (21 standard actions; sign it like the sync shortcut before iOS will import it), or build it by hand in Shortcuts:
+1. **Find Health Samples** → Type *Resting Heart Rate*, Sort *Start Date*, *Latest First*, Limit **400**.
+2. **Repeat with Each** (those samples) → **Text** `RestingHeartRate|`*Value*`|`*Unit*`|`*Start Date (ISO 8601, include time)*`|`*Source* → **Add to Variable** *Lines* → End Repeat.
+3. **Find Health Samples** → Type *Active Energy*, **Group By Day**, *Latest First*, Limit **120**.
+4. **Repeat with Each** → **Text** `ActiveEnergy|`*Value*`|`*Unit*`|`*Start Date (ISO)*`|`*Source*`|end=`*End Date (ISO)* → **Add to Variable** *Lines* → End Repeat.
+5. **Count** *Lines* → if 0: **Show Notification** "nothing found" and **Stop**.
+6. **Combine Text** *Lines* with New Lines → **Text** `forge-bio|1|`*Current Date (ISO)*`|count=`*Count* + new line + *Combined Text* → **Copy to Clipboard** → **Show Notification**.
+
+Run it (allow *Resting Heart Rate* and *Active Energy*), then Forge → Progress → Body → **Paste heart & activity** (the same *Paste measurements* box — body and heart lines can be mixed). Re-running and re-pasting only adds what's new.
+
+**Payload** (fields separated by `|`, `;` or tab; extra fields are `key=value`):
+```
+forge-bio|1|<generated ISO>|count=<n>
+RestingHeartRate|58|count/min|2026-12-04T06:10:00-05:00|Apple Watch
+ActiveEnergy|512.4|kcal|2026-12-04T00:00:00-05:00|Apple Watch|end=2026-12-05T00:00:00-05:00
+ActiveEnergyDay|512.4|kcal|2026-12-04|Apple Watch
+Workout|45.5|min|2026-12-04T17:30:00-05:00|Apple Watch|end=2026-12-04T18:15:30-05:00|kcal=310|avgHr=128|kind=Traditional Strength Training
+HeartRate|112|count/min|2026-12-04T17:40:00-05:00|Apple Watch
+```
+- Type names are case/space-insensitive, HealthKit identifiers work. Units: bpm, count/min, count/s; kcal, Cal (= kcal), kJ, J; min, s, h or `h:mm:ss`. Decimal commas are accepted. A bare `YYYY-MM-DD` is a local day.
+- An `ActiveEnergy` line spanning ≥ 20 h (what *Group By Day* returns), a bare date or `ActiveEnergyDay` is a **daily total**; shorter lines are raw samples, summed per local day and marked partial. Per day the **larger total wins** (a total grows through the day; re-importing an older payload never lowers it). Today is excluded from averages.
+- **Workouts** aren't in the shortcut: stock Shortcuts may not offer them as a Health sample type (check on your iOS). Any `Workout` line you paste is stored separately from daily activity (its energy is never added to the day's total). Without `avgHr`, an average is computed from `HeartRate` lines inside the workout in the same paste (≥ 3 samples); heart-rate samples themselves are not stored.
+- JSON also works: `{ "samples": [{ type, value, unit, date, end, source }], "workouts": [{ start, end, durationMin, kcal, avgHr, kind, source }] }`.
+- Duplicates: resting HR within 90 s is the same reading (a changed value updates it); daily energy by local day; workouts by start time within 2 min (later imports fill in missing energy/heart rate). Missing or unreadable dates, future dates, unknown units and implausible values (resting HR outside 25–150, a day over 8000 kcal or 0 kcal, a workout over 12 h…) are skipped and counted, never guessed.
+
+**What Forge shows:** latest resting HR; 7-day average against a baseline from the 90 (or 28) days *before* that week; a long-term trend (robust Theil–Sen slope; needs ≥ 14 days spanning half the window, otherwise "not enough data"; a direction only when the change is ≥ 2 bpm and clearly above day-to-day scatter); active energy per day (7 / 28-day averages, weekly bars); watch workouts in the last 28 days (count, minutes, energy, average HR where recorded). Observations are neutral, e.g. "Your 7-day average resting heart rate is 3 bpm above your 90-day baseline (64 vs 61 bpm)."
+
+**Storage, backups, removal:** `WT.db.health.bio = { rhr, daily, workouts }`, separate from body samples. Backups include it (and no token); merge restores de-duplicate it. Settings → *Remove heart & activity data* deletes only this; *Remove body data* leaves it. `WT.bio.context()` returns `null` without data, else `{ rhr, activity, workouts, sentence }` for one optional informational sentence elsewhere.
+
+**Needs the iPhone / Watch:** that the generated *Group By Day* setting is read (else set it by hand), the Unit strings iOS returns, whether *Workouts* is a selectable type, and installing the (to-be-signed) shortcut. Tests: `node tests/biometrics.test.js` (parsing, dedupe, trends, gist path, backups, generation unchanged, and the shortcut run against mock Apple Health), `node tests/biometrics-ui.test.js` (browser).
+
 ### How body data changes your training
 `js/health.js` computes sustained trends (robust Theil–Sen slope over 4 weeks; needs ≥ 6 weigh-in days spanning ≥ 2 weeks; the change must beat both a minimum meaningful amount and the day-to-day noise, and the latest half of the window must agree) and compares them with your strength trend (each lift's last 3 weeks vs the 5 weeks before, ±3 % = stable; like-for-like only — plain sets of ≤ 12 reps, burnout and drop/build-up sets excluded, because Forge's randomized intensities would otherwise look like strength changes).
 
@@ -532,6 +568,8 @@ node tests/body.test.js                             # Apple Health: parsing, ded
 node tests/shortcut.test.js                         # the generated Apple Shortcut executed against mock Apple Health + GitHub; payloads imported by Forge
 python3 -I tools/shortcut/verify_signed.py shortcuts/Forge-Health-Sync.shortcut tools/shortcut/Forge-Health-Sync.unsigned.shortcut --lzfse <lzfse>  # signed file = source, Apple chain
 node tests/sign-script.test.js                      # the Mac signing script with stand-ins for macOS commands (branch, checksum, iCloud message, output)
+node tests/biometrics.test.js                       # Apple Watch heart & activity: parsing, dedupe, trends, clipboard shortcut (mock Health)
+node tests/biometrics-ui.test.js                    # browser: Heart & activity card, paste, removal
 node tests/body-ui.test.js                          # browser: Apple Health sync on launch and on return to the foreground (gist mocked),
                                                     #   diagnostics, token refusal, paste, Why-this-workout + override, Home, Settings
 node tests/run-browser.js [suite …]                 # every browser suite (except migration) against a real HTTP server it starts itself —

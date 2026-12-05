@@ -6,6 +6,7 @@
  *   WT.db.health = {
  *     samples: [{ id, type, v, t, src, imp }],   // v is canonical: kg for weight/lean/muscle, % for fat, cm for waist
  *     sync: { url, lastSuccess, lastAttempt, lastError, lastStatus, fingerprint, lastResult, everReceived },
+ *     bio: { rhr, daily, workouts },             // Apple Watch biometrics (js/biometrics.js) — only once imported
  *   }
  * Nothing here ever invents a measurement: a type with no samples simply doesn't exist for the UI.
  */
@@ -51,7 +52,20 @@
     b = b && typeof b === 'object' ? b : {};
     b.samples = Array.isArray(b.samples) ? b.samples.filter((s) => s && B.TYPES[s.type] && isFinite(+s.v) && !isNaN(Date.parse(s.t))) : [];
     b.sync = Object.assign({ url: '', lastSuccess: null, lastAttempt: null, lastError: null, lastStatus: null, fingerprint: null, lastResult: null, everReceived: false }, b.sync || {});
+    // Apple Watch biometrics (resting HR, daily active energy, workout summaries) live beside the body samples,
+    // never mixed with them. Created only when something is imported, so body-only data is unchanged.
+    if (b.bio != null) b.bio = B.normalizeBio(b.bio);
     return b;
+  };
+  const okT = (t) => typeof t === 'string' && !isNaN(Date.parse(t));
+  B.normalizeBio = function (x) {
+    x = x && typeof x === 'object' ? x : {};
+    const num = (v) => v != null && v !== '' && isFinite(+v);
+    // In place, so code holding the store object keeps a live reference.
+    x.rhr = (Array.isArray(x.rhr) ? x.rhr : []).filter((r) => r && okT(r.t) && num(r.v));
+    x.daily = (Array.isArray(x.daily) ? x.daily : []).filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(r.d || '') && num(r.activeKcal));
+    x.workouts = (Array.isArray(x.workouts) ? x.workouts : []).filter((r) => r && okT(r.start) && num(r.durMin));
+    return x;
   };
   const db = () => (WT.db.health = B.normalize(WT.db.health));
   B.samples = (type) => db().samples.filter((s) => !type || s.type === type).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
@@ -161,7 +175,9 @@
     const list = Array.isArray(obj) ? obj : obj.samples || obj.data || [];
     if (!Array.isArray(obj)) out.meta.generatedAt = obj.generatedAt || obj.exportedAt || null;
     out.meta.header = !Array.isArray(obj) && (obj.app === 'forge-health' || !!obj.samples);
-    list.forEach((r) => addRow(out, r && r.type, r && (r.value != null ? r.value : r.v), r && r.unit, r && (r.date || r.startDate || r.t), r && (r.source || r.src), JSON.stringify(r).slice(0, 80)));
+    list.forEach((r) => addRow(out, r && r.type, r && (r.value != null ? r.value : r.v), r && r.unit, r && (r.date || r.startDate || r.t), r && (r.source || r.src), JSON.stringify(r).slice(0, 80), r && (r.end || r.endDate) ? ['end=' + (r.end || r.endDate)] : null));
+    // Apple Watch workouts in JSON: { workouts: [{ start, end, durationMin, kcal, avgHr, kind, source }] }
+    if (!Array.isArray(obj) && Array.isArray(obj.workouts) && WT.bio && WT.bio.claimWorkout) obj.workouts.forEach((w) => WT.bio.claimWorkout(bioOut, out, w));
     return out;
   };
   function parseLines(text, out) {
@@ -181,14 +197,32 @@
         });
         return;
       }
+      if (/^forge[- ]?bio$/i.test(parts[0])) {
+        // Biometrics header (the clipboard-only "Forge Biometrics" shortcut): forge-bio | 1 | <generated-at> [| count=n]
+        const meta = bioOut(out).meta;
+        meta.header = true;
+        meta.version = /^\d+$/.test(parts[1] || '') ? +parts[1] : null;
+        meta.generatedAt = parts[2] || null;
+        parts.slice(3).forEach((kv) => {
+          const m = kv.match(/^([a-z]+)\s*=\s*(.*)$/i);
+          if (m) meta[m[1].toLowerCase()] = m[2].trim();
+        });
+        return;
+      }
       if (parts.length < 3) return out.rejected.push({ line: l.slice(0, 80), reason: 'Expected Type | Value | Unit | Date' });
       // Allow "Type | Value Unit | Date | Source" (value and unit together) as well as the 5-field form.
       const valueHasUnit = /^[-+]?\d+(?:[.,]\d+)?\s*[a-z%]+$/i.test(parts[1]) && parts.length <= 4;
+      // Fields after the fifth are key=value extras (biometric lines only, e.g. a workout's end=…|kcal=…).
       if (valueHasUnit) addRow(out, parts[0], parts[1], '', parts[2], parts[3], l);
-      else addRow(out, parts[0], parts[1], parts[2], parts[3], parts[4], l);
+      else addRow(out, parts[0], parts[1], parts[2], parts[3], parts[4], l, parts.slice(5));
     });
     return out;
   }
+  /** Biometric rows (resting HR, active energy, workouts) are collected separately in out.bio (js/biometrics.js). */
+  function bioOut(out) {
+    return (out.bio = out.bio || { rhr: [], energy: [], workouts: [], hr: [], rejected: [], meta: {} });
+  }
+  B.parseDate = parseDate;
   function parseDate(d) {
     if (d == null || d === '') return null;
     let s = String(d).trim();
@@ -198,8 +232,9 @@
     const t = Date.parse(s);
     return isNaN(t) ? null : t;
   }
-  function addRow(out, typeName, value, unitStr, date, source, raw) {
+  function addRow(out, typeName, value, unitStr, date, source, raw, extra) {
     const type = B.typeOf(typeName);
+    if (!type && WT.bio && WT.bio.claim && WT.bio.claim(bioOut, out, typeName, value, unitStr, date, source, raw, extra)) return;
     if (!type) return out.rejected.push({ line: String(raw).slice(0, 80), reason: `Unknown measurement “${typeName || ''}”` });
     const v = B.toCanonical(type, value, unitStr);
     if (v == null) return out.rejected.push({ line: String(raw).slice(0, 80), reason: 'Unreadable value or unit' });
@@ -251,6 +286,8 @@
     const times = p.samples.map((x) => Date.parse(x.t));
     const oldest = times.length ? Math.min(...times) : null, newest = times.length ? Math.max(...times) : null;
     const m = B.merge(p.samples);
+    // Biometrics go to their own store with their own counters; the body fields below count body lines only.
+    const bio = p.bio && WT.bio && WT.bio.mergeParsed ? WT.bio.mergeParsed(p.bio) : null;
     const byType = {};
     p.samples.forEach((x) => (byType[x.type] = (byType[x.type] || 0) + 1));
     const healthCount = p.meta.count != null && /^\d+$/.test(p.meta.count) ? +p.meta.count : null;
@@ -273,6 +310,7 @@
       oldest: oldest != null ? new Date(oldest).toISOString() : null,
       gap: prev != null && oldest != null && oldest - prev > 36 * 36e5 ? { from: new Date(prev).toISOString(), to: new Date(oldest).toISOString() } : null,
     };
+    if (bio) result.bio = bio;
     if (p.samples.length) b.sync.everReceived = true;
     if (m.added) {
       b.sync.lastImportAt = result.at;
@@ -412,9 +450,12 @@
         b.sync.fingerprint = fp;
         // 'empty': the gist was read but holds no measurements. With a version-2 header that says
         // count=0 the shortcut itself found nothing in Apple Health (permission off, or phone locked).
-        b.sync.lastStatus = r.received === 0 ? 'empty' : r.added ? 'synced' : 'unchanged';
-        if (r.received === 0) b.sync.lastError = r.healthCount === 0 ? 'The shortcut ran but found no samples in Apple Health.' : r.rejected ? `None of the ${r.rejected} lines could be read (${r.rejectedSample[0].reason}).` : 'The gist file contains no measurements yet.';
-        logSync({ status: b.sync.lastStatus, received: r.received, added: r.added, rejected: r.rejected, gap: !!r.gap, error: r.received === 0 ? b.sync.lastError : null });
+        // A payload holding only heart & activity lines (put there by the user — Forge's own shortcut never does)
+        // isn't "empty": it is judged by what the biometric import found.
+        const bioOnly = r.received === 0 && r.bio && r.bio.received > 0;
+        b.sync.lastStatus = bioOnly ? (r.bio.added + r.bio.updated ? 'synced' : 'unchanged') : r.received === 0 ? 'empty' : r.added ? 'synced' : 'unchanged';
+        if (r.received === 0 && !bioOnly) b.sync.lastError = r.healthCount === 0 ? 'The shortcut ran but found no samples in Apple Health.' : r.rejected ? `None of the ${r.rejected} lines could be read (${r.rejectedSample[0].reason}).` : 'The gist file contains no measurements yet.';
+        logSync(Object.assign({ status: b.sync.lastStatus, received: r.received, added: r.added, rejected: r.rejected, gap: !!r.gap, error: r.received === 0 && !bioOnly ? b.sync.lastError : null }, r.bio ? { bioAdded: r.bio.added + r.bio.updated } : {}));
         WT.save();
         return Object.assign({ status: b.sync.lastStatus }, r);
       } catch (e) {
