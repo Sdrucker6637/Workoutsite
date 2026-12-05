@@ -12,12 +12,61 @@
   WT.setKind = (s) => (WT.isStagedSet(s) ? s.type : 'straight');
   WT.kindOf = (intensity) => (WT.STAGED[intensity] ? intensity : 'straight');
 
+  /* ───────── Set type & technique awareness (see docs/ENHANCEMENT_CONTRACT.md) ───────── */
+  const techOfSet = (item, set) => (WT.techOf ? WT.techOf(item, set) : null);
+  const sigOf = (t) => (t && WT.techSig ? WT.techSig(t) : '');
+  /** Partial reps cover only part of the range of motion: never a strength or rep record against full reps. */
+  const isPartialTech = (t) => !!(t && t.id === 'partial');
+  WT.isPartialTech = isPartialTech;
+  const typeOf = (item) => (WT.setTypeOf ? WT.setTypeOf(item) : 'legacy');
+  /** Human name of a set type; 'legacy' = logged before set types were recorded. */
+  WT.setTypeName = (t) => (t === 'legacy' ? 'Earlier log (no set type)' : (WT.INTENSITY_INFO && WT.INTENSITY_INFO[t] && WT.INTENSITY_INFO[t].name) || 'Standard');
+  /** Short label of a technique, '' for none. */
+  const techName = (t) => (t && WT.techLabel ? WT.techLabel(t) : '');
+
+  /**
+   * The performed sets of one logged exercise, flattened. Plain sets → { w, r, time, dist, tech[, mini] };
+   * each stage of a drop / build-up set → { w, r, time: 0, dist: 0, g, k, tr, tech: null } and `groups` holds
+   * the staged sets as arrays of their stages. Rest-pause / mechanical-drop segments stay in `mini` and
+   * are never separate sets. kind (optional) filters as in exerciseHistory.
+   */
+  function flatSets(e, tt, kind) {
+    const sets = [], groups = [];
+    let g = 0, gtype = null;
+    (e.sets || []).forEach((x) => {
+      if (kind && WT.setKind(x) !== kind) return;
+      if (WT.isStagedSet(x)) {
+        if (!x.done) return;
+        const parts = x.stages.filter((st) => validSet(st, tt)).map((st, k) => ({ w: +st.w || 0, r: +st.r || 0, time: 0, dist: 0, g, k, tr: +st.tr || null, tech: null }));
+        if (!parts.length) return;
+        parts.forEach((p) => sets.push(p));
+        parts.type = x.type;
+        groups.push(parts);
+        gtype = gtype || x.type;
+        g++;
+      } else if (validSet(x, tt)) {
+        const f = { w: +x.w || 0, r: +x.r || 0, time: +x.time || 0, dist: +x.dist || 0, tech: techOfSet(e, x) || null };
+        if (Array.isArray(x.mini)) {
+          const mini = x.mini
+            .filter((m) => m && m.done !== false && +m.r > 0)
+            .map((m) => Object.assign({ w: m.w != null && m.w !== '' ? +m.w || 0 : f.w, r: +m.r || 0 }, m.label ? { label: m.label } : {}));
+          if (mini.length) f.mini = mini;
+        }
+        sets.push(f);
+      }
+    });
+    return { sets, groups, gtype };
+  }
+
   /**
    * All completed performances of one exercise, oldest → newest.
    * kind (optional): 'straight' keeps only plain sets, 'drop' / 'buildup' only that kind of staged set,
    * so a drop set is never compared with plain sets as if its stages were separate sets.
    * Each entry's `sets` is flat ({w, r, …}); a stage carries g (its set's index) and k (stage index).
    * `groups` lists the staged sets as arrays of their stages.
+   * Each entry also carries `setType` (WT.setTypeOf: 'legacy' when the log has no set type — never guessed)
+   * and `technique` (item-level, or null); each plain flat set carries its effective `tech` and any `mini`.
+   * Use WT.comparability / WT.splitHistory / WT.likeForLike before comparing entries with each other.
    */
   WT.exerciseHistory = function (exId, excludeSessionId, kind) {
     const ex = WT.ex(exId);
@@ -27,21 +76,7 @@
       if (s.id === excludeSessionId) return;
       s.exercises.forEach((e) => {
         if (e.exId !== exId || e.skipped) return;
-        const sets = [], groups = [];
-        let g = 0, gtype = null;
-        (e.sets || []).forEach((x) => {
-          if (kind && WT.setKind(x) !== kind) return;
-          if (WT.isStagedSet(x)) {
-            if (!x.done) return;
-            const parts = x.stages.filter((st) => validSet(st, tt)).map((st, k) => ({ w: +st.w || 0, r: +st.r || 0, time: 0, dist: 0, g, k, tr: +st.tr || null }));
-            if (!parts.length) return;
-            parts.forEach((p) => sets.push(p));
-            parts.type = x.type;
-            groups.push(parts);
-            gtype = gtype || x.type;
-            g++;
-          } else if (validSet(x, tt)) sets.push({ w: +x.w || 0, r: +x.r || 0, time: +x.time || 0, dist: +x.dist || 0 });
-        });
+        const { sets, groups, gtype } = flatSets(e, tt, kind);
         if (!sets.length) return;
         const nSets = groups.length + sets.filter((x) => x.g == null).length;
         out.push({
@@ -51,6 +86,8 @@
           groups,
           kind: !groups.length ? 'straight' : sets.some((x) => x.g == null) ? 'mixed' : gtype,
           intensity: e.intensity,
+          setType: typeOf(e),
+          technique: techOfSet(e, null) || null,
           variation: e.variation || null,
           repMin: e.repMin,
           repMax: e.repMax,
@@ -63,38 +100,197 @@
     return out;
   };
 
+  /*
+   * Comparison keys. A key describes HOW a performance was done: set type, technique signature
+   * (WT.techSig, includes tempo / parameters) and variation. Accepted inputs: a key string, a history entry
+   * (optionally with one of its flat sets), a session / plan item (optionally with one of its sets), a plan
+   * { intensity, technique, variation }, or { type, tech, variation }.
+   */
+  function keyParts(x, set) {
+    if (!x) return { type: 'legacy', tech: '', variation: null };
+    if (typeof x === 'string') {
+      try {
+        const [type, tech, variation] = JSON.parse(x);
+        return { type, tech, variation };
+      } catch (err) {
+        return { type: 'legacy', tech: '', variation: null };
+      }
+    }
+    if (x.setType !== undefined || (x.sets && x.metrics)) {
+      const t = set ? (set.g != null ? null : set.tech) : x.technique;
+      return { type: x.setType || typeOf(x), tech: sigOf(t), variation: x.variation || null };
+    }
+    if (x.type !== undefined && x.tech !== undefined && x.intensity === undefined && x.exId === undefined)
+      return { type: x.type || 'legacy', tech: x.tech || '', variation: x.variation === undefined ? undefined : x.variation || null };
+    return { type: typeOf(x), tech: sigOf(set && WT.isStagedSet(set) ? null : techOfSet(x, set)), variation: x.variation === undefined ? undefined : x.variation || null };
+  }
+  WT.compareKey = (x, set) => {
+    const k = keyParts(x, set);
+    return JSON.stringify([k.type, k.tech, k.variation === undefined ? null : k.variation]);
+  };
+  WT.compareParts = keyParts;
+  /**
+   * How two performances may be compared:
+   *  'direct'     — same set type, same technique & parameters (and same variation): compare numbers freely;
+   *  'flag'       — same set type but a different technique / tempo: show side by side, flagged, never a regression;
+   *  'contextual' — different set types (heavy vs regular…), a different variation, or a legacy log with no
+   *                 set type: context or a labelled estimate only, never an increase / decrease / regression.
+   */
+  WT.comparability = function (a, b) {
+    const ka = typeof a === 'object' && a && a.type !== undefined && a.tech !== undefined && a.exId === undefined && a.intensity === undefined ? a : keyParts(a);
+    const kb = typeof b === 'object' && b && b.type !== undefined && b.tech !== undefined && b.exId === undefined && b.intensity === undefined ? b : keyParts(b);
+    if (ka.type === 'legacy' || kb.type === 'legacy') return 'contextual';
+    if (ka.type !== kb.type) return 'contextual';
+    if (ka.variation !== undefined && kb.variation !== undefined && (ka.variation || null) !== (kb.variation || null)) return 'contextual';
+    if ((ka.tech || '') !== (kb.tech || '')) return 'flag';
+    return 'direct';
+  };
+
+  /** A copy of a history entry that keeps only some of its sets (metrics recomputed). Stored history is never touched. */
+  function narrowEntry(entry, sets, tt, cmp) {
+    if (sets.length === entry.sets.length) return Object.assign({}, entry, { comparability: cmp });
+    const gs = new Set(sets.filter((s) => s.g != null).map((s) => s.g));
+    return Object.assign({}, entry, { sets, groups: entry.groups.filter((grp, i) => gs.has(i)), metrics: sessionMetrics(sets, tt), comparability: cmp });
+  }
+  /**
+   * Split history entries by how they compare with `want` (a key, item, plan or { type, tech, variation };
+   * variation undefined = any). Entries are narrowed per set, so an entry whose sets used different
+   * techniques contributes to more than one bucket. → { direct, flag, legacy, other } — legacy and other
+   * (a different set type or variation) are both 'contextual'.
+   */
+  WT.splitHistory = function (hist, want, exId) {
+    const ex = exId ? WT.ex(exId) : null;
+    const tt = ex ? WT.trackType(ex) : 'weight';
+    const w = keyParts(want);
+    const out = { direct: [], flag: [], legacy: [], other: [] };
+    hist.forEach((h) => {
+      const by = { direct: [], flag: [], legacy: [], other: [] };
+      h.sets.forEach((s) => {
+        const k = keyParts(h, s);
+        if (k.type === 'legacy') return by.legacy.push(s);
+        const c = WT.comparability(k, w.variation === undefined ? Object.assign({}, w, { variation: k.variation }) : w);
+        by[c === 'contextual' ? 'other' : c].push(s);
+      });
+      Object.keys(by).forEach((b) => by[b].length && out[b].push(narrowEntry(h, by[b], tt, b === 'legacy' || b === 'other' ? 'contextual' : b)));
+    });
+    return out;
+  };
+  /** History grouped by comparison key: [{ key, n (entries), last (index of latest entry), entries (narrowed) }]. */
+  WT.historyGroups = function (hist, exId) {
+    const ex = exId ? WT.ex(exId) : null;
+    const tt = ex ? WT.trackType(ex) : 'weight';
+    const groups = new Map();
+    hist.forEach((h, i) => {
+      const per = new Map();
+      h.sets.forEach((s) => {
+        const k = WT.compareKey(h, s);
+        if (!per.has(k)) per.set(k, []);
+        per.get(k).push(s);
+      });
+      per.forEach((sets, k) => {
+        if (!groups.has(k)) groups.set(k, { key: k, n: 0, last: -1, entries: [] });
+        const g = groups.get(k);
+        g.n++;
+        g.last = i;
+        g.entries.push(narrowEntry(h, sets, tt, keyParts(k).type === 'legacy' ? 'contextual' : 'direct'));
+      });
+    });
+    return [...groups.values()];
+  };
+  /**
+   * Like-for-like series: the entries (narrowed to matching sets) of the most common — ties: most recent —
+   * set type + technique + variation in `hist`. Legacy logs are used only when nothing typed exists, and the
+   * result is then marked `contextual` (a trend can be shown, never a regression).
+   */
+  WT.likeForLike = function (hist, exId) {
+    if (!hist.length) return { key: null, entries: [], type: null, tech: '', contextual: false };
+    const all = WT.historyGroups(hist, exId);
+    const typed = all.filter((g) => keyParts(g.key).type !== 'legacy');
+    const pool = typed.length ? typed : all;
+    pool.sort((a, b) => b.n - a.n || b.last - a.last);
+    const best = pool[0];
+    const k = keyParts(best.key);
+    return { key: best.key, entries: best.entries, type: k.type, tech: k.tech, variation: k.variation, contextual: k.type === 'legacy', groups: all.length };
+  };
+  /** Label for a comparison key / entry: "Regular", "Heavy · Slow negatives · 4 s down", "Earlier log (no set type)". */
+  WT.compareLabel = function (x, set) {
+    const k = keyParts(x, set);
+    let tl = '';
+    const id = k.tech ? k.tech.split(':')[0] : '';
+    if (id && WT.TECH && WT.TECH[id]) {
+      const params = {};
+      (k.tech.slice(id.length + 1) || '').split(',').forEach((kv) => {
+        const i = kv.indexOf('=');
+        if (i < 1) return;
+        const a = kv.slice(0, i), b = kv.slice(i + 1);
+        params[a] = a === 'seq' ? (b ? b.split('/') : []) : b !== '' && !isNaN(+b) ? +b : b;
+      });
+      tl = techName({ id, params });
+    }
+    return WT.setTypeName(k.type) + (tl ? ' · ' + tl : '');
+  };
+
   function sessionMetrics(sets, tt) {
     const m = { topWeight: 0, topReps: 0, e1rm: 0, volume: 0, bestReps: 0, totalReps: 0, time: 0, dist: 0 };
-    sets.forEach((s) => {
+    // Partial-range sets never set the strength numbers (e1RM, best reps), and set the top weight only when
+    // nothing else was done. Rest-pause / mechanical-drop mini-sets (set.mini) are not part of these metrics.
+    const full = sets.filter((s) => !isPartialTech(s.tech));
+    const base = full.length ? full : sets;
+    base.forEach((s) => {
       if (s.w > m.topWeight || (s.w === m.topWeight && s.r > m.topReps)) {
         m.topWeight = s.w;
         m.topReps = s.r;
       }
+    });
+    full.forEach((s) => {
       m.e1rm = Math.max(m.e1rm, WT.e1rm(s.w, s.r));
-      m.volume += s.w * s.r;
       m.bestReps = Math.max(m.bestReps, s.r);
+    });
+    sets.forEach((s) => {
+      m.volume += s.w * s.r;
       m.totalReps += s.r;
       m.time += s.time;
       m.dist += s.dist;
     });
+    if (!full.length && sets.length) m.partialOnly = true;
     if (tt === 'time') m.bestHold = m.bestReps;
     return m;
   }
   WT.sessionMetrics = sessionMetrics;
+  WT.flatSets = flatSets;
 
-  /** Personal records for an exercise. */
+  /**
+   * Personal records for an exercise. The overall records (heaviest, e1rm, reps, volume — same shape as
+   * before, each now also naming its set `type`) span every set type; `byType[type]` holds the same records
+   * per set type ('legacy' for logs without one). Excluded so they can't produce bogus records:
+   * partial-range sets (best one kept separately in `partial`), rest-pause / mechanical-drop mini-sets,
+   * pre-fatigued drop-set stages (for e1RM) and every stage of a staged set (for reps).
+   */
   WT.personalRecords = function (exId, excludeSessionId) {
     const h = WT.exerciseHistory(exId, excludeSessionId);
-    const pr = { heaviest: null, e1rm: null, reps: null, volume: null, count: h.length, last: h[h.length - 1] || null };
+    const blank = () => ({ heaviest: null, e1rm: null, reps: null, volume: null, count: 0 });
+    const pr = Object.assign(blank(), { count: h.length, last: h[h.length - 1] || null, byType: {}, partial: null });
     h.forEach((entry) => {
+      const type = entry.setType || 'legacy';
+      const bt = (pr.byType[type] = pr.byType[type] || blank());
+      bt.count++;
       entry.sets.forEach((s) => {
-        if (s.w > 0 && (!pr.heaviest || s.w > pr.heaviest.w || (s.w === pr.heaviest.w && s.r > pr.heaviest.r)))
-          pr.heaviest = { w: s.w, r: s.r, date: entry.date };
-        const e = WT.e1rm(s.w, s.r);
-        if (e > 0 && (!pr.e1rm || e > pr.e1rm.v)) pr.e1rm = { v: e, w: s.w, r: s.r, date: entry.date };
-        if (s.r > 0 && (!pr.reps || s.r > pr.reps.r)) pr.reps = { r: s.r, w: s.w, date: entry.date };
+        if (isPartialTech(s.tech)) {
+          if (s.w > 0 && (!pr.partial || s.w > pr.partial.w || (s.w === pr.partial.w && s.r > pr.partial.r))) pr.partial = { w: s.w, r: s.r, date: entry.date, type };
+          return;
+        }
+        const grp = s.g != null ? entry.groups[s.g] : null;
+        const fresh = !grp || grp.type === 'buildup' || s.k === 0;
+        [pr, bt].forEach((p) => {
+          if (s.w > 0 && (!p.heaviest || s.w > p.heaviest.w || (s.w === p.heaviest.w && s.r > p.heaviest.r))) p.heaviest = { w: s.w, r: s.r, date: entry.date, type };
+          const e = fresh ? WT.e1rm(s.w, s.r) : 0;
+          if (e > 0 && (!p.e1rm || e > p.e1rm.v)) p.e1rm = { v: e, w: s.w, r: s.r, date: entry.date, type };
+          if (!grp && s.r > 0 && (!p.reps || s.r > p.reps.r)) p.reps = { r: s.r, w: s.w, date: entry.date, type };
+        });
       });
-      if (entry.metrics.volume > 0 && (!pr.volume || entry.metrics.volume > pr.volume.v)) pr.volume = { v: entry.metrics.volume, date: entry.date };
+      [pr, bt].forEach((p) => {
+        if (entry.metrics.volume > 0 && (!p.volume || entry.metrics.volume > p.volume.v)) p.volume = { v: entry.metrics.volume, date: entry.date, type };
+      });
     });
     return pr;
   };
@@ -191,6 +387,7 @@
     if (!ex) return null;
     const tt = WT.trackType(ex);
     const u = WT.db.profile.unit;
+    const planGiven = !!plan;
     plan = plan || { repMin: ex.repMin, repMax: ex.repMax, sets: ex.sets, intensity: ex.intensity };
     if (WT.STAGED[plan.intensity] && WT.canStage(ex)) return recommendStaged(ex, plan, excludeSessionId);
     // Plain sets are compared only with plain sets: stages of a drop/build-up set are not separate sets.
@@ -226,6 +423,106 @@
       }
     }
 
+    // Set type & technique: progression compares only performances done the same way (same set type, same
+    // technique & parameters). Other set types give a labelled estimate; never an increase / decrease against them.
+    let cmp = 'direct';
+    if (hist.length && tt !== 'cardio') {
+      const lastAny = hist[hist.length - 1];
+      const derived = !planGiven; // no plan (e.g. exercise detail): aim at whatever was done most recently
+      const want = {
+        type: derived ? lastAny.setType : typeOf(plan),
+        tech: derived ? sigOf(lastAny.technique) : sigOf(techOfSet(plan, null)),
+        variation: undefined,
+      };
+      const sp = WT.splitHistory(hist, want, exId);
+      if (want.type === 'legacy') {
+        // Untyped plan or untyped latest log: the untyped logs are the only possible basis (contextual).
+        hist = sp.legacy.length ? sp.legacy : hist;
+        cmp = 'contextual';
+      } else if (sp.direct.length) hist = sp.direct;
+      else if (sp.flag.length) return recommendFlagged(ex, plan, sp.flag, want, tt, u);
+      else {
+        const lastLegacy = sp.legacy[sp.legacy.length - 1], lastOther = sp.other[sp.other.length - 1];
+        if (lastLegacy && (!lastOther || new Date(lastLegacy.date) >= new Date(lastOther.date))) {
+          hist = sp.legacy;
+          cmp = 'contextual';
+        } else return recommendAcross(ex, plan, sp.other, want, tt, u);
+      }
+    }
+    const rec = progressFrom(ex, exId, tt, u, plan, hist, vWant, cmp === 'direct');
+    if (rec && cmp !== 'direct' && rec.reasons) {
+      rec.comparability = 'contextual';
+      rec.reasons.push('Compared with sessions logged before set types were recorded, using the rep range as the guide.');
+    } else if (rec && hist.length) rec.comparability = 'direct';
+    return rec;
+  }
+
+  /** Same set type, different technique / tempo last time: a flagged starting point, never a progression step. */
+  function recommendFlagged(ex, plan, flagged, want, tt, u) {
+    const last = flagged[flagged.length - 1];
+    const days = WT.daysBetween(last.date, new Date());
+    const when = days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    const oldTech = (last.sets.find((s) => s.g == null) || {}).tech || null;
+    const was = oldTech ? techName(oldTech) || 'a different technique' : 'normal reps';
+    const nowT = want.tech ? WT.compareLabel(JSON.stringify([want.type, want.tech, null])).split(' · ').slice(1).join(' · ') || 'a different technique' : 'normal reps';
+    const typeN = WT.setTypeName(want.type).toLowerCase();
+    const range = `${plan.repMin}–${plan.repMax}`;
+    const topW = last.metrics.topWeight;
+    const repsStr = last.sets.filter((s) => s.w === topW).map((s) => s.r).join(', ');
+    const loaded = tt === 'weight' || topW > 0;
+    const lastStr = loaded ? `${WT.fmtNum(topW)} ${u} × ${repsStr}` : `${repsStr}${tt === 'time' ? ' s' : ' reps'}`;
+    const basis = { date: last.date, sets: last.sets, days, comparability: 'flag' };
+    const note = `Last ${typeN} session ${when} used ${was} (${lastStr}); this time it's ${nowT}. A different execution method isn't compared directly, so no increase or decrease is implied.`;
+    if (loaded && topW > 0) {
+      if (isPartialTech(oldTech) && !want.tech.startsWith('partial:'))
+        return { action: 'new', comparability: 'flag', headline: 'Find your working weight', reasons: [note, `Partial reps allow more load than full-range reps, so ${WT.fmtNum(topW)} ${u} is likely too heavy — start lighter and aim for ${range} reps.`], basis };
+      return { action: 'hold', comparability: 'flag', weight: topW, reps: range, headline: `Start near ${WT.fmtNum(topW)} ${u} × ${range}`, reasons: [note, 'Start near that weight and adjust after the first set; this session becomes the baseline for this method.'], basis };
+    }
+    return { action: 'hold', comparability: 'flag', headline: tt === 'time' ? `Hold ${range}s` : `Aim for ${range} reps`, reasons: [note, 'Stop 1–2 reps short of failure; this session becomes the baseline for this method.'], basis };
+  }
+
+  /** Only other set types logged (e.g. heavy sets, now regular): a clearly labelled estimate from est. 1RM. */
+  function recommendAcross(ex, plan, other, want, tt, u) {
+    const last = other[other.length - 1];
+    const days = WT.daysBetween(last.date, new Date());
+    const when = days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    const lt = WT.compareLabel(last, last.sets[0]).toLowerCase();
+    const nt = WT.setTypeName(want.type).toLowerCase();
+    const range = `${plan.repMin}–${plan.repMax}`;
+    const topW = last.metrics.topWeight;
+    const repsStr = last.sets.filter((s) => s.w === topW).map((s) => s.r).join(', ');
+    const loaded = tt === 'weight' || topW > 0;
+    const lastStr = loaded ? `${WT.fmtNum(topW)} ${u} × ${repsStr}` : `${repsStr}${tt === 'time' ? ' s' : ' reps'}`;
+    const techTxt = want.tech ? ` with ${WT.compareLabel(JSON.stringify([want.type, want.tech, null])).split(' · ').slice(1).join(' · ').toLowerCase()}` : '';
+    const note = `No ${nt} sets logged yet${techTxt}. Your last ${lt} session ${when} was ${lastStr} — a different set type, so it's context, not a comparison.`;
+    const basis = { date: last.date, sets: last.sets, days, comparability: 'contextual' };
+    // Use the most recent full-range estimate (partials never feed an estimate).
+    const e = loaded ? (other.slice().reverse().find((h) => h.metrics.e1rm > 0) || { metrics: { e1rm: 0 } }).metrics.e1rm : 0;
+    if (e > 0) {
+      const w = WT.snapLoad(ex, e / (1 + plan.repMax / 30));
+      if (w > 0)
+        return {
+          action: 'new',
+          estimate: true,
+          comparability: 'contextual',
+          weight: w,
+          reps: range,
+          headline: `About ${WT.fmtNum(w)} ${u} × ${range} (estimate)`,
+          reasons: [note, `Your estimated 1-rep max is ~${WT.fmtNum(Math.round(e))} ${u}, which suggests about ${WT.fmtNum(w)} ${u} for ${range} reps. Treat it as a starting estimate and adjust after the first set.`],
+          basis,
+        };
+    }
+    return {
+      action: 'new',
+      comparability: 'contextual',
+      headline: tt === 'time' ? `Hold ${range}s` : loaded ? 'Find your starting weight' : `Aim for ${range} reps`,
+      reasons: [note, loaded ? `Pick a weight you can lift for ${plan.repMax} reps with about 2 reps left in the tank; this becomes the ${nt} baseline.` : `Stop 1–2 reps short of failure; this becomes the ${nt} baseline.`],
+      basis,
+    };
+  }
+
+  /** Progression from a like-for-like history (direct, or untyped legacy logs when `direct` is false). */
+  function progressFrom(ex, exId, tt, u, plan, hist, vWant, direct) {
     if (!hist.length) {
       if (tt === 'cardio') return { action: 'new', headline: 'First logged session', reasons: ['Log time and distance — future sessions will show your pace trend.'] };
       if (tt === 'time') return { action: 'new', headline: `Hold ${plan.repMin}–${plan.repMax}s`, reasons: ['No history yet. Stop each hold just before your form breaks — that becomes your baseline.'] };
@@ -282,7 +579,9 @@
       const targetReps = plan.repMax;
       const w = WT.snapLoad(ex, e / (1 + targetReps / 30));
       return {
-        action: w > topW ? 'increase' : w < topW ? 'decrease' : 'hold',
+        // Only a like-for-like basis can call this an increase / decrease; otherwise it is an estimate.
+        action: !direct ? 'new' : w > topW ? 'increase' : w < topW ? 'decrease' : 'hold',
+        ...(direct ? {} : { estimate: true }),
         weight: w,
         reps: `${plan.repMin}–${plan.repMax}`,
         headline: `${WT.fmtNum(w)} ${u} × ${plan.repMin}–${plan.repMax}`,
@@ -364,7 +663,7 @@
       const ps = prev.sets.filter((x) => x.w === topW);
       return ps.length >= targetSets && ps.reduce((a, x) => a + x.r, 0) / ps.length >= (prev.repMax || lastMax) - 1;
     })();
-    const declining = recentH.length >= 3 && recentH.slice(-3).every((h, i, a) => i === 0 || h.metrics.e1rm < a[i - 1].metrics.e1rm - 0.01);
+    const declining = direct && recentH.length >= 3 && recentH.slice(-3).every((h, i, a) => i === 0 || h.metrics.e1rm < a[i - 1].metrics.e1rm - 0.01);
     const stale = days > 21; // a 3-week-old comparison is a check-in, not a basis for adding load
     if (allTop && hardRecent >= 2)
       return withHist({ action: 'hold', weight: topW, headline: `Repeat ${WT.fmtNum(topW)} ${u}`, reasons: [`You reached the top of the range ${when} (${lastStr}), but rated this exercise hard in ${hardRecent} of your last ${Math.min(3, recentH.length)} sessions.`, 'Hold the weight until it feels solid — consistent hard ratings mean the load is already challenging.'], basis });
@@ -600,7 +899,7 @@
     // No set of this kind yet: start from the best estimate of strength available.
     const all = WT.exerciseHistory(ex.id, excludeSessionId);
     let e = 0;
-    all.forEach((h) => h.sets.forEach((st) => st.g == null && (e = Math.max(e, WT.e1rm(st.w, st.r)))));
+    all.forEach((h) => h.sets.forEach((st) => st.g == null && !isPartialTech(st.tech) && (e = Math.max(e, WT.e1rm(st.w, st.r)))));
     if (!e) e = stagedE1rm(all.filter((h) => h.groups.length));
     if (e > 0) {
       const ws = [];
@@ -1123,14 +1422,16 @@
   WT.progressTrend = function (exId) {
     const ex = WT.ex(exId);
     if (!ex || WT.trackType(ex) === 'cardio') return null;
-    const h = WT.exerciseHistory(exId, null, 'straight').filter((x) => WT.daysBetween(x.date, new Date()) <= 70).slice(-4);
+    // Like-for-like only (same set type + technique): a heavy session is never read as progress over a burnout one.
+    const lf = WT.likeForLike(WT.exerciseHistory(exId, null, 'straight').filter((x) => WT.daysBetween(x.date, new Date()) <= 70), exId);
+    const h = lf.entries.slice(-4);
     if (h.length < 3) return null;
     const v = h.map((x) => (x.metrics.e1rm > 0 ? x.metrics.e1rm : x.metrics.bestReps));
     const first = v[0], last = v[v.length - 1];
     const rises = v.slice(1).filter((x, i) => x > v[i] + 1e-6).length;
     const falls = v.slice(1).filter((x, i) => x < v[i] - 1e-6).length;
     if (last > first * 1.02 && rises >= falls + 1) return 'up';
-    if (last < first * 0.97 && falls >= rises + 1) return 'down';
+    if (last < first * 0.97 && falls >= rises + 1) return lf.contextual ? 'flat' : 'down';
     return 'flat';
   };
   const effOf = (ex, ctx) => (ctx.prefs ? WT.prefEffect(ex, ctx.prefs) : null);
@@ -2407,17 +2708,36 @@
       if (!e.sets.length) e.skipped = true;
       if (e.skipped || !ex) return;
       const before = WT.personalRecords(e.exId, session.id);
-      const parts = [];
-      e.sets.forEach((s) => WT.setParts(s).forEach((x) => parts.push(x)));
-      const m = sessionMetrics(parts.map((s) => ({ w: +s.w || 0, r: +s.r || 0, time: +s.time || 0, dist: +s.dist || 0 })), tt);
+      const fs = flatSets(e, tt);
+      const flat = fs.sets;
+      const m = sessionMetrics(flat, tt);
       sets += e.sets.length;
       volume += m.volume;
       if (before.count === 0) return; // first time = baseline, not a PR
       if (tt === 'cardio') return;
-      if (m.topWeight > 0 && (!before.heaviest || m.topWeight > before.heaviest.w)) prs.push({ exId: e.exId, kind: 'Heaviest weight', value: `${WT.fmtNum(m.topWeight)} ${WT.db.profile.unit} × ${m.topReps}` });
-      else if (m.e1rm > 0 && before.e1rm && m.e1rm > before.e1rm.v + 0.01) prs.push({ exId: e.exId, kind: 'Est. 1RM', value: `${WT.fmtNum(Math.round(m.e1rm))} ${WT.db.profile.unit}` });
-      if ((tt === 'reps' || tt === 'time') && m.topWeight === 0 && before.reps && m.bestReps > before.reps.r)
-        prs.push({ exId: e.exId, kind: tt === 'time' ? 'Longest hold' : 'Most reps', value: `${m.bestReps}${tt === 'time' ? 's' : ' reps'}` });
+      // Records use the same rules as WT.personalRecords: no partial-range sets, no mini-sets (they are not
+      // flat sets), no pre-fatigued drop stages for e1RM and no stages at all for rep records.
+      const full = flat.filter((x) => !isPartialTech(x.tech));
+      const fresh = full.filter((x) => x.g == null || x.k === 0 || (fs.groups[x.g] || {}).type === 'buildup');
+      const plain = full.filter((x) => x.g == null);
+      const top = full.reduce((b, x) => (x.w > b.w || (x.w === b.w && x.r > b.r) ? x : b), { w: 0, r: 0 });
+      const e1 = Math.max(0, ...fresh.map((x) => WT.e1rm(x.w, x.r)));
+      const bestReps = Math.max(0, ...plain.map((x) => x.r));
+      const unit = WT.db.profile.unit;
+      const n0 = prs.length;
+      if (top.w > 0 && (!before.heaviest || top.w > before.heaviest.w)) prs.push({ exId: e.exId, kind: 'Heaviest weight', value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}` });
+      else if (e1 > 0 && before.e1rm && e1 > before.e1rm.v + 0.01) prs.push({ exId: e.exId, kind: 'Est. 1RM', value: `${WT.fmtNum(Math.round(e1))} ${unit}` });
+      if ((tt === 'reps' || tt === 'time') && top.w === 0 && before.reps && bestReps > before.reps.r)
+        prs.push({ exId: e.exId, kind: tt === 'time' ? 'Longest hold' : 'Most reps', value: `${bestReps}${tt === 'time' ? 's' : ' reps'}` });
+      // Per set type: the best Regular / Heavy / … set, only when it isn't already an overall record and that
+      // set type has been logged before (the first of a type is its baseline). Legacy logs never get one.
+      const type = typeOf(e);
+      const bt = before.byType[type];
+      if (prs.length === n0 && type !== 'legacy' && bt && bt.count) {
+        const tn = WT.setTypeName(type);
+        if (top.w > 0 && bt.heaviest && top.w > bt.heaviest.w) prs.push({ exId: e.exId, kind: `Heaviest ${tn.toLowerCase()} set`, value: `${WT.fmtNum(top.w)} ${unit} × ${top.r}`, type });
+        else if (top.w === 0 && bt.reps && bestReps > bt.reps.r) prs.push({ exId: e.exId, kind: `${tt === 'time' ? 'Longest hold' : 'Most reps'} · ${tn.toLowerCase()}`, value: `${bestReps}${tt === 'time' ? 's' : ' reps'}`, type });
+      }
     });
     session.totals = { sets, volume: Math.round(volume) };
     session.prs = prs;

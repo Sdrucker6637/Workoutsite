@@ -98,6 +98,9 @@
         const tt = WT.trackType(ex);
         const u = p.unit;
         const rec = hist.length ? WT.recommend(id) : null;
+        // The chart follows one set type + technique when there are several (like-for-like), else everything.
+        const chartLf = WT.likeForLike(hist, id);
+        const chartHist = chartLf.groups > 1 && chartLf.entries.length > 1 ? chartLf.entries.filter((h) => !h.metrics.partialOnly) : hist;
         const video = vid
           ? `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1" title="${esc(ex.name)} tutorial" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>
              <div class="row mt8" style="gap:16px"><a class="btn-link footnote" href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener">Open on YouTube</a><a class="btn-link footnote" href="${WT.videoUrl(Object.assign({}, ex, { video: null }))}" target="_blank" rel="noopener">Other tutorials</a></div>`
@@ -107,7 +110,7 @@
         const historyHtml = hist.length
           ? `<div class="section-title mt32"><h2>Your history</h2><span class="footnote t3">${plural(hist.length, 'session')}</span></div>
              ${tt !== 'cardio' && (pr.heaviest || pr.reps) ? `<div class="facts">${pr.heaviest ? `<div><div class="k">Heaviest</div><div class="v">${WT.fmtNum(pr.heaviest.w)} ${u} × ${pr.heaviest.r}</div></div>` : `<div><div class="k">Best</div><div class="v">${pr.reps.r}${tt === 'time' ? ' sec' : ' reps'}</div></div>`}${pr.e1rm ? `<div><div class="k">Est. 1-rep max</div><div class="v">${WT.fmtNum(Math.round(pr.e1rm.v))} ${u}</div></div>` : ''}${rec && rec.headline ? `<div><div class="k">Next time</div><div class="v">${esc(rec.headline.replace(/^Maintain /, ''))}</div></div>` : ''}</div>` : ''}
-             ${hist.length > 1 && tt !== 'cardio' ? `<div id="exChart" class="mt24"></div>` : ''}
+             ${hist.length > 1 && tt !== 'cardio' ? `<div id="exChart" class="mt24"></div>${chartLf.groups > 1 && chartLf.entries.length > 1 ? `<p class="footnote t3 mt4">Chart: ${esc(WT.compareLabel(chartLf.key).toLowerCase())} sets only; other set types aren't compared on one line.</p>` : ''}` : ''}
              <table class="table mt16"><tbody>${hist.slice(-5).reverse().map((h) => `<tr><td class="t2" style="width:90px">${WT.fmtDate(h.date, { month: 'short', day: 'numeric' })}</td><td>${WT.fmtSets(h.sets, tt, ex)}</td></tr>`).join('')}</tbody></table>`
           : `<p class="footnote t3 mt32">No history yet — your weights and records will appear here after you log it.</p>`;
         return {
@@ -134,7 +137,7 @@
             ${WT.db.active ? `<button class="btn btn-primary btn-sm" data-act="exAddTo" data-id="${id}" data-ctx="active">Add to workout</button>` : WT.db.draft ? `<button class="btn btn-primary btn-sm" data-act="exAddTo" data-id="${id}" data-ctx="draft">Add to plan</button>` : ''}`,
           after: (sheet) => {
             const el = sheet.querySelector('#exChart');
-            if (el) WT.lineChart(el, hist.map((h) => ({ x: h.date, y: h.metrics.e1rm ? Math.round(h.metrics.e1rm) : h.metrics.bestReps, tip: `<b>${WT.fmtSets(h.sets, tt, ex)}</b><br><span class="faint">${WT.fmtDate(h.date)}</span>` })), { height: 150 });
+            if (el) WT.lineChart(el, chartHist.map((h) => ({ x: h.date, y: h.metrics.e1rm ? Math.round(h.metrics.e1rm) : h.metrics.bestReps, tip: `<b>${WT.fmtSets(h.sets, tt, ex)}</b><br><span class="faint">${WT.fmtDate(h.date)}</span>` })), { height: 150 });
           },
         };
       },

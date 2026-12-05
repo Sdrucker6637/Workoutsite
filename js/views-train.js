@@ -14,12 +14,13 @@
     const tt = WT.trackType(ex);
     const u = WT.db.profile.unit;
     if (tt === 'cardio' || tt === 'time') return '';
-    const rec = WT.recommend(exId, { repMin: item.repMin, repMax: item.repMax, sets: item.sets || item.targetSets, intensity: item.intensity, stages: item.stageCount, variation: item.variation || null });
+    const rec = WT.recommend(exId, { repMin: item.repMin, repMax: item.repMax, sets: item.sets || item.targetSets, intensity: item.intensity, stages: item.stageCount, variation: item.variation || null, technique: item.technique || null });
     if (rec && rec.stages) {
       const ws = rec.stages.map((x) => x.w).filter((w) => w > 0);
       return ws.length ? `${ws.map((w) => WT.fmtNum(w)).join(' → ')} ${u}` : '';
     }
-    if (rec && rec.weight != null && rec.weight > 0) return `${WT.fmtNum(rec.weight)} ${u}`;
+    // An estimate from another set type is marked as one (~), never shown as if it were a logged weight.
+    if (rec && rec.weight != null && rec.weight > 0) return `${rec.estimate ? '~' : ''}${WT.fmtNum(rec.weight)} ${u}`;
     if (tt === 'reps') return rec && rec.addLoad ? `+${rec.addLoad} ${u}` : 'Bodyweight';
     return '';
   };
@@ -1107,31 +1108,90 @@
   WT.currentItem = currentItem;
   const editIndex = (it) => (it.edit != null && it.sets[it.edit] ? it.edit : it.sets.findIndex((s) => !s.done));
 
-  /** Values shown in the editor when a field is blank: previous set → last session → targets. Never raises weight on its own. */
+  /**
+   * Values shown in the editor when a field is blank: applied recommendation → previous set today (same
+   * technique first) → last time this set type was done the same way → same set type with another technique
+   * (flagged in the label; not across a partial-range switch) → targets. Never raises weight on its own and
+   * never copies a weight from a different set type (a Regular set is never defaulted to a Heavy weight) or
+   * from a log without a set type — those appear only as labelled context and as the recommendation's estimate.
+   */
   function defaults(it, i, ctx) {
     const ex = WT.ex(it.exId);
     const tt = WT.trackType(ex);
-    const prevSet = it.sets.slice(0, i).reverse().find((s) => s.done);
-    const last = ctx.last;
-    const ls = last ? last.sets[Math.min(i, last.sets.length - 1)] : null;
+    const set = it.sets[i];
+    const key = WT.compareKey(it, set);
+    const before = it.sets.slice(0, i).reverse().filter((s) => s.done && !WT.isStagedSet(s));
+    const prevSet = before.find((s) => WT.compareKey(it, s) === key) || before[0];
+    const pick = lastFor(it, i, ctx);
+    const src = pick.last || pick.flagUsable;
+    const plain = src ? src.sets.filter((x) => x.g == null) : [];
+    const ls = plain.length ? plain[Math.min(i, plain.length - 1)] : null;
     const rec = ctx.rec;
     let w = '';
     if (it.recApplied && rec && (rec.weight != null || rec.addLoad)) w = rec.weight != null ? rec.weight : rec.addLoad;
     else if (prevSet && prevSet.w !== '' && prevSet.w != null) w = prevSet.w;
     else if (ls && ls.w) w = ls.w;
     else if (tt === 'reps') w = 0;
-    let r = rec && rec.repTargets && rec.repTargets[i] != null ? rec.repTargets[i] : ls ? ls.r : it.repMax;
+    const recTargets = rec && rec.repTargets && rec.comparability !== 'contextual' && rec.comparability !== 'flag' ? rec.repTargets : null;
+    let r = recTargets && recTargets[i] != null ? recTargets[i] : ls ? ls.r : it.repMax;
     if (tt === 'time') r = ls ? ls.r : it.repMax;
     return { w, r, time: ls ? ls.time || it.repMax : it.repMax, dist: ls ? ls.dist || '' : '' };
+  }
+  /**
+   * The previous performance that set i of an item is compared with:
+   * { last: same set type + technique (direct), flag: same type, other technique, flagUsable: flag when its
+   * weight transfers (no partial-range switch), context: most recent legacy / other-type log (label only) }.
+   */
+  function lastFor(it, i, ctx) {
+    if (!ctx.forSet) return { last: ctx.last };
+    return ctx.forSet(it.sets[i]);
+  }
+  /** "Last time …" label for the set editor, saying how the previous performance compares. */
+  function lastLabel(it, i, ctx, fmt) {
+    const pick = lastFor(it, i, ctx);
+    const src = pick.last || pick.flag || pick.context;
+    if (!src) return '';
+    const plain = src.sets.filter((x) => x.g == null);
+    const ls = plain.length ? plain[Math.min(i, plain.length - 1)] : null;
+    if (!ls) return '';
+    if (pick.last) return `<span class="t3">Last time ${fmt(ls, {})}</span>`;
+    if (pick.flag) {
+      const t = ls.tech ? WT.techLabel(ls.tech) : 'normal reps';
+      return `<span class="t3 cmp-flag" title="Same set type, different technique — not compared directly">Last time ${fmt(ls, {})} · ${esc(t)}</span>`;
+    }
+    if (src.setType === 'legacy') return `<span class="t3 cmp-ctx" title="Logged before set types were recorded — shown for context, not compared">Last time ${fmt(ls, {})} · no set type</span>`;
+    return `<span class="t3 cmp-ctx" title="A different set type — shown for context, not compared">Last ${esc(WT.compareLabel(src, ls).toLowerCase())} ${fmt(ls, {})}</span>`;
   }
   const val = (s, f, d) => (s[f] !== '' && s[f] != null ? s[f] : d[f]);
 
   /* ───────── Multi-stage sets (drop / build-up) ───────── */
-  const planOf = (it) => ({ repMin: it.repMin, repMax: it.repMax, sets: it.targetSets, intensity: it.intensity, stages: it.stageCount, variation: it.variation || null });
-  /** Last performance + recommendation, comparing like with like (plain sets vs. the same staged kind). */
+  const planOf = (it) => ({ repMin: it.repMin, repMax: it.repMax, sets: it.targetSets, intensity: it.intensity, stages: it.stageCount, variation: it.variation || null, technique: it.technique || null });
+  /**
+   * Last performance + recommendation, comparing like with like: staged sets with the same staged kind;
+   * plain sets with the same set type and technique (WT.splitHistory). ctx.last is the direct match only;
+   * ctx.flag / ctx.context hold a same-type-other-technique / other-type performance for labels.
+   */
   function histCtx(it, a) {
-    const hist = WT.exerciseHistory(it.exId, a.id, WT.kindOf(it.intensity));
-    return { last: hist[hist.length - 1], rec: WT.recommend(it.exId, planOf(it), a.id) };
+    const kind = WT.kindOf(it.intensity);
+    const hist = WT.exerciseHistory(it.exId, a.id, kind);
+    const rec = WT.recommend(it.exId, planOf(it), a.id);
+    const ex = WT.ex(it.exId);
+    if (kind !== 'straight' || !ex || WT.trackType(ex) === 'cardio') return { last: hist[hist.length - 1], rec };
+    const cache = {};
+    const forSet = (set) => {
+      const key = WT.compareKey(it, set && !WT.isStagedSet(set) ? set : undefined);
+      if (cache[key]) return cache[key];
+      const sp = WT.splitHistory(hist, key, it.exId);
+      const last = sp.direct[sp.direct.length - 1] || null;
+      const flag = !last && sp.flag.length ? sp.flag[sp.flag.length - 1] : null;
+      const partial = (t) => !!(t && t.id === 'partial');
+      const want = WT.compareParts(key);
+      const flagTech = flag ? (flag.sets.find((x) => x.g == null) || {}).tech : null;
+      const flagUsable = flag && partial(flagTech) === want.tech.startsWith('partial:') ? flag : null;
+      const ctxs = [sp.legacy[sp.legacy.length - 1], sp.other[sp.other.length - 1]].filter(Boolean).sort((x, y) => new Date(y.date) - new Date(x.date));
+      return (cache[key] = { last, flag, flagUsable, context: !last && !flag ? ctxs[0] || null : null });
+    };
+    return Object.assign({ rec, forSet }, forSet(undefined));
   }
   /**
    * Values shown for a stage when blank: applied recommendation → same stage of the previous set
@@ -1364,9 +1424,8 @@
       else if (ex.load === 'bw') fields = `<div class="fields one">${field('r', 'reps', 1, 'numeric')}</div>`;
       else fields = `<div class="fields">${field('w', tt === 'reps' ? 'added ' + u : u)}${field('r', secUnit ? 'seconds' : 'reps', 1, 'numeric')}</div>`;
       const editingDone = s.done;
-      const ls = last ? last.sets[Math.min(ei, last.sets.length - 1)] : null;
       editor = `<div class="editor">
-        <div class="editor-label"><span>${editingDone ? 'Edit set ' + (ei + 1) : 'Set ' + (ei + 1) + ' of ' + it.sets.length}</span>${ls ? `<span class="t3">Last time ${fmt(ls, {})}</span>` : ''}</div>
+        <div class="editor-label"><span>${editingDone ? 'Edit set ' + (ei + 1) : 'Set ' + (ei + 1) + ' of ' + it.sets.length}</span>${lastLabel(it, ei, ctx, fmt)}</div>
         ${fields}
         ${
           editingDone

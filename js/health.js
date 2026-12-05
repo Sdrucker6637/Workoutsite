@@ -582,10 +582,15 @@
       // Like-for-like only: plain sets, no burnout entries, and for loaded lifts only sets of ≤ 12 reps,
       // where an estimated 1RM is meaningful. Forge randomizes intensity per exercise, so comparing a
       // 15–20-rep burnout with an 8–12 session would otherwise look like a strength change.
-      const hist = WT.exerciseHistory(ex.id, null, 'straight').filter((h) => {
+      const inWin = WT.exerciseHistory(ex.id, null, 'straight').filter((h) => {
         const t = new Date(h.date).getTime();
         return t >= priorFrom && t <= now && h.intensity !== 'burnout';
       });
+      // …and one set type + technique per lift (heavy vs regular, slow negatives vs normal reps are never
+      // compared). Logs without a set type can't show a decline, so they are left out of this signal.
+      const lf = WT.likeForLike ? WT.likeForLike(inWin, ex.id) : { entries: inWin, contextual: false };
+      if (lf.contextual) return;
+      const hist = lf.entries;
       const val = (h) => {
         if (h.metrics.topWeight > 0) return Math.max(0, ...h.sets.filter((x) => x.w > 0 && x.r > 0 && x.r <= 12).map((x) => WT.e1rm(x.w, x.r)));
         return h.metrics.bestReps;
