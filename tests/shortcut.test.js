@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), { execFile
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true, writable: true });
-for (const f of ['exercises.js', 'core.js', 'feedback.js', 'engine.js', 'health.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'feedback.js', 'engine.js', 'health.js', 'biometrics.js']) vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, B = WT.health;
 const S = require('../tools/shortcut/build.js');
 let fails = 0, passes = 0;

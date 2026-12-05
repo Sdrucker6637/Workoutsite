@@ -6,7 +6,7 @@ const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
 globalThis.fetch = () => { throw new Error('network used'); };
 globalThis.XMLHttpRequest = function () { throw new Error('network used'); };
-for (const f of ['exercises.js', 'core.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js', 'feedback.js', 'engine.js', 'analytics.js', 'ingredients.js', 'recipes.js', 'meals.js', 'planner.js', 'achievements.js'])
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js', 'feedback.js', 'engine.js', 'analytics.js', 'ingredients.js', 'recipes.js', 'meals.js', 'planner.js', 'achievements.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, M = WT.meals, P = WT.planner;
 let pass = 0, fail = 0;

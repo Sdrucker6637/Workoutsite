@@ -15,7 +15,7 @@
  */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-for (const f of ['exercises.js', 'core.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js', 'analytics.js'])
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js', 'analytics.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, N = WT.nut;
 WT.load();

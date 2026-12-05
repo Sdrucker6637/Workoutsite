@@ -17,7 +17,7 @@ class FakeDate extends RealDate {
   }
 }
 globalThis.Date = FakeDate;
-for (const f of ['exercises.js', 'core.js', 'feedback.js', 'engine.js', 'health.js'])
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'feedback.js', 'engine.js', 'health.js', 'biometrics.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, B = WT.health;
 let pass = 0, fail = 0;

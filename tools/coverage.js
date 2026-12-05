@@ -22,7 +22,7 @@ function load(override) {
   ctx.globalThis = ctx;
   ctx.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   vm.createContext(ctx);
-  for (const f of ['exercises.js', 'core.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js']) {
+  for (const f of ['exercises.js', 'core.js', 'techniques.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js']) {
     const src = (override && override[f]) || fs.readFileSync(path.join(ROOT, 'js', f), 'utf8');
     vm.runInContext(src, ctx, { filename: f });
   }
