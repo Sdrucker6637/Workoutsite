@@ -1423,7 +1423,7 @@
       const k = item.stageCount || 3;
       return k * (one - 5) + (k - 1) * ((item.stageRest || 0) + 10); // a staged set runs its stages back to back
     }
-    return one;
+    return one + (WT.techExtraSeconds ? WT.techExtraSeconds(item) : 0); // slow reps, pauses, mini-sets
   }
   WT.estimateMinutes = function (items) {
     let sec = 300; // warm-up
@@ -1984,6 +1984,8 @@
       WT.relabelSupersets(arranged);
       applied.push('No conditioning finisher today — the session already fills your time.');
     }
+    // Advanced techniques (js/techniques.js): sparing, suitability-based, before time fitting so it accounts for them
+    if (WT.assignTechniques) WT.assignTechniques(arranged, ctx, settings.rnd, { duration: settings.duration, load: settings.load, type });
     // Auto count sized the session to its volume budget (capped by the time available). Time then trims, and
     // for 60+ minute sessions may add a set to compounds — never extra exercises, and never on lighter days.
     // A long session still stays within sensible per-session volume (about 26 hard sets)
@@ -2172,6 +2174,12 @@
     item.variation = WT.pickVariation ? WT.pickVariation(ex, WT.learnedPrefs ? WT.learnedPrefs() : null).id || null : null;
     delete item.capped;
     delete item.trial;
+    // A technique stays only if it suits the new exercise (and its variation); otherwise it is dropped
+    if (item.technique !== undefined) {
+      const t = WT.techForSwap ? WT.techForSwap(item.technique, ex, item.intensity, item.variation) : null;
+      if (t) item.technique = t;
+      else delete item.technique;
+    }
     item.why = ['Swapped in'];
     return item;
   };
@@ -2329,7 +2337,10 @@
   };
   /** A new, empty set for an exercise item: plain, or staged with one empty stage per planned stage. */
   WT.newSet = function (item, stageCount) {
-    if (!WT.STAGED[item.intensity]) return { w: '', r: '', done: false };
+    if (!WT.STAGED[item.intensity]) {
+      const mini = WT.miniFor ? WT.miniFor(WT.techOf(item, null)) : null; // rest-pause / mechanical-drop rows
+      return mini ? { w: '', r: '', done: false, mini } : { w: '', r: '', done: false };
+    }
     const n = Math.max(1, stageCount || item.stageCount || 3);
     const reps = WT.stageReps(item.intensity, n, item.repMin, item.repMax);
     return { type: item.intensity, done: false, stages: reps.map((tr) => ({ w: '', r: '', tr, done: false })) };
@@ -2352,6 +2363,7 @@
       variation: base && base.variation ? base.variation : null,
       ...(base && base.trial ? { trial: base.trial } : {}),
       ...(base && base.ownRest != null ? { ownRest: base.ownRest } : {}),
+      ...(base && base.technique && WT.sanitizeTech && WT.sanitizeTech(base.technique) && !WT.STAGED[pr.intensity] ? { technique: WT.sanitizeTech(base.technique) } : {}),
       note: pr.note || '',
       notes: '',
       effort: null,
@@ -2383,6 +2395,7 @@
           superset: e.superset || null,
           variation: e.variation || null,
           ...(e.ownRest != null ? { ownRest: e.ownRest } : {}),
+          ...(WT.techOf && WT.techOf(e, null) ? { technique: WT.sanitizeTech(e.technique) } : {}),
           slot: { label: WT.muscleName(WT.ex(e.exId).primary), m: [WT.ex(e.exId).primary], p: null },
           slotIndex: idx,
           why: [],
@@ -2401,6 +2414,7 @@
       const ex = WT.ex(e.exId);
       const tt = ex ? WT.trackType(ex) : 'weight';
       e.sets = (e.sets || []).filter((s) => s.done);
+      if (WT.cleanTechSets) WT.cleanTechSets(e); // keep only performed mini-sets (rest-pause / mechanical drop)
       // A staged set keeps only the stages actually performed (sequences can end early).
       e.sets.forEach((s) => WT.isStagedSet(s) && (s.stages = s.stages.filter((st) => st.done)));
       e.sets = e.sets.filter((s) => !Array.isArray(s.stages) || s.stages.length);

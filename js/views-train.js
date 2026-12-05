@@ -438,7 +438,7 @@
       ${H.demo(ex.id, 'sm', { variation: it.variation })}
       <div style="min-width:0">
         <button class="nm" data-act="exDetail" data-id="${ex.id}">${it.locked ? `<span class="lock-ic" title="Locked">${I('lock', 12)}</span>` : ''}${esc(ex.name)}</button>
-        <div class="meta"><span>${WT.muscleName(ex.primary)}</span><span class="rx">${H.target(it, ex)}</span>${mod ? `<button class="var-tag" data-act="pickVariation" data-ctx="draft" data-uid="${it.uid}" aria-label="Variation: ${esc(mod.name)}. Change">${esc(mod.name)}</button>` : ''}${it.trial ? `<span class="trial-tag" title="A trial for your ${esc(WT.JOINT_NAMES[it.trial.joint])}: you’ll be asked how it felt">Trial · ${esc(WT.JOINT_NAMES[it.trial.joint])}</span>` : ''}${load ? `<span>${load}</span>` : ''}${it.intensity !== 'standard' ? H.intensity(it.intensity, 'pickIntensity', it.uid, 'draft') : ''}${ss ? `<button class="ss-tag" data-act="ssMenu" data-uid="${it.uid}" aria-label="Superset ${ss} options">Superset ${ss}</button>` : ''}</div>
+        <div class="meta"><span>${WT.muscleName(ex.primary)}</span><span class="rx">${H.target(it, ex)}</span>${mod ? `<button class="var-tag" data-act="pickVariation" data-ctx="draft" data-uid="${it.uid}" aria-label="Variation: ${esc(mod.name)}. Change">${esc(mod.name)}</button>` : ''}${it.trial ? `<span class="trial-tag" title="A trial for your ${esc(WT.JOINT_NAMES[it.trial.joint])}: you’ll be asked how it felt">Trial · ${esc(WT.JOINT_NAMES[it.trial.joint])}</span>` : ''}${load ? `<span>${load}</span>` : ''}${it.intensity !== 'standard' ? H.intensity(it.intensity, 'pickIntensity', it.uid, 'draft') : ''}${WT.techTagHtml(it, 'draft')}${ss ? `<button class="ss-tag" data-act="ssMenu" data-uid="${it.uid}" aria-label="Superset ${ss} options">Superset ${ss}</button>` : ''}</div>
         ${it.why && it.why[0] && !['Swapped in', 'Added by you'].includes(it.why[0]) ? `<div class="why">${esc(it.why[0])}</div>` : ''}
       </div>
       <div class="acts">
@@ -623,10 +623,12 @@
   A.rerollIntensity = () => {
     const d = WT.db.draft;
     const before = JSON.stringify(WT.intensityTally(d.exercises));
+    const st = Object.assign(WT.defaultSettings(d.type), d.settings || {}, { type: d.type });
+    const bctx = WT.buildContext(st);
     let tries = 0;
     do {
       d.exercises.forEach((i) => !i.locked && (i.intensity = null));
-      WT.randomizeIntensities(d.exercises, WT.buildContext(Object.assign(WT.defaultSettings(d.type), d.settings || {}, { type: d.type })));
+      WT.randomizeIntensities(d.exercises, bctx);
     } while (JSON.stringify(WT.intensityTally(d.exercises)) === before && ++tries < 6);
     d.exercises.forEach((i) => {
       if (i.locked && i.sets) return;
@@ -639,6 +641,8 @@
     });
     // Keep an order / supersets you arranged yourself; otherwise re-arrange around the new intensities.
     d.exercises = d.userArranged ? WT.matchSupersetSets(WT.applySupersetRest(d.exercises)) : WT.arrange(d.exercises, (d.settings || {}).supersets !== false, d.type);
+    // Techniques follow the new set types: unlocked items are re-decided, locked ones keep theirs
+    WT.assignTechniques(d.exercises, bctx, null, { duration: st.duration, load: st.load, type: d.type });
     d.plan = WT.intensityTally(d.exercises);
     d.estimatedMin = WT.estimateMinutes(d.exercises);
     WT.save();
@@ -669,6 +673,7 @@
           ${H.li({ act: 'openSwap', attrs: `data-ctx="draft" ${u}`, title: 'Swap exercise', chev: true })}
           ${hasVar ? H.li({ act: 'pickVariation', attrs: `data-ctx="draft" ${u}`, title: 'Variation', trail: `<span class="footnote t2">${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}</span>`, chev: true }) : ''}
           ${H.li({ act: 'pickIntensity', attrs: `data-ctx="draft" ${u}`, title: 'Intensity', trail: `<span class="footnote t2">${WT.INTENSITY_INFO[it.intensity].name}</span>`, chev: true })}
+          ${techMenuRow(it, 'draft')}
           ${WT.STAGED[it.intensity] ? H.li({ title: 'Stages per set', sub: `${WT.stageReps(it.intensity, it.stageCount || 3, it.repMin, it.repMax).join(' / ')} reps${WT.suggestedLoad(ex.id, it) ? ' · ' + esc(WT.suggestedLoad(ex.id, it)) : ''} — loads and reps stay editable during the workout`, trail: H.stepper(it.stageCount || 3, 'planStages', it.uid, 2, 5) }) : ''}
           ${WT.trackType(ex) !== 'cardio' ? H.li({ title: 'Sets', sub: it.superset ? `Superset ${it.superset}: every exercise in it follows` : '', trail: H.stepper(it.sets || 2, 'planSets', it.uid, 1, WT.STAGED[it.intensity] ? 4 : 6) }) : ''}
           ${H.li({ act: 'exDetail', attrs: `data-id="${ex.id}"`, title: 'Details and history', chev: true })}
@@ -807,35 +812,298 @@
         }).join('')}</div>`,
       };
     });
-    A.setIntensity = (dd) => {
-      const w = ctx === 'active' ? WT.db.active : WT.db.draft;
-      const it = w.exercises.find((e) => e.uid === uid);
-      const pr = WT.prescribe(WT.ex(it.exId), dd.k);
-      const staged = !!WT.STAGED[pr.intensity];
-      if (staged) Object.assign(it, { stageCount: pr.stageCount, stageRest: pr.stageRest });
-      else {
-        delete it.stageCount;
-        delete it.stageRest;
-      }
-      if (ctx === 'active') {
-        Object.assign(it, { intensity: pr.intensity, repMin: pr.repMin, repMax: pr.repMax, rest: pr.rest, note: pr.note, recApplied: false });
-        // Logged sets keep their shape; unlogged sets take the new set type.
-        it.sets = it.sets.map((x) => {
-          if (x.done) return x;
-          if (staged) return WT.isStagedSet(x) && x.type === pr.intensity ? x : WT.newSet(it);
-          return WT.isStagedSet(x) ? { w: '', r: '', done: false } : x;
-        });
-        it.edit = null;
-        it.stageSel = null;
-      } else {
-        Object.assign(it, pr);
-        WT.matchSupersetSets(w.exercises, it.uid); // a superset keeps one set count: partners follow this change
-        w.estimatedMin = WT.estimateMinutes(w.exercises);
-      }
+    A.setIntensity = (dd) => setItemIntensity(ctx, uid, dd.k);
+  };
+  /** Change an item's set type (plan or active workout). A technique that no longer fits is dropped. */
+  function setItemIntensity(ctx, uid, k) {
+    const w = ctx === 'active' ? WT.db.active : WT.db.draft;
+    const it = w.exercises.find((e) => e.uid === uid);
+    const pr = WT.prescribe(WT.ex(it.exId), k);
+    const staged = !!WT.STAGED[pr.intensity];
+    if (staged) Object.assign(it, { stageCount: pr.stageCount, stageRest: pr.stageRest });
+    else {
+      delete it.stageCount;
+      delete it.stageRest;
+    }
+    if (ctx === 'active') {
+      Object.assign(it, { intensity: pr.intensity, repMin: pr.repMin, repMax: pr.repMax, rest: pr.rest, note: pr.note, recApplied: false });
+      // Logged sets keep their shape; unlogged sets take the new set type.
+      it.sets = it.sets.map((x) => {
+        if (x.done) return x;
+        if (staged) return WT.isStagedSet(x) && x.type === pr.intensity ? x : WT.newSet(it);
+        return WT.isStagedSet(x) ? { w: '', r: '', done: false } : x;
+      });
+      it.edit = null;
+      it.stageSel = null;
+    } else {
+      Object.assign(it, pr);
+      WT.matchSupersetSets(w.exercises, it.uid); // a superset keeps one set count: partners follow this change
+    }
+    const t = WT.techOf(it, null);
+    const lost = t && !WT.techAllowed(t.id, WT.ex(it.exId), it.intensity, it.variation);
+    setItemTech(ctx, it, lost ? null : t);
+    if (ctx !== 'active') w.estimatedMin = WT.estimateMinutes(w.exercises);
+    WT.save();
+    WT.closeSheet();
+    WT.rerender();
+    if (lost) WT.toast(`${WT.TECH[t.id].name} removed — it doesn’t fit ${WT.STAGED[it.intensity] ? 'a ' + WT.STAGED[it.intensity].name.toLowerCase() : WT.INTENSITY_INFO[it.intensity].name.toLowerCase() + ' sets'}`);
+  }
+
+  /* ═════════════════════ TECHNIQUES (js/techniques.js) ═════════════════════
+   * A technique (slow negatives, pause / tempo reps, partials, rest-pause, mechanical drop) changes HOW the reps
+   * are done; the set type still decides load and rep range. Chosen per exercise in the plan, the active workout
+   * or a saved workout, with a per-set override while logging. Rest-pause and mechanical drops add compact
+   * mini-set rows to the set editor; everything else keeps the one-tap "Complete set".
+   */
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const techWorkout = (ctx) => (String(ctx || '').startsWith('hist:') ? WT.db.history.find((x) => x.id === String(ctx).slice(5)) : ctx === 'active' ? WT.db.active : WT.db.draft);
+  /** Small tag for an item's technique (a button that opens the picker when `ctx` is given). */
+  WT.techTagHtml = function (it, ctx) {
+    const t = WT.techOf(it, null);
+    if (!t) return '';
+    const label = esc(WT.techLabel(t));
+    return ctx && it.uid
+      ? `<button class="tech-tag" data-act="pickTechnique" data-ctx="${esc(ctx)}" data-uid="${esc(it.uid)}" title="${esc(WT.techCue(t))}" aria-label="Technique: ${label}. Change">${label}</button>`
+      : `<span class="tech-tag" title="${esc(WT.techCue(t))}">${label}</span>`;
+  };
+  /** "Technique" row in the plan / active-workout exercise menus. */
+  function techMenuRow(it, ctx) {
+    const ex = WT.ex(it.exId);
+    const t = WT.techOf(it, null);
+    const any = t || WT.TECH_IDS.some((id) => WT.techAllowed(id, ex, WT.setTypeOf(it), it.variation)) || (ctx !== 'hist' && WT.canStage(ex));
+    if (!any) return '';
+    return H.li({ act: 'pickTechnique', attrs: `data-ctx="${ctx}" data-uid="${it.uid}"`, title: 'Technique', trail: `<span class="footnote t2">${t ? esc(WT.TECH[t.id].name) : 'None'}</span>`, chev: true });
+  }
+  /** Marker on a set line when that set differs from the exercise's technique. */
+  function techMark(it, s) {
+    if (!s || !s.tech) return '';
+    if (s.tech.id === 'none') return WT.techOf(it, null) ? ' <span class="tech-mark off">no technique</span>' : '';
+    const t = WT.techOf(it, s);
+    return t ? ` <span class="tech-mark">${esc(WT.TECH[t.id].name)}</span>` : '';
+  }
+  /** Execution cue for the set being logged, with "skip for this set" / "change". */
+  function techCue(it, i) {
+    const s = it.sets[i];
+    const base = WT.techOf(it, null);
+    const t = WT.techOf(it, s);
+    if (!base && !t) return '';
+    const a = `data-uid="${it.uid}" data-i="${i}"`;
+    if (!t)
+      return `<div class="tech-cue off"><span class="tech-tag">${esc(WT.TECH[base.id].name)}</span><span class="grow">Not on this set</span><button class="btn-link footnote" data-act="woSetTech" ${a}>Use on this set</button></div>`;
+    const own = s.tech && s.tech.id !== 'none';
+    return `<div class="tech-cue"><span class="tech-tag">${esc(WT.techLabel(t))}</span><span class="grow">${esc(WT.techCue(t))}</span>
+      <span class="tech-acts"><button class="btn-link footnote" data-act="pickTechnique" data-ctx="active" ${a}>Change</button><button class="btn-link footnote" data-act="woSetTech" ${a}>${own ? 'Reset' : 'Skip this set'}</button></span></div>`;
+  }
+  /** Shown reps for a mini-set: typed → same mini earlier today → last time → a share of the main set's reps. */
+  function miniDefault(it, i, k, ctx, d) {
+    const prev = it.sets.slice(0, i).reverse().find((x) => x.done && Array.isArray(x.mini) && x.mini[k] && +x.mini[k].r > 0);
+    if (prev) return prev.mini[k].r;
+    const lsets = ctx && ctx.last && Array.isArray(ctx.last.sets) ? ctx.last.sets : null;
+    const ls = lsets && lsets.length ? lsets[Math.min(i, lsets.length - 1)] : null;
+    if (ls && Array.isArray(ls.mini) && ls.mini[k] && +ls.mini[k].r > 0) return ls.mini[k].r;
+    const main = +val(it.sets[i], 'r', d || {}) || +it.repMax || 8;
+    const t = WT.techOf(it, it.sets[i]);
+    return Math.max(1, Math.round(main * (t && t.id === 'mech-drop' ? 0.6 : k === 0 ? 0.4 : 0.3)));
+  }
+  /** Compact mini-set rows (rest-pause / mechanical drop) under the main set's fields. */
+  function miniEditor(it, i, ctx, d) {
+    const s = it.sets[i];
+    const t = WT.techOf(it, s);
+    if (!WT.techUsesMini(t) || !Array.isArray(s.mini) || !s.mini.length) return '';
+    const p = WT.techParams(t);
+    const head =
+      t.id === 'rest-pause'
+        ? `<div class="mini-head"><span>Then ${s.mini.length} mini-set${s.mini.length === 1 ? '' : 's'}, same weight · ${p.rest} s between</span><button class="btn btn-plain btn-sm" data-act="woMiniRest" data-s="${p.rest}" aria-label="Start a ${p.rest} second rest">${I('timer', 14)}${p.rest} s</button></div>`
+        : `<div class="mini-head"><span>${(p.seq || [])[0] ? `Start: ${esc(p.seq[0])} · ` : ''}then, no rest</span></div>`;
+    const rows = s.mini
+      .map((m, k) => {
+        const v = m.r !== '' && m.r != null ? m.r : miniDefault(it, i, k, ctx, d);
+        const a = `data-uid="${it.uid}" data-i="${i}" data-m="${k}"`;
+        const label = m.label || (t.id === 'rest-pause' ? `Mini-set ${k + 1}` : `Variant ${k + 2}`);
+        return `<div class="mini-row"><span class="ml">${esc(label)}</span><div class="field-num mini">
+          <button data-act="miniAdj" ${a} data-d="-1" aria-label="Fewer reps, ${esc(label)}">${I('minus', 16)}</button>
+          <input type="text" inputmode="numeric" data-in="miniVal" ${a} value="${esc(v)}" aria-label="${esc(label)} reps" autocomplete="off">
+          <span class="u">reps</span>
+          <button data-act="miniAdj" ${a} data-d="1" aria-label="More reps, ${esc(label)}">${I('plus', 16)}</button></div></div>`;
+      })
+      .join('');
+    return `<div class="minis ${t.id}">${head}${rows}<p class="footnote t3">Set a mini-set to 0 if you didn’t do it.</p></div>`;
+  }
+  /**
+   * Set (or clear) an item's technique. In a workout in progress, sets already logged keep the technique they were
+   * done with (pinned as a per-set override) and unlogged sets get matching mini-set rows. In a saved workout the
+   * change corrects the record for every set without its own override.
+   */
+  function setItemTech(ctx, it, t) {
+    const old = WT.techOf(it, null);
+    const live = ctx === 'active';
+    if (live && WT.techSig(old) !== WT.techSig(t)) (it.sets || []).forEach((x) => x && x.done && !WT.isStagedSet(x) && x.tech === undefined && (x.tech = old ? clone(old) : { id: 'none' }));
+    if (t) it.technique = clone({ id: t.id, params: t.params || {} });
+    else delete it.technique;
+    if (Array.isArray(it.sets))
+      it.sets.forEach((x) => {
+        if (x && x.tech && (x.tech.id === 'none' ? !it.technique : WT.techSig(x.tech) === WT.techSig(it.technique))) delete x.tech;
+        if (live) WT.syncSetMini(it, x);
+      });
+  }
+  /** Per-set override: 'inherit' = as the exercise, null = this set without, or a technique. */
+  function setSetTech(it, x, t) {
+    const base = WT.techOf(it, null);
+    if (t === 'inherit' || (t && WT.techSig(t) === WT.techSig(base)) || (!t && !base)) delete x.tech;
+    else x.tech = t ? clone({ id: t.id, params: t.params || {} }) : { id: 'none' };
+    WT.syncSetMini(it, x);
+  }
+  A.woSetTech = (d) => {
+    const it = actItem(d.uid);
+    const x = it && it.sets[+d.i];
+    if (!x) return;
+    setSetTech(it, x, x.tech ? 'inherit' : null);
+    WT.save();
+    WT.rerender();
+  };
+  A.woMiniRest = (d) => WT.startTimer(+d.s || 15, 'Rest-pause');
+  A.miniAdj = (d) => {
+    const it = actItem(d.uid);
+    const x = it && it.sets[+d.i];
+    const m = x && Array.isArray(x.mini) ? x.mini[+d.m] : null;
+    if (!m) return;
+    const cur = m.r !== '' && m.r != null ? +m.r : miniDefault(it, +d.i, +d.m, ctxFor(it), defaults(it, +d.i, ctxFor(it)));
+    m.r = String(Math.max(0, (+cur || 0) + +d.d));
+    WT.save();
+    WT.rerender();
+  };
+  WT.I.miniVal = (el) => {
+    const it = actItem(el.dataset.uid);
+    const x = it && it.sets[+el.dataset.i];
+    const m = x && Array.isArray(x.mini) ? x.mini[+el.dataset.m] : null;
+    if (!m) return;
+    const v = el.value.replace(/[^0-9]/g, '');
+    if (v !== el.value) el.value = v;
+    m.r = v;
+    WT.save();
+  };
+
+  /** Technique picker: for an exercise in the plan / workout / a saved workout, or (with data-i) one set. */
+  A.pickTechnique = (d) => {
+    const ctx = d.ctx, uid = d.uid;
+    const si = d.i != null && d.i !== '' ? +d.i : null;
+    const hist = String(ctx || '').startsWith('hist:');
+    const get = () => {
+      const w = techWorkout(ctx);
+      return w && w.exercises.find((e) => e.uid === uid);
+    };
+    const curOf = (it) => (si != null ? WT.techOf(it, it.sets[si]) : WT.techOf(it, null));
+    const commit = (t, close) => {
+      const it = get();
+      if (!it) return;
+      if (si != null) setSetTech(it, it.sets[si], t);
+      else setItemTech(hist ? 'hist' : ctx, it, t);
+      const w = techWorkout(ctx);
+      if (ctx === 'draft') w.estimatedMin = WT.estimateMinutes(w.exercises);
       WT.save();
-      WT.closeSheet();
+      if (close) WT.closeSheet();
+      else WT.refreshSheet();
       WT.rerender();
     };
+    WT.closeSheet(true);
+    WT.openSheet(() => {
+      const it = get();
+      if (!it) return { title: '' };
+      const ex = WT.ex(it.exId);
+      const setType = WT.setTypeOf(it);
+      const cur = curOf(it);
+      const set = si != null ? it.sets[si] : null;
+      const base = WT.techOf(it, null);
+      const check = `<span class="accent">${I('check', 18)}</span>`;
+      const rows = [];
+      if (set && base) rows.push(H.li({ act: 'techChoose', cls: !set.tech ? 'on' : '', attrs: 'data-k="inherit"', title: `As the exercise · ${esc(WT.techLabel(base))}`, trail: !set.tech ? check : '' }));
+      rows.push(H.li({ act: 'techChoose', cls: !cur && !(set && !set.tech && base) ? 'on' : '', attrs: 'data-k=""', title: set ? 'Without a technique (this set)' : 'None', sub: set ? '' : 'Plain reps for the set type', trail: !cur && !(set && !set.tech && base) ? check : '' }));
+      WT.TECH_IDS.forEach((id) => {
+        const def = WT.TECH[id];
+        const why = ex ? WT.techWhyNot(id, ex, setType, it.variation) : 'Unknown exercise';
+        const on = cur && cur.id === id && !(set && !set.tech && base);
+        rows.push(H.li({ act: 'techChoose', cls: on ? 'on' : '', attrs: `data-k="${id}" ${why ? 'disabled' : ''}`, title: esc(def.name), sub: why ? esc(why) : esc(def.desc), trail: on ? check : '' }));
+      });
+      // A drop set is a set type (staged sets), offered here for convenience
+      const drop = !hist && si == null && ex && WT.canStage(ex) && it.intensity !== 'drop'
+        ? `<div class="list inset mt16">${H.li({ act: 'techDrop', title: '<span class="int drop" style="font-size:15px">Drop set</span>', sub: 'A set type: each set runs through 3 stages at decreasing weight. Replaces the current set type and technique.', chev: true })}</div>`
+        : '';
+      // Parameters of the selected technique
+      let params = '';
+      if (cur && !(set && !set.tech && base)) {
+        const p = WT.techParams(cur);
+        const spec = WT.TECH[cur.id].spec || [];
+        const lines = [];
+        spec.forEach((f) => {
+          if (f.type === 'num') lines.push(H.li({ title: esc(f.label), trail: `<span class="tech-num">${H.stepper(`${p[f.k]}${f.unit ? ' ' + f.unit : ''}`, 'techParam', f.k, f.min, f.max)}</span>` }));
+          else if (f.type === 'choice') lines.push(H.li({ title: esc(f.label), trail: H.seg(f.options, p[f.k], 'techParamSet', f.k) }));
+          else if (f.type === 'tempo') {
+            const parts = String(p.tempo).split('-');
+            f.parts.forEach((lab, k) => lines.push(H.li({ title: `${esc(lab)} <span class="t3 footnote">${k === 0 ? 'lowering' : k === 2 ? 'lifting' : 'pause'}</span>`, trail: `<span class="tech-num">${H.stepper(`${parts[k]} s`, 'techParam', 'tempo' + k, 0, 9)}</span>` })));
+          } else if (f.type === 'seq') {
+            (p.seq || []).forEach((lab, k) =>
+              lines.push(`<div class="li"><span class="footnote t3 tnum" style="width:20px">${k + 1}</span><input class="input grow" style="height:34px" data-in="techSeq" data-n="${k}" value="${esc(lab)}" aria-label="Variant ${k + 1}"><button class="icon-btn sm" data-act="techSeqDel" data-n="${k}" aria-label="Remove variant ${k + 1}" ${(p.seq || []).length < 3 ? 'disabled' : ''}>${I('x', 15)}</button></div>`)
+            );
+            lines.push(H.li({ act: 'techSeqAdd', title: `<span class="accent">${I('plus', 14)} Add a variant</span>`, attrs: (p.seq || []).length >= 6 ? 'disabled' : '' }));
+          }
+        });
+        params = `<div class="list-head mt24" style="padding-left:0">How to do it</div>
+          <div class="callout">${I('info', 15)}<span>${esc(WT.techCue(cur))}</span></div>
+          ${lines.length ? `<div class="list inset mt12">${lines.join('')}</div>` : ''}`;
+      }
+      return {
+        eyebrow: esc(ex ? ex.name : it.name || '') + (si != null ? ` · Set ${si + 1}` : ''),
+        title: 'Technique',
+        body: `<div class="list inset">${rows.join('')}</div>${params}${drop}
+          <p class="footnote t3 mt12">A technique changes how you perform the reps. The set type (${esc(setType === 'legacy' ? 'not recorded' : (WT.INTENSITY_INFO[setType] || { name: setType }).name)}) still sets the load and rep range, and a variation is a different version of the exercise.${si == null && ctx === 'active' ? ' Sets you already logged keep the technique they were done with.' : ''}</p>`,
+      };
+    });
+    A.techChoose = (dd) => {
+      const it = get();
+      if (!it) return;
+      if (dd.k === 'inherit') return commit('inherit', true);
+      if (!dd.k) return commit(null, true);
+      const cur = curOf(it);
+      if (cur && cur.id === dd.k) return commit(cur, false); // keep its parameters
+      commit(WT.techDefaults(dd.k, WT.ex(it.exId)), false);
+    };
+    const edit = (fn) => {
+      const it = get();
+      const cur = it && curOf(it);
+      if (!cur) return;
+      const next = { id: cur.id, params: WT.techParams(cur) };
+      fn(next.params);
+      commit(WT.sanitizeTech(next), false);
+    };
+    A.techParam = (dd) =>
+      edit((p) => {
+        const f = (WT.TECH[get() && curOf(get()).id].spec || []).find((x) => x.k === dd.k);
+        if (/^tempo\d$/.test(dd.k)) {
+          const parts = String(p.tempo).split('-').map(Number);
+          const k = +dd.k.slice(5);
+          parts[k] = WT.clamp((parts[k] || 0) + +dd.d, 0, 9);
+          p.tempo = parts.join('-');
+        } else if (f) p[f.k] = WT.clamp((+p[f.k] || 0) + +dd.d * (f.step || 1), f.min, f.max);
+      });
+    A.techParamSet = (dd) => edit((p) => (p[dd.k] = dd.v));
+    A.techSeqAdd = () => edit((p) => (p.seq = (p.seq || []).concat('Variant ' + ((p.seq || []).length + 1))));
+    A.techSeqDel = (dd) => edit((p) => (p.seq = (p.seq || []).filter((x, k) => k !== +dd.n)));
+    WT.I.techSeq = (el, ev) => {
+      if (ev.type !== 'change') return;
+      const it = get();
+      const cur = it && curOf(it);
+      if (!cur) return;
+      const next = { id: cur.id, params: WT.techParams(cur) };
+      next.params.seq = (next.params.seq || []).slice();
+      next.params.seq[+el.dataset.n] = el.value.trim() || next.params.seq[+el.dataset.n];
+      const t = WT.sanitizeTech(next);
+      const x = get();
+      if (si != null) setSetTech(x, x.sets[si], t);
+      else setItemTech(hist ? 'hist' : ctx, x, t);
+      WT.save();
+      WT.rerender();
+    };
+    A.techDrop = () => setItemIntensity(ctx, uid, 'drop');
   };
 
   A.startDraft = () => {
@@ -898,6 +1166,8 @@
       // The replacement takes over the sets still to do, so a superset keeps matched remaining rounds
       if (!cardio) pr.sets = logged.length ? open || old.targetSets || logged.length : old.targetSets;
       pr.variation = WT.pickVariation(ex, WT.learnedPrefs()).id;
+      const tq = WT.techForSwap(old.technique, ex, pr.intensity, pr.variation); // kept only if it suits the new exercise
+      if (tq) pr.technique = tq;
       const ni = WT.sessionItem(newId, pr);
       // A cardio piece can't alternate with lifting sets, so it leaves the superset
       ni.superset = cardio || (logged.length && !open) ? null : old.superset;
@@ -979,6 +1249,8 @@
       it.variation = dd.k || null;
       if (it.trial && it.trial.mod !== it.variation) delete it.trial; // no longer the trial version
       if (ctx === 'active') it.recApplied = false;
+      const tq = WT.techOf(it, null);
+      if (tq && !WT.techAllowed(tq.id, WT.ex(it.exId), it.intensity, it.variation)) setItemTech(ctx, it, null); // the variation already does it
       WT.save();
       WT.closeSheet();
       WT.rerender();
@@ -1250,7 +1522,7 @@
         const cls = e.skipped ? 'skipped' : complete ? 'done' : e === it ? 'current' : '';
         return `<button class="next-row ${cls}" data-act="woFocus" data-uid="${e.uid}">
           <span class="state">${complete ? I('check', 13) : k + 1}</span>
-          <div style="min-width:0"><div class="ti ellipsis">${esc(WT.itemName(e))}</div><div class="su">${e.skipped ? 'Skipped' : H.target({ sets: e.targetSets, repMin: e.repMin, repMax: e.repMax, intensity: e.intensity, stageCount: e.stageCount }, ex)}${e.superset ? ` · Superset ${e.superset}` : ''}</div></div>
+          <div style="min-width:0"><div class="ti ellipsis">${esc(WT.itemName(e))}</div><div class="su">${e.skipped ? 'Skipped' : H.target({ sets: e.targetSets, repMin: e.repMin, repMax: e.repMax, intensity: e.intensity, stageCount: e.stageCount }, ex)}${WT.techOf(e, null) ? ` · ${esc(WT.TECH[WT.techOf(e, null).id].name)}` : ''}${e.superset ? ` · Superset ${e.superset}` : ''}</div></div>
           <span class="cnt">${e.skipped ? '' : `${d}/${e.sets.length}`}</span></button>`;
       })
       .join('');
@@ -1328,7 +1600,7 @@
         const editing = i === ei;
         const fresh = WT.ui.justSet === it.uid + ':' + i;
         const cls = `${s.done ? 'done' : 'todo'} ${editing ? 'editing' : ''} ${fresh ? 'fresh' : ''}`;
-        return `<button class="set-line ${cls}" data-act="woEditSet" data-uid="${it.uid}" data-i="${i}" aria-label="Set ${i + 1}"><span class="sn">${i + 1}</span><span class="sv">${fmt(s, d)}</span><span class="ck">${s.done ? I('check', 13) : ''}</span></button>`;
+        return `<button class="set-line ${cls}" data-act="woEditSet" data-uid="${it.uid}" data-i="${i}" aria-label="Set ${i + 1}"><span class="sn">${i + 1}</span><span class="sv">${fmt(s, d)}${s.done && WT.miniSummary(s, it) ? ` <span class="mini-sum">${esc(WT.miniSummary(s, it))}</span>` : ''}${techMark(it, s)}</span><span class="ck">${s.done ? I('check', 13) : ''}</span></button>`;
       })
       .join('');
 
@@ -1367,7 +1639,9 @@
       const ls = last ? last.sets[Math.min(ei, last.sets.length - 1)] : null;
       editor = `<div class="editor">
         <div class="editor-label"><span>${editingDone ? 'Edit set ' + (ei + 1) : 'Set ' + (ei + 1) + ' of ' + it.sets.length}</span>${ls ? `<span class="t3">Last time ${fmt(ls, {})}</span>` : ''}</div>
+        ${techCue(it, ei)}
         ${fields}
+        ${miniEditor(it, ei, ctx, d)}
         ${
           editingDone
             ? `<div class="row complete" style="gap:8px"><button class="btn btn-secondary btn-lg grow" data-act="woUndoSet" data-uid="${it.uid}" data-i="${ei}">Mark not done</button><button class="btn btn-primary btn-lg grow" data-act="woCheck" data-uid="${it.uid}" data-i="${ei}">Save</button></div>`
@@ -1395,7 +1669,7 @@
       <div class="cur-top"><div class="grow">
           ${it.superset ? `<div class="cur-over">Superset ${it.superset}</div>` : ''}
           <h2><button data-act="exDetail" data-id="${ex.id}">${esc(ex.name)}</button></h2>
-          <div class="cur-meta"><span class="rx">${H.target({ sets: it.targetSets, repMin: it.repMin, repMax: it.repMax, intensity: it.intensity, stageCount: it.stageCount }, ex)}</span>${(ex.mods || []).length ? `<button class="var-tag" data-act="pickVariation" data-ctx="active" data-uid="${it.uid}" aria-label="Variation: ${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}. Change">${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}</button>` : ''}${it.rest ? `<span>${WT.fmtClock(it.rest)} rest</span>` : ''}${H.intensity(it.intensity, 'pickIntensity', it.uid, 'active')}</div>
+          <div class="cur-meta"><span class="rx">${H.target({ sets: it.targetSets, repMin: it.repMin, repMax: it.repMax, intensity: it.intensity, stageCount: it.stageCount }, ex)}</span>${(ex.mods || []).length ? `<button class="var-tag" data-act="pickVariation" data-ctx="active" data-uid="${it.uid}" aria-label="Variation: ${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}. Change">${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}</button>` : ''}${it.rest ? `<span>${WT.fmtClock(it.rest)} rest</span>` : ''}${H.intensity(it.intensity, 'pickIntensity', it.uid, 'active')}${WT.techTagHtml(it, 'active')}</div>
         </div>
         <div class="row" style="gap:0;margin:-6px -8px 0 0">
           <button class="icon-btn" data-act="openSwap" data-ctx="active" data-uid="${it.uid}" title="Swap" aria-label="Swap exercise">${I('swap', 18)}</button>
@@ -1529,6 +1803,15 @@
     if (tt === 'weight' && (s.w === '' || s.w == null)) return WT.toast('Enter the weight', 'error');
     if (tt !== 'cardio' && !(+s.r > 0)) return WT.toast(tt === 'time' ? 'Enter seconds held' : 'Enter reps', 'error');
     if (tt === 'cardio' && !(+s.time > 0) && !(+s.dist > 0)) return WT.toast('Enter time or distance', 'error');
+    // Rest-pause / mechanical-drop mini-sets are logged with the set (blank rows take their shown value; 0 = not done)
+    if (Array.isArray(s.mini) && WT.techUsesMini(WT.techOf(it, s))) {
+      const at = new Date().toISOString();
+      s.mini.forEach((m, k) => {
+        if (m.r === '' || m.r == null) m.r = String(miniDefault(it, i, k, ctxFor(it), df));
+        m.done = +m.r > 0;
+        if (m.done) m.at = m.at || at;
+      });
+    }
     completeSet(it, i);
   };
   /** Mark set i done and run the shared flow: rest timer, superset alternation, next exercise. */
@@ -1692,7 +1975,7 @@
     roundOf(it).forEach((e) => {
       const lastSet = e.sets[e.sets.length - 1];
       if (WT.STAGED[e.intensity]) e.sets.push(WT.newSet(e, lastSet && lastSet.stages ? lastSet.stages.length : e.stageCount));
-      else e.sets.push({ w: lastSet && !WT.isStagedSet(lastSet) ? lastSet.w : '', r: '', done: false });
+      else e.sets.push(WT.syncSetMini(e, { w: lastSet && !WT.isStagedSet(lastSet) ? lastSet.w : '', r: '', done: false }));
       if (e.superset) e.targetSets = e.sets.length; // the superset's shown prescription follows its rounds
     });
     WT.db.active.focus = it.uid;
@@ -1759,6 +2042,7 @@
           ${H.li({ act: 'exDetail', attrs: `data-id="${ex.id}"`, title: 'Video, details and history', chev: true })}
           ${(ex.mods || []).length || ex.easier || ex.harder ? H.li({ act: 'pickVariation', attrs: `data-ctx="active" ${u}`, title: 'Variation', trail: `<span class="footnote t2">${esc((WT.modOf(ex, it.variation) || { name: 'As written' }).name)}</span>`, chev: true }) : ''}
           ${H.li({ act: 'pickIntensity', attrs: `data-ctx="active" ${u}`, title: 'Intensity', trail: `<span class="footnote t2">${WT.INTENSITY_INFO[it.intensity] ? WT.INTENSITY_INFO[it.intensity].name : ''}</span>`, chev: true })}
+          ${techMenuRow(it, 'active')}
         </div>
         <div class="list inset mt16">
           ${H.li({ act: 'woAddSet', attrs: u, title: it.superset ? 'Add a round' : 'Add a set', sub: it.superset ? `One more set of each exercise in superset ${it.superset}` : '' })}
