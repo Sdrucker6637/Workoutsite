@@ -420,8 +420,10 @@
     try {
       const c = WT.bio && typeof WT.bio.context === 'function' ? WT.bio.context() : null;
       const r = c && c.rhr;
-      if (!r || !(r.latest > 0) || !(r.baseline > 0) || !(r.n >= 3)) return '';
-      if (r.trend === 'up' && r.latest >= r.baseline + 3)
+      if (!r || !(r.baseline > 0) || !(r.n >= 14)) return '';
+      // 7-day average vs the weeks before it (WT.bio.rhrSummary) — a sustained shift, not one reading.
+      const diff = r.diff != null ? r.diff : r.avg7 > 0 ? r.avg7 - r.baseline : null;
+      if (diff != null && diff >= 3)
         return 'Resting heart rate has been above your recent baseline lately — informational only; this plan was not changed for it.';
       return '';
     } catch (e) {
