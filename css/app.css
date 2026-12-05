@@ -4452,6 +4452,20 @@ button.tech-tag:hover {
   display: inline-flex;
   gap: 12px;
 }
+/* Larger touch targets for the small technique controls (visual size unchanged) */
+button.tech-tag,
+.tech-cue .btn-link {
+  position: relative;
+}
+button.tech-tag::after,
+.tech-cue .btn-link::after {
+  content: '';
+  position: absolute;
+  inset: -8px -4px;
+}
+.tech-cue .btn-link::after {
+  inset: -12px -6px;
+}
 .minis {
   margin-top: 12px;
   padding: 10px 12px 8px;

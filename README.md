@@ -578,6 +578,7 @@ node tests/planner.test.js                          # weekly plan: recipe librar
 node tests/plan-ui.test.js                          # browser (phone): plan setup, recipe sheet, swap / alternatives / lock, grocery list, reload
 node tests/v6.test.js                               # v6 in the browser: navigation, Record a run, Meal ideas, Achievements, settings, upgrade from v5
 node tests/migration.test.js                        # builds realistic data with the previous version (worktree of 5d64e76 on :8766) and upgrades / restores it
+node tests/run-migration.js                         # the same, with no setup: extracts the old versions to a temp folder, serves them, cleans up
 node tests/offline.test.js                          # service worker: fresh install offline, and updating an installed v5 copy (serves its own files)
 node tests/learning.test.js                         # bodyweight library, variations, plan editing, note parsing (+ tests/note-phrasings.json), trials, joints, allocation, quality, demos
 node tests/library.test.js                          # library audit: unique names, valid muscles / equipment, flat / incline / decline bench, demo files decode,
@@ -596,6 +597,8 @@ node tests/describe.test.js                         # workout descriptions over 
 node tests/describe-ui.test.js                      # browser: About this workout panel, updates after edits
 node tests/biometrics.test.js                       # Apple Watch heart & activity: parsing, dedupe, trends, clipboard shortcut (mock Health)
 node tests/biometrics-ui.test.js                    # browser: Heart & activity card, paste, removal
+node tests/integration.test.js                      # one set through plan → log → records → comparison → repeat → backup → reload,
+                                                    #   with legacy history, RENPHO samples and Apple Watch data alongside
 node tests/body-ui.test.js                          # browser: Apple Health sync on launch and on return to the foreground (gist mocked),
                                                     #   diagnostics, token refusal, paste, Why-this-workout + override, Home, Settings
 node tests/run-browser.js [suite …]                 # every browser suite (except migration) against a real HTTP server it starts itself —
