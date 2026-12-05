@@ -4358,3 +4358,35 @@ details.why[open] > summary svg { transform: rotate(90deg); }
 .gl-list {
   margin-top: 8px;
 }
+
+/* ───────── Agent 3 — workout description ("About this workout" in Generate) ───────── */
+details.plan-about {
+  margin: 0 0 12px;
+}
+.about-list {
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  background: var(--bg-2);
+  border-radius: 12px;
+  min-width: 0;
+}
+.about-row dt {
+  font-size: 11.5px;
+  font-weight: 620;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3, var(--text-2));
+  margin-bottom: 2px;
+}
+.about-row dd {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.about-bio {
+  margin: 8px 2px 0;
+}

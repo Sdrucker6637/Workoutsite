@@ -390,6 +390,7 @@
         <div class="plan-head"><div><h2 class="title2">${esc(d.title)}</h2><div class="plan-meta">${plural(d.exercises.length, 'exercise')} · ${sets} sets · about ${d.estimatedMin} min${d.settings && d.settings.load && d.settings.load !== 'normal' && d.type !== 'cardio' ? ` · ${d.settings.load === 'light' ? 'lighter' : 'demanding'}` : ''}</div></div>
           <div class="row" style="gap:2px"><button class="icon-btn" data-act="rerollIntensity" title="Re-roll intensities" aria-label="Re-roll intensities">${I('zap', 17)}</button><button class="icon-btn" data-act="regenerate" title="Regenerate" aria-label="Regenerate">${I('refresh', 17)}</button><button class="icon-btn" data-act="clearDraft" title="Discard" aria-label="Discard plan">${I('x', 18)}</button></div></div>
         ${(d.notes || []).length ? `<ul class="plan-why">${d.notes.slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${planAbout(d)}
         <div class="plan-list fade-in" id="planList">${planRows(d)}</div>
         ${(d.adjustments || []).length ? `<details class="adv learned mt12" ${H.keepOpen('genLearned')}><summary>${I('chevR', 13)}Personalized from your notes · ${d.adjustments.length}</summary><ul class="learned-list">${d.adjustments.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></details>` : ''}
         <div class="row between mt12"><button class="btn btn-plain btn-sm" data-act="openAdd" data-ctx="draft" style="margin-left:-10px">${I('plus', 15)}Add exercise</button></div>
@@ -417,6 +418,15 @@
     </div>`;
   };
 
+  /** Agent 3 — "About this workout": WT.describeWorkout computed from the current draft on every render, so
+   * swaps, removals, reorders and set-type changes are reflected immediately. Open unless the user closed it. */
+  function planAbout(d) {
+    const w = WT.describeWorkout && d.exercises.length ? WT.describeWorkout(d) : null;
+    if (!w) return '';
+    const row = (k, t) => `<div class="about-row"><dt>${k}</dt><dd>${esc(t)}</dd></div>`;
+    return `<details class="adv plan-about" data-keep="genAbout" ${WT.ui.open.genAbout === false ? '' : 'open'}><summary>${I('chevR', 13)}About this workout</summary>
+      <dl class="about-list">${row('Purpose', w.purpose)}${row('Why these exercises', w.selection)}${row('Focus on', w.focus)}</dl>${w.bio ? `<p class="about-bio footnote t3">${esc(w.bio)}</p>` : ''}</details>`;
+  }
   function planRows(d) {
     let n = 0;
     const blocks = WT.groupBlocks(d.exercises);
