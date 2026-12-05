@@ -83,6 +83,7 @@ function checkOne(w, label, techId) {
 const TECHS = Object.keys(WT.TECH);
 let n = 0;
 const byType = {};
+let genTech = 0;
 for (const t of WT.WORKOUT_TYPES.map((x) => x.id)) {
   for (let rep = 0; rep < 24; rep++) {
     seedRandom(1000 + rep * 37 + t.length);
@@ -92,9 +93,13 @@ for (const t of WT.WORKOUT_TYPES.map((x) => x.id)) {
     if (rep % 6 === 5) s.equipment = ['bw'];
     if (rep % 8 === 3) Object.assign(s, { intensityMode: 'manual', heavy: 3, burnout: 1, drop: 1, buildup: 0 });
     const w = WT.generate(s);
-    // A technique on one exercise in a third of the runs (the generator here doesn't add them yet)
-    let techId = null;
+    // Techniques the generator added itself (js/techniques.js) must be described too
+    const gen = w.exercises.map((i) => WT.techOf(i, null)).find(Boolean);
+    let techId = gen ? gen.id : null;
+    if (gen) genTech++;
+    // …and in a third of the runs, a hand-picked technique on one exercise instead
     if (rep % 3 === 1 && w.exercises.length) {
+      w.exercises.forEach((i) => delete i.technique);
       techId = TECHS[(rep + t.length) % TECHS.length];
       w.exercises[rep % w.exercises.length].technique = { id: techId, params: techId === 'mech-drop' ? { seq: ['Incline', 'Flat', 'Decline'] } : {} };
     }
@@ -105,7 +110,8 @@ for (const t of WT.WORKOUT_TYPES.map((x) => x.id)) {
   }
 }
 Math.random = realRandom;
-console.log(`Generated and described ${n} workouts`);
+console.log(`Generated and described ${n} workouts (${genTech} with a generator-chosen technique)`);
+ok(genTech > 0, "the generator added techniques to some workouts, and they were checked");
 
 // Different types ⇒ different text (no paragraph reused across types)
 {

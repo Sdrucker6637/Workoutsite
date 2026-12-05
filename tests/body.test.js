@@ -197,9 +197,10 @@ ok(S.DER.data.leanDerived && S.DER.trends.lean.dir === 'down', 'lean trend deriv
 
 /* ═════════ Generator integration ═════════ */
 console.log('Generator integration');
-function sample(type, N, settings) {
+function sample(type, N, settings, techFreq) {
   const out = { sets: 0, heavy: 0, cond: 0, condLast: 0, n: 0, count: 0, groups: {} };
   for (let k = 0; k < N; k++) {
+    if (techFreq) WT.db.profile.techniqueFreq = techFreq; // scenario() may replace the profile
     const w = WT.generate(Object.assign(WT.defaultSettings(type), settings || {}));
     out.n++;
     out.count += w.exercises.length;
@@ -217,12 +218,14 @@ function sample(type, N, settings) {
 {
   // Neutral baseline (stable body + stable strength)
   scenario('baseline', (i) => ({ w: 190, fat: 22 }), flat);
-  const base = sample('full', 150);
+  // Techniques (js/techniques.js) add their own time to a plan and are tested in techniques.test.js;
+  // they are off here so this comparison isolates the conditioning finisher, as it did before techniques existed.
+  const base = sample('full', 150, null, 'off');
   ok(base.cond === 0, 'baseline full body: no conditioning finisher');
   ok(base.last.adapt && base.last.adapt.reasons.some((r) => /No sustained change/.test(r) || /stable/.test(r)), 'baseline explanation states stability');
   // D → conditioning finisher, placed last, full body only
   scenario('D', (i) => ({ w: 185 + i * 0.2, fat: 21 + i * 0.07 }), flat);
-  const d = sample('full', 150);
+  const d = sample('full', 150, null, 'off');
   ok(d.cond > 140, 'D: conditioning finisher in full-body workouts (' + d.cond + '/150)');
   ok(d.condLast === d.cond, 'D: finisher always at the end');
   // The finisher is extra conditioning, never a replacement: resistance exercises and sets stay as they were
