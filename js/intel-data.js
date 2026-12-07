@@ -5,6 +5,8 @@
  *   WT.intel.gather(now)             → snapshot (plain JSON; the only reader of WT.db for the analysis)
  *   WT.intel.current({ now, force }) → assessment result (cached, persisted in WT.db.intel) or null
  *   WT.intel.invalidate()            → drops the in-memory cache
+ *   WT.intel.snapshot({ now })       → the snapshot behind the current assessment (memory only, never saved): the
+ *                                      Overall Progress visuals (js/views-overall.js) draw their charts from it
  *
  * Intel never changes generated workouts: it reads data and writes only WT.db.intel.
  */
@@ -251,7 +253,11 @@ WT.intel = WT.intel || {};
 
   /* ═════════════════════ CURRENT (cache + persistence) ═════════════════════ */
   let mem = null; // { key, value, db }
-  I.invalidate = () => (mem = null);
+  let snapMem = null; // { key, snap, db } — the last gathered snapshot (for the visuals; never persisted)
+  I.invalidate = () => {
+    mem = null;
+    snapMem = null;
+  };
   const store = () => (WT.db.intel = WT.normalizeIntel ? WT.normalizeIntel(WT.db.intel) : WT.db.intel || { v: 1, last: null, lastSig: null, assessedAt: null, history: [] });
   const keyOf = (sig, day) => day + '#' + CATS.map((k) => sig[k]).join('#');
   /** Compact daily record of an assessment. */
@@ -277,6 +283,26 @@ WT.intel = WT.intel || {};
    * A new day without new data → re-assess for the date-dependent parts; assessedAt kept; a history entry only
    * when statuses / actions changed. Never throws.
    */
+  /**
+   * The snapshot for now (same key as WT.intel.current): reused from the last gather when the inputs and the day
+   * are unchanged, otherwise gathered once and kept in memory. Read-only: no assessment, no save. Null on failure.
+   */
+  I.snapshot = function (opts) {
+    opts = opts || {};
+    if (!WT.db) return null;
+    try {
+      const now = opts.now ? new Date(opts.now) : new Date();
+      const parts = sigParts(now);
+      const key = keyOf(parts.sig, parts.today);
+      if (snapMem && snapMem.key === key && snapMem.db === WT.db) return snapMem.snap;
+      const snap = gatherFrom(now, parts);
+      snapMem = { key, snap, db: WT.db };
+      return snap;
+    } catch (err) {
+      if (globalThis.console) console.warn('Overall Progress snapshot failed', err);
+      return null;
+    }
+  };
   I.current = function (opts) {
     opts = opts || {};
     if (!WT.db) return null;
@@ -294,6 +320,7 @@ WT.intel = WT.intel || {};
         return s.last;
       }
       const snap = gatherFrom(now, parts);
+      snapMem = { key, snap, db: WT.db };
       const hadSig = !!s.lastSig;
       const res = I.assess(snap, s.last || null);
       if (!res || typeof res !== 'object') return s.last || null;

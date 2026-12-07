@@ -18,7 +18,7 @@ const server = http.createServer((req, res) => {
   });
 });
 // migration.test.js needs a worktree of an older version on :8766 and runs separately (see README).
-const suites = process.argv.slice(2).length ? process.argv.slice(2) : ['e2e', 'features', 'settypes', 'food', 'diary', 'scan', 'v6', 'offline', 'customize', 'body-ui', 'plan-ui', 'progression-ui', 'techniques-ui', 'tech-edits-ui', 'describe-ui', 'biometrics-ui', 'exercise-how-ui', 'intel-ui'];
+const suites = process.argv.slice(2).length ? process.argv.slice(2) : ['e2e', 'features', 'settypes', 'food', 'diary', 'scan', 'v6', 'offline', 'customize', 'body-ui', 'plan-ui', 'progression-ui', 'techniques-ui', 'tech-edits-ui', 'describe-ui', 'biometrics-ui', 'exercise-how-ui', 'intel-ui', 'intel-visual-ui'];
 server.listen(PORT, '127.0.0.1', async () => {
   const results = [];
   for (const s of suites) {
