@@ -283,7 +283,10 @@ WT.intel = WT.intel || {};
         c.metrics.avgCal = Math.round(a / 10) * 10;
         c.metrics.calOff = rnd(off, 3);
         c.evidence.push(`Calories averaged ${c.metrics.avgCal} on ${cd.length} fully logged days vs ${c.metrics.calTarget} target`);
-        if (Math.abs(off) >= T.calOff) text += ` Calories averaged about ${c.metrics.avgCal}, ${Math.round(Math.abs(off) * 100)}% ${off > 0 ? 'above' : 'below'} your ${c.metrics.calTarget} target.`;
+        if (Math.abs(off) >= T.calOff) {
+          text += ` Calories averaged about ${c.metrics.avgCal}, ${Math.round(Math.abs(off) * 100)}% ${off > 0 ? 'above' : 'below'} your ${c.metrics.calTarget} target.`;
+          if (c.status === 'positive' || c.status === 'on-track') c.status = 'neutral'; // protein fine, calories off target
+        }
       }
     }
     c.text = text;
@@ -325,8 +328,8 @@ WT.intel = WT.intel || {};
 
   /* ═════════════════════ CROSS-CATEGORY RULES ═════════════════════ */
   const ACTION_CAT = { 'calorie-gap': 'nutrition', 'protein-consistency': 'nutrition', 'ease-deficit': 'weight', 'calorie-check': 'nutrition', 'eat-more': 'nutrition', 'log-food': 'nutrition', 'recovery-week': 'recovery', consistency: 'balance', 'upper-lower': 'balance', 'push-pull': 'balance' };
-  // Categories whose fresh evidence can settle an action (beyond its own category)
-  const ACTION_DEPS = { 'log-food': ['weight', 'body', 'nutrition'], 'ease-deficit': ['weight', 'strength'], 'calorie-check': ['weight', 'body'], 'eat-more': ['weight', 'strength'], 'calorie-gap': ['strength'] };
+  // The categories whose fresh evidence can settle (resolve) an action; default: its own category
+  const ACTION_EVID = { 'log-food': { any: ['weight', 'body', 'nutrition'] }, 'ease-deficit': { all: ['weight'] }, 'calorie-check': { all: ['weight', 'nutrition'] }, 'eat-more': { all: ['weight'] }, 'calorie-gap': { all: ['nutrition'] } };
   const actionCat = (id) => ACTION_CAT[id] || (id.startsWith('focus-') ? 'balance' : 'balance');
   const ACTION_ACT = { 'calorie-gap': 'homeFood', 'protein-consistency': 'homeFood', 'log-food': 'homeFood', 'calorie-check': 'homeFood', 'eat-more': 'homeFood', 'log-weight': 'logWeight', 'focus-': 'quickGen', 'upper-lower': 'quickGen', 'push-pull': 'quickGen' };
   const actOf = (id) => ACTION_ACT[id] || (id.startsWith('focus-') ? 'quickGen' : null);
@@ -402,7 +405,7 @@ WT.intel = WT.intel || {};
       const deepCal = nOk && isNum(nm.calOff) && nm.calOff <= T.calDeficitDeep;
       if (protIncons) { id = 'protein-consistency'; conf = minConf(S.confidence, N.confidence); cause = 'Protein is the first thing to check.'; why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
       else if (fastLoss) { id = 'ease-deficit'; conf = minConf(S.confidence, W.confidence); cause = 'The size of the deficit is the likely cause.'; why = `Strength is dipping across lifts while weight is falling ${rateTxt}.`; }
-      else if (deepCal) { id = 'calorie-gap'; conf = minConf(S.confidence, N.confidence); cause = 'Eating well under your calorie target is the likely cause.'; why = `Strength is dipping across lifts while logged calories average ${nm.avgCal}, ${Math.round(Math.abs(nm.calOff) * 100)}% below your ${nm.calTarget} target.`; }
+      else if (deepCal) { id = 'calorie-gap'; conf = minConf(S.confidence, N.confidence); cause = wStable || !wOk ? `Eating under your calorie target may play a part, although ${wStable ? 'with stable weight ' : ''}the target itself or incomplete logging could also explain the gap.` : 'Eating well under your calorie target is a possible cause.'; why = `Strength is dipping across lifts while logged calories average ${nm.avgCal}, ${Math.round(Math.abs(nm.calOff) * 100)}% below your ${nm.calTarget} target.`; }
       else if (!regular) { id = 'consistency'; conf = minConf(S.confidence); cause = 'Fewer logged sessions than planned is the likely cause.'; why = `Strength is dipping with fewer strength sessions logged than your plan of ${sessTxt(planNum(snap))} a week.`; }
       else { id = 'recovery-week'; conf = minConf(S.confidence); cause = 'Recovery is the likely cause.'; why = nOk ? 'Strength is dipping across lifts with regular training while protein and weight show no other cause, which fits accumulated fatigue.' : 'Strength is dipping across lifts with regular training, which fits accumulated fatigue (too little food is logged to rule out nutrition).'; }
       const ev = [S.text].concat(id === 'protein-consistency' ? proteinEv : id === 'ease-deficit' ? [W.text] : id === 'calorie-gap' ? N.evidence.slice(-1) : []);
@@ -436,7 +439,8 @@ WT.intel = WT.intel || {};
     if (mode === 'muscle-gain' && wOk && (wStable || wm.dir === 'down') && sOk && f.strengthDir !== 'up') {
       const conf = minConf(W.confidence, S.confidence);
       find('X8', 2, conf, `Weight is ${wStable ? 'stable' : 'falling'} and strength is ${f.strengthDir === 'down' ? 'dipping' : 'flat'} while your goal is building muscle.`, [W.text, S.text]);
-      cand('X8', 'eat-more', 2, conf, 'Eat a little more: about 200–300 kcal a day.', 'Building muscle usually needs weight rising slowly (0.1–0.5% a week); yours is not.', [W.text, S.text]);
+      if (nOk) cand('X8', 'eat-more', 2, conf, 'Eat a little more: about 200–300 kcal a day.', 'Building muscle usually needs weight rising slowly (0.1–0.5% a week); yours is not.', [W.text, S.text]);
+      else cand('X8', 'log-food', 1, conf, 'Log food on 5 or more days this week.', 'Weight is not rising while you build muscle; a few logged days show whether you are eating enough.', [W.text, S.text].concat(N.need ? [N.need] : []));
     }
     // X9 — training recommendations from Agent 3
     const SEV9 = { 'recovery-week': 2, consistency: 2 };
@@ -446,7 +450,8 @@ WT.intel = WT.intel || {};
       if (!conf) return;
       if (r.id === 'recovery-week' && !(f.recoverySignals >= 1)) return; // RHR may never be the only cause
       if (r.id === 'recovery-week' && f.consistent === false) return; // "lighter week" and "train more often" never together
-      cand('X9', r.id, SEV9[r.id] || 1, conf, r.text, r.why || '', Array.isArray(r.evidence) ? r.evidence.filter((e) => typeof e === 'string') : []);
+      const sev = isNum(r.score) && r.score > 0 ? Math.min(3, Math.max(0.5, r.score / CONF_W[conf])) : SEV9[r.id] || 1;
+      cand('X9', r.id, sev, conf, r.text, r.why || '', Array.isArray(r.evidence) ? r.evidence.filter((e) => typeof e === 'string') : []);
     });
     // X10 — moving against the goal with too little food logged
     const offGoal = (W.status === 'attention' && wOk) || (Bd.status === 'attention' && bOk && (bm.fatUp || bm.waistUp));
@@ -540,9 +545,11 @@ WT.intel = WT.intel || {};
     const resolved = [];
     prevActs.forEach((p) => {
       if (firedIds.has(p.id)) return;
-      // Resolved when the goal changed, or when any category the action depends on has fresh, judgeable data
-      const deps = uniq([p.category || actionCat(p.id)].concat(ACTION_DEPS[p.id] || []));
-      const fresh = !goalSame || deps.some((id) => { const c = cur.categories[id]; return c && OK_CONF(c.confidence) && !c.stale; });
+      // Resolved when the goal changed, or when the action's own evidence is fresh and judgeable (so the rule had
+      // the chance to fire and didn't). Evidence that ran out keeps the action stale instead.
+      const ev = ACTION_EVID[p.id] || { all: [p.category || actionCat(p.id)] };
+      const judge = (id) => { const c = cur.categories[id]; return !!c && OK_CONF(c.confidence) && !c.stale; };
+      const fresh = !goalSame || (ev.any ? ev.any.some(judge) : ev.all.every(judge));
       if (fresh) return void resolved.push(p.id);
       const seen = validDay(p.seen) ? p.seen : prev.day;
       if (daysBetween(seen, day) <= T.staleActionDays) kept.push(Object.assign({}, p, { stale: true, evidence: uniq((p.evidence || []).concat('No new data since this was suggested')) }));
@@ -572,7 +579,7 @@ WT.intel = WT.intel || {};
       if (id === 'protein-consistency' && isNum(nm.valid28)) out.push({ text: `Protein under ${nm.bandLo} g on ${nm.valid28 - nm.hit28} of ${nm.valid28} logged days`, tone: 'attention' }, { text: 'Protein is below target on most logged days', tone: 'attention' });
       if (id === 'ease-deficit' && wm.dir === 'down' && isNum(wm.perWeekPct) && wm.perWeekPct < 0) out.push({ text: `Losing ${pctTxt(wm.perWeekPct)}% of bodyweight a week — ease off a little`, tone: 'attention' }, { text: 'Weight is dropping faster than planned', tone: 'attention' });
       if (id === 'recovery-week') out.push({ text: 'Strength dipping with regular training; recovery first', tone: 'attention' }, { text: 'Strength is dipping; plan a lighter week', tone: 'attention' });
-      if (id === 'calorie-gap' && isNum(nm.calOff)) out.push({ text: `Eating ${Math.round(Math.abs(nm.calOff) * 100)}% under your calorie target as strength dips`, tone: 'attention' }, { text: 'Eating well under your calorie target', tone: 'attention' });
+      if (id === 'calorie-gap' && isNum(nm.calOff)) out.push({ text: `Logged calories ${Math.round(Math.abs(nm.calOff) * 100)}% under target as strength dips`, tone: 'attention' }, { text: 'Logged calories well under your target', tone: 'attention' });
       if (id === 'consistency') out.push({ text: isNum(f.perWeek) ? `${fx(f.perWeek, 1)} strength sessions a week vs ${planTxt(snap)} planned` : 'Fewer strength sessions logged than planned', tone: 'attention' });
       if (id === 'calorie-check') out.push({ text: `Weight steady for 4 weeks at ~${nm.avgCal} kcal a day`, tone: 'attention' }, { text: 'Weight is steady; check your calorie intake', tone: 'attention' });
       if (id === 'eat-more') out.push({ text: 'Weight not rising while building muscle; eat a bit more', tone: 'attention' });
