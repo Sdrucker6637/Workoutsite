@@ -1,4 +1,4 @@
-window.WT = window.WT || {}; WT.intel = WT.intel || {};
+globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
 /* Overall Progress — training analysis (Agent 3). See docs/INTEL_CONTRACT.md.
  *
  *   WT.intel.gatherTraining(now) → training snapshot (plain JSON). The ONLY function here that reads WT.db / the engine.

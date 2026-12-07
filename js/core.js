@@ -220,6 +220,7 @@
     achievements: freshAch(),
     learn: freshLearn(),
     health: { samples: [], sync: {} },
+    intel: freshIntel(),
     createdAt: new Date().toISOString(),
   });
 
@@ -272,6 +273,24 @@
     return out;
   }
   WT.normalizeMeals = normalizeMeals;
+  /* Overall Progress assessments (js/intel-data.js, docs/INTEL_CONTRACT.md). Additive: older data gains an empty one. */
+  function freshIntel() {
+    return { v: 1, last: null, lastSig: null, assessedAt: null, history: [] };
+  }
+  function normalizeIntel(x) {
+    x = x && typeof x === 'object' && !Array.isArray(x) ? x : {};
+    const out = Object.assign(freshIntel(), x);
+    out.v = 1;
+    if (!out.last || typeof out.last !== 'object' || Array.isArray(out.last)) out.last = null;
+    if (!out.lastSig || typeof out.lastSig !== 'object' || Array.isArray(out.lastSig)) out.lastSig = null;
+    if (typeof out.assessedAt !== 'string' || isNaN(Date.parse(out.assessedAt))) out.assessedAt = null;
+    // one entry per day, oldest first, at most 180
+    const byDay = {};
+    arr(out.history).forEach((h) => h && typeof h === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(h.day || '') && (byDay[h.day] = h));
+    out.history = Object.keys(byDay).sort().slice(-180).map((k) => byDay[k]);
+    return out;
+  }
+  WT.normalizeIntel = normalizeIntel;
 
   const V1_GOALS = [
     'Reduce body fat and get leaner and more defined',
@@ -316,6 +335,7 @@
     out.meals = normalizeMeals(out.meals);
     out.achievements = normalizeAch(out.achievements);
     out.learn = normalizeLearn(out.learn);
+    out.intel = normalizeIntel(out.intel);
     // v2 → v3: multi-stage sets (drop / build-up). Existing sets need no change — a set without
     // `stages` is a plain set. Only sanitise staged sets so later code can rely on their shape.
     // v6 → v7: walls, towels and foot anchors became explicit equipment (so "no equipment" really means
@@ -522,10 +542,19 @@
       lIn.notes.forEach((n) => !nids.has(n.id) && lrn.notes.push(n));
       lIn.forgotten.forEach((k) => !lrn.forgotten.includes(k) && lrn.forgotten.push(k));
       Object.entries(lIn.trials).forEach(([k, v]) => (!lrn.trials[k] || new Date(v.at) > new Date(lrn.trials[k].at)) && (lrn.trials[k] = v));
+      // Overall Progress history: union by day, this device's entry wins; the next render re-assesses.
+      const iIn = normalizeIntel(JSON.parse(JSON.stringify(data.intel || {})));
+      const intel = (WT.db.intel = normalizeIntel(WT.db.intel));
+      const days = new Set(intel.history.map((h) => h.day));
+      intel.history = normalizeIntel({ history: intel.history.concat(iIn.history.filter((h) => !days.has(h.day))) }).history;
+      intel.last = null;
+      intel.lastSig = null;
+      if (WT.intel && WT.intel.invalidate) WT.intel.invalidate();
     } else {
       const key = WT.db && WT.db.profile && WT.db.profile.fdcKey;
       WT.db = migrate(data);
       if (key && !WT.db.profile.fdcKey) WT.db.profile.fdcKey = key;
+      if (WT.intel && WT.intel.invalidate) WT.intel.invalidate();
     }
     WT.rebuildExercises();
     if (WT.normalizeSupersets) WT.normalizeSupersets(WT.db);

@@ -31,7 +31,7 @@ These are the lead engineer's decisions, and every implementation agent must fol
 | `tests/intel.test.js`, `tests/intel-ui.test.js` (new) | Agent 5 (QA) | Scenario tests (node) and browser tests |
 | `index.html`, `sw.js`, `tests/offline.test.js`, `tests/run-browser.js`, `README.md`, this file | Lead | Integration |
 
-Script load order is set in `index.html` by the lead. The new scripts go **after `js/biometrics.js` and before `js/media.js`**, in this order: `intel-training.js`, `intel.js`, `intel-data.js`. Then `views-overall.js` goes after `views-health.js`. Every file starts with `window.WT = window.WT || {}; WT.intel = WT.intel || {};`, so the files can define their parts in any order.
+Script load order is set in `index.html` by the lead. The new scripts go **after `js/biometrics.js` and before `js/media.js`**, in this order: `intel-training.js`, `intel.js`, `intel-data.js`. Then `views-overall.js` goes after `views-health.js`. Every file starts with `globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};` (the repo convention: no `window` in node tests), so the files can define their parts in any order.
 
 Do not edit any file you don't own. If you need something in another file, put it in your report.
 
