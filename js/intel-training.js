@@ -17,7 +17,9 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
  *     strength28, runs28, sessions28,   // completed sessions in the last 28 days
  *     weeks: number,                    // weeks behind perWeek: min(4, trackedDays / 7), at least 1
  *     perWeek: number|null,             // strength28 / weeks (null when no session ever)
- *     trackedWeeks: number,             // trackedDays / 7
+ *     (frequency windows end YESTERDAY until a session is logged today — complete days only — then include today)
+ *     trackedWeeks: number,             // tracked days in the window range / 7
+ *     endsToday: bool,                  // whether the frequency windows include today
  *     strength21: number,
  *     buckets: [n, n, n, n],            // strength sessions per rolling 7-day block, oldest → newest (last = last 7 days)
  *     activeWeeks: number,              // buckets with ≥ 1 strength session
@@ -105,14 +107,17 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     const strengthRows = rows.filter((r) => r.kind === 'strength');
 
     /* Frequency */
-    const in28 = rows.filter((r) => within(r, 28));
+    // Frequency counts complete days: until a session is logged today, the windows end yesterday, so a once-a-week
+    // trainer isn't "below plan" every training-day morning (today joins the window once it has a session).
+    const off = ever && rows[rows.length - 1].d === day ? 0 : 1;
+    const in28 = rows.filter((r) => inDays(r.d, 28 + off, off));
     const strength28 = in28.filter((r) => r.kind === 'strength').length;
-    const weeks = Math.max(1, Math.min(4, trackedDays / 7));
-    const buckets = [3, 2, 1, 0].map((k) => strengthRows.filter((r) => inDays(r.d, (k + 1) * 7, k * 7)).length);
+    const weeks = Math.max(1, Math.min(4, (trackedDays - off) / 7));
+    const buckets = [3, 2, 1, 0].map((k) => strengthRows.filter((r) => inDays(r.d, (k + 1) * 7 + off, k * 7 + off)).length);
     const frequency = {
       strength28, runs28: in28.filter((r) => r.kind === 'run').length, sessions28: in28.length,
-      weeks: r2(weeks), perWeek: ever ? r2(strength28 / weeks) : null, trackedWeeks: r2(trackedDays / 7),
-      strength21: strengthRows.filter((r) => within(r, 21)).length,
+      weeks: r2(weeks), perWeek: ever ? r2(strength28 / weeks) : null, trackedWeeks: r2(Math.max(0, trackedDays - off) / 7), endsToday: off === 0,
+      strength21: strengthRows.filter((r) => inDays(r.d, 21 + off, off)).length,
       buckets, activeWeeks: buckets.filter((n) => n > 0).length,
       plan: { strengthPerWeek: goalS, runsPerWeek: goalR },
     };
@@ -341,7 +346,8 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     // A 1-a-week plan followed exactly (3 sessions in 21 days) counts; 4 a week needs 9.
     const trainedEnough = (f.strength21 || 0) >= Math.max(2, Math.floor(0.75 * planS * 3));
     const perWeek = ever ? f.perWeek : null;
-    const consistent = ever && tw >= 3 ? perWeek >= 0.8 * planS : null;
+    // Below plan only by more than max(0.25, 20% of the plan) a week: one session's rounding never flips it for small plans
+    const consistent = ever && tw >= 3 ? perWeek >= planS - Math.max(0.25, 0.2 * planS) : null;
     // "Regular training" only when both the last 3 weeks and the 4-week average agree with the plan
     const regular = trainedEnough && consistent !== false;
     let strengthDir = null;
