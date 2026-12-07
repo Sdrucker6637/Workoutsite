@@ -713,6 +713,86 @@ section('21. Coaching consistency');
   ok(/kg/.test(cats(r7).weight.text) && !/\blb\b/.test(allText(r7)), `S21g: kg users see kg only ("${cats(r7).weight.text}")`);
 }
 
+/* ═════════ 22. Fix-round regressions and probes (phase 7) ═════════ */
+section('22. Fix round: calorie gap, resolution, day windows');
+{
+  // 22a: calorie-gap — action, headline and nutrition category agree
+  reset(['Get stronger']);
+  WT.db.profile.calorieTarget = 2600;
+  weighIns(30, () => ({ w: 185 }), { noise: 0.3 });
+  training(56, (d) => (d > 21 ? 1 : 0.9));
+  food(28, () => 170, { cal: () => 2000 });
+  const r = run();
+  dump('calorie gap', r);
+  invariants(r, 'S22a');
+  const cg = r.actions.find((a) => a.id === 'calorie-gap');
+  ok(cg && /2600 kcal target/.test(cg.text) && cg.act === 'homeFood', `S22a: calorie-gap action names the target (${actionIds(r)}: ${cg && cg.text})`);
+  ok(!r.actions.some((a) => a.id === 'ease-deficit'), 'S22a: no "slow the rate of weight loss" with stable weight');
+  ok(/23% below/.test(cats(r).nutrition.text), `S22a: nutrition card states the calorie gap ("${cats(r).nutrition.text}")`);
+  ok(!(r.headline.tone === 'attention' && /calorie/i.test(r.headline.text)) || cats(r).nutrition.status !== 'positive', `S22a: headline "${r.headline.text}" is not contradicted by a nutrition card marked "Improving" (${cats(r).nutrition.status})`);
+  // 22b: calorie-gap needs ≥ 5 days where every item had calories
+  reset(['Get stronger']);
+  WT.db.profile.calorieTarget = 2600;
+  training(56, (d) => (d > 21 ? 1 : 0.9));
+  for (let i = 1; i <= 20; i++) N.addItems([{ name: 'Label', qty: 1, unit: 'serving', per: { p: 170 } }, { name: 'Snack', qty: 1, unit: 'serving', per: { p: 5, cal: 300 } }], N.addDays(today(), -i));
+  const r2 = run();
+  invariants(r2, 'S22b');
+  ok(!actionIds(r2).includes('calorie-gap'), `S22b: no calorie gap from days with items missing calories (${actionIds(r2)})`);
+  // 22c: an action is not "resolved" just because an unrelated category still has data (weigh-ins stopped)
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 200 - i * 0.45, fat: 25 - i * 0.02, lean: 146 - i * 0.13 }), { noise: 0.2 });
+  training(42, (d) => (d > 21 ? 1 : 0.92));
+  food(28, () => 170);
+  const c1 = run();
+  dump('fast loss', c1);
+  const had = actionIds(c1).includes('ease-deficit');
+  ok(had, `S22c: fixture: fast loss with strength falling → ease-deficit (${actionIds(c1)})`);
+  // Contract: "If a category becomes insufficient, the prior action is not resolved: it is kept with stale evidence".
+  // Weigh-ins stop (weight insufficient, not stale) three days later while strength still has data:
+  if (had) {
+    const prev = clone(c1);
+    const cur = clone(c1);
+    cur.actions = [];
+    cur.categories.weight = Object.assign({}, cur.categories.weight, { status: 'unknown', confidence: 'insufficient', text: '', stale: false });
+    const day3 = N.addDays(c1.day, 3);
+    IN.reconcile(cur, prev, { day: day3, sig: Object.assign({}, c1.sig, { body: 'changed' }) });
+    ok(!cur.resolved.includes('ease-deficit'), `S22c: ease-deficit is not "resolved" when weight data runs out and only strength is fresh (resolved ${cur.resolved}; kept ${cur.actions.map((a) => a.id + (a.stale ? '(stale)' : ''))})`);
+  }
+  // 22d: settings that are not the goal (units) do not resolve unrelated actions
+  reset(['Build muscle']);
+  training(42, () => 1);
+  food(28, (i) => (i % 2 ? 165 : 90));
+  const u1 = run();
+  ok(actionIds(u1).includes('protein-consistency'), 'S22d: fixture: protein action');
+  WT.db.profile.unit = 'kg';
+  const u2 = run();
+  ok(actionIds(u2).includes('protein-consistency') && !u2.resolved.length, `S22d: switching lb → kg keeps the same actions (${actionIds(u2)}; resolved ${u2.resolved})`);
+  // 22e: day-key windows — a once-a-week trainer on the morning of training day is not "behind plan"
+  reset(['Get stronger']);
+  WT.db.profile.strengthPerWeek = 1;
+  training(56, () => 1, { every: 7, until: 7 }); // days 56, 49, … 7: today's session not done yet
+  const w1 = run();
+  dump('1/wk, training day morning', w1);
+  invariants(w1, 'S22e');
+  ok(!actionIds(w1).includes('consistency'), `S22e: weekly trainer not told to "get back to 1 session a week" on training day (perWeek ${IN.gather().training.frequency.perWeek}; ${actionIds(w1)})`);
+  // 22f: a session exactly 28 days ago counts identically at any time of day (day-key windows)
+  reset(['Get stronger']);
+  training(28, () => 1, { every: 28, until: 28 });
+  training(27, () => 1, { every: 27, until: 27 });
+  const g = IN.gather().training.frequency;
+  ok(g.strength28 === 1, `S22f: the 28-day window holds days 0…27 (got ${g.strength28} of the sessions 27 and 28 days ago)`);
+  // 22g: "regular training" wording only when the plan is met
+  reset(['Get stronger']);
+  training(56, (d) => (d > 21 ? 1 : 0.9), { every: 3, until: 8 });
+  training(7, () => 0.9, { every: 2 });
+  const q = run();
+  dump('dip with fewer than planned', q);
+  invariants(q, 'S22g');
+  const facts = IN.assessTraining(IN.gather().training, { goal: q.goal, plan: { strengthPerWeek: 3 }, day: q.day }).facts;
+  if (facts.consistent === false) ok(!/regular(ly)?/.test(allText(q)), `S22g: no "regular training" wording when sessions are below plan (${(allText(q).match(/.*regular.*/) || [''])[0].slice(0, 140)})`);
+  ok(!(actionIds(q).includes('consistency') && actionIds(q).includes('recovery-week')), `S22g: never consistency + lighter week (${actionIds(q)})`);
+}
+
 /* ═════════ Invariant sweep over random data ═════════ */
 section('Invariants over 60 random histories');
 {
