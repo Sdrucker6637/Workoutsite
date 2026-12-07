@@ -10,7 +10,8 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
  *   v: 1, day: 'YYYY-MM-DD',
  *   ever: bool,                         // any completed session ever
  *   firstDay: 'YYYY-MM-DD'|null,        // first completed session ever
- *   trackedDays: number,                // days from firstDay to now (fractional, 0 when none)
+ *   trackedDays: number,                // whole local days from firstDay through today, inclusive (0 when none)
+ *   (Every "last N days" window below is N whole local days ending today, compared by day key — independent of the hour.)
  *   sessions: [{ d, kind:'strength'|'run'|'cardio', sets, planned:number|null, skippedEx, exercises }], // last 90 days, oldest first
  *   frequency: {
  *     strength28, runs28, sessions28,   // completed sessions in the last 28 days
@@ -44,6 +45,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
  *     daysSinceStrength: number|null,
  *   },
  *   rhr: { avg7, baseline, diff, n7 } | null,   // informational only (WT.bio)
+ *   [assess] facts.trainedEnough = strength21 ≥ max(2, floor(0.75 × plan.strengthPerWeek × 3))
  *   lastSessionDay: 'YYYY-MM-DD'|null,
  *   sig: string,
  * }
@@ -78,7 +80,6 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     const day = dayKey(now);
     const p = WT.db.profile || {};
     const goalS = Math.max(1, +p.strengthPerWeek || 3), goalR = +p.runsPerWeek || 0;
-    const tOf = (s) => new Date(s.endedAt || s.startedAt).getTime();
     const doneN = (e) => (e.skipped ? 0 : (e.sets || []).filter((x) => x.done).length);
     const isCardioEx = (ex) => !ex || ex.primary === 'cardio' || WT.trackType(ex) === 'cardio';
     const all = WT.sessions().filter((s) => new Date(s.startedAt).getTime() <= now && s.exercises.some((e) => doneN(e) > 0));
@@ -94,15 +95,20 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     });
     const ever = rows.length > 0;
     const firstDay = ever ? rows[0].d : null;
-    const trackedDays = ever ? Math.max(0, (now - keyMs(firstDay)) / DAY) : 0;
-    const within = (r, days) => r.t > now - days * DAY;
+    // Windows are whole LOCAL days compared by 'YYYY-MM-DD' key ("the last N days" = today and the N-1 before it),
+    // never millisecond offsets from `now`, so a session on a window's edge counts the same at 00:10 and 23:50.
+    const kAgo = (n) => { const c = new Date(sod(now)); c.setDate(c.getDate() - n); return dayKey(c); };
+    const inDays = (k, from, to) => k > kAgo(from) && k <= kAgo(to || 0); // from days ago (exclusive) to `to` days ago (inclusive)
+    const trackedDays = ever ? daysApart(firstDay, day) + 1 : 0; // whole days, today included
+    const within = (r, days) => inDays(r.d, days);
+    const endOfToday = sod(now) + DAY - 1; // for engine helpers that take (hours, now): aligns their window to day edges
     const strengthRows = rows.filter((r) => r.kind === 'strength');
 
     /* Frequency */
     const in28 = rows.filter((r) => within(r, 28));
     const strength28 = in28.filter((r) => r.kind === 'strength').length;
     const weeks = Math.max(1, Math.min(4, trackedDays / 7));
-    const buckets = [3, 2, 1, 0].map((k) => strengthRows.filter((r) => r.t > now - (k + 1) * 7 * DAY && r.t <= now - k * 7 * DAY).length);
+    const buckets = [3, 2, 1, 0].map((k) => strengthRows.filter((r) => inDays(r.d, (k + 1) * 7, k * 7)).length);
     const frequency = {
       strength28, runs28: in28.filter((r) => r.kind === 'run').length, sessions28: in28.length,
       weeks: r2(weeks), perWeek: ever ? r2(strength28 / weeks) : null, trackedWeeks: r2(trackedDays / 7),
@@ -112,7 +118,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     };
 
     /* Muscle balance (28 days; primary 1, secondary 0.5) */
-    const load = WT.muscleLoad(24 * 28, now);
+    const load = WT.muscleLoad(24 * 28, endOfToday);
     const scale = Math.min(28, Math.max(trackedDays, 1)) / 28;
     const lastByGroup = {};
     all.forEach((s) => s.exercises.forEach((e) => {
@@ -133,7 +139,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
       const lastDay = lastByGroup[g] || null;
       groups[g] = { sets: r1(sets), target: r1(target), ratio: target ? r2(sets / target) : null, lastDay, daysSince: lastDay ? daysApart(lastDay, day) : null };
     });
-    const tb = WT.trainingBalance(28, now);
+    const tb = WT.trainingBalance(28, endOfToday);
     const balance = Object.assign({ days: 28, scale: r2(scale), groups }, {
       upper: tb.upper, lower: tb.lower, core: tb.core, push: tb.push, pull: tb.pull, total: tb.total,
       upperShare: r2(tb.upperShare), pushShare: r2(tb.pushShare),
@@ -149,15 +155,13 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     };
 
     /* Strength: 21 days vs the 35 before, like for like (B.strength rules, ≥ 2 sessions in each window) */
-    const recentFrom = now - 21 * DAY, priorFrom = now - 56 * DAY;
     const lifts = [];
     let liftsLogged = 0;
     WT.trackedExercises().forEach(({ ex }) => {
       const tt = WT.trackType(ex);
       if ((tt !== 'weight' && tt !== 'reps') || ex.unit === 'sec' || ex.primary === 'cardio') return;
       const inWin = WT.exerciseHistory(ex.id, null, 'straight').filter((h) => {
-        const t = new Date(h.date).getTime();
-        return t >= priorFrom && t <= now && h.intensity !== 'burnout';
+        return inDays(dayKey(h.date), 56) && h.intensity !== 'burnout';
       });
       if (!inWin.length) return;
       liftsLogged++;
@@ -169,8 +173,8 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
         if (loaded) return Math.max(0, ...full.filter((x) => x.w > 0 && x.r > 0 && x.r <= 12).map((x) => WT.e1rm(x.w, x.r)));
         return Math.max(0, ...full.map((x) => x.r));
       };
-      const recent = lf.entries.filter((h) => new Date(h.date).getTime() >= recentFrom).map(val).filter((v) => v > 0);
-      const prior = lf.entries.filter((h) => new Date(h.date).getTime() < recentFrom).map(val).filter((v) => v > 0);
+      const recent = lf.entries.filter((h) => inDays(dayKey(h.date), 21)).map(val).filter((v) => v > 0);
+      const prior = lf.entries.filter((h) => !inDays(dayKey(h.date), 21)).map(val).filter((v) => v > 0);
       if (recent.length < 2 || prior.length < 2) return;
       const rv = recent.reduce((a, v) => a + v, 0) / recent.length, pv = prior.reduce((a, v) => a + v, 0) / prior.length;
       const pct = (rv - pv) / pv;
@@ -195,21 +199,20 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
       cur.setDate(cur.getDate() - 1);
     }
     const streakLimit = goalS >= 6 ? 6 : goalS >= 5 || goalS + goalR >= 6 ? 5 : 4; // same as WT.suggestNext
-    const setsIn = (from, to) => WT.db.history.filter((s) => { const ts = tOf(s); return ts > now - from * DAY && ts <= now - to * DAY && s.type !== 'cardio'; }).reduce((a, s) => a + ((s.totals && s.totals.sets) || 0), 0);
+    const setsIn = (from, to) => all.filter((s) => inDays(dayKey(s.startedAt), from, to) && s.type !== 'cardio').reduce((a, s) => a + ((s.totals && s.totals.sets) || 0), 0);
     const sets7 = setsIn(7, 0);
-    const priorS = WT.db.history.filter((s) => { const ts = tOf(s); return ts > now - 35 * DAY && ts <= now - 7 * DAY && s.type !== 'cardio'; });
-    const firstStrength = strengthRows.length ? tOf(strengthRows[0].s) : now;
-    const priorWeeks = WT.clamp((now - 7 * DAY - firstStrength) / (7 * DAY), 1, 4);
+    const priorS = all.filter((s) => inDays(dayKey(s.startedAt), 35, 7) && s.type !== 'cardio');
+    const priorWeeks = WT.clamp(((strengthRows.length ? daysApart(strengthRows[0].d, day) + 1 : 0) - 7) / 7, 1, 4);
     const typical = priorS.length >= 3 ? Math.round(setsIn(35, 7) / priorWeeks) : null;
     const spike = typical != null && typical >= 15 && sets7 >= typical * 1.35 && sets7 - typical >= 10;
-    const tr = WT.health && WT.health.training ? WT.health.training(now) : null;
+    const tr = WT.health && WT.health.training ? WT.health.training(endOfToday) : null;
     let rated = 0;
-    if (tr) WT.db.history.forEach((s) => { const ts = tOf(s); if (ts <= now && ts > now - 14 * DAY) s.exercises.forEach((e) => { if (!e.skipped && e.repMin && e.effort && (e.sets || []).some((x) => x.done && !WT.isStagedSet(x) && +x.r > 0)) rated++; }); });
+    if (tr) WT.db.history.forEach((s) => { if (inDays(dayKey(s.endedAt || s.startedAt), 14)) s.exercises.forEach((e) => { if (!e.skipped && e.repMin && e.effort && (e.sets || []).some((x) => x.done && !WT.isStagedSet(x) && +x.r > 0)) rated++; }); });
     const an = WT.trainingAnalysis({ weekly: WT.muscleLoad(24 * 7, now), fatigue: WT.muscleLoad(48, now) });
     // Longest stretch without a session, within the last 28 days (only since tracking began)
     let longestGap28 = null;
     if (ever) {
-      const c = new Date(Math.max(sod(now - 27 * DAY), keyMs(firstDay)));
+      const c = new Date(Math.max(keyMs(kAgo(27)), keyMs(firstDay)));
       let run = 0, gap = 0;
       for (let i = 0; i < 29 && dayKey(c) <= day; i++, c.setDate(c.getDate() + 1)) {
         run = daySet.has(dayKey(c)) ? 0 : run + 1;
@@ -334,7 +337,13 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     /* ── Strength ── */
     let strength;
     const st = t && t.strength;
-    const trainedEnough = (f.strength21 || 0) >= 4;
+    // Enough recent training for a dip to mean something: ≥ 75% of the plan's sessions over the 3 weeks (at least 2).
+    // A 1-a-week plan followed exactly (3 sessions in 21 days) counts; 4 a week needs 9.
+    const trainedEnough = (f.strength21 || 0) >= Math.max(2, Math.floor(0.75 * planS * 3));
+    const perWeek = ever ? f.perWeek : null;
+    const consistent = ever && tw >= 3 ? perWeek >= 0.8 * planS : null;
+    // "Regular training" only when both the last 3 weeks and the 4-week average agree with the plan
+    const regular = trainedEnough && consistent !== false;
     let strengthDir = null;
     if (!ever || !st || (!st.liftsLogged && !s28)) strength = cat('strength', 'Strength', { need: 'Strength trends need the same exercise logged across several weeks.', since: day });
     else if (st.n < 2) {
@@ -355,7 +364,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
         text = `${st.up} of ${st.n} comparable lifts improved over the last 3 weeks (median ${pctS(med)}).`;
       } else if (strengthDir === 'down') {
         status = trainedEnough ? 'attention' : 'neutral';
-        text = trainedEnough ? `${st.down} of ${st.n} comparable lifts dipped over the last 3 weeks while you trained regularly (median ${pctS(med)}).` : `${st.down} of ${st.n} comparable lifts dipped, with ${plural(f.strength21 || 0, 'strength session')} logged in the last 3 weeks.`;
+        text = regular ? `${st.down} of ${st.n} comparable lifts dipped over the last 3 weeks while you trained regularly (median ${pctS(med)}).` : `${st.down} of ${st.n} comparable lifts dipped, with ${plural(f.strength21 || 0, 'strength session')} logged in the last 3 weeks.`;
       } else {
         status = 'on-track';
         text = `Strength is holding: ${st.stable} of ${st.n} comparable lifts within ±3% over the last 3 weeks.`;
@@ -379,7 +388,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
       if (rc.spike) fired.push(`${rc.sets7} strength sets in the last 7 days vs a typical ~${rc.typical}`);
       if (rc.hardShare != null && rc.hardShare >= 0.6) fired.push(`${Math.round(rc.hardShare * 100)}% of rated exercises in 14 days rated hard`);
       if (rc.entries14 >= 4 && rc.missed14 / rc.entries14 >= 0.5) fired.push(`${rc.missed14} of ${rc.entries14} exercises in 14 days fell short of their rep targets`);
-      if (strengthDir === 'down' && trainedEnough) fired.push(`${st.down} of ${st.n} comparable lifts dipped while training regularly`);
+      if (strengthDir === 'down' && regular) fired.push(`${st.down} of ${st.n} comparable lifts dipped while training regularly`);
       signals = fired.length;
       fired.forEach((x) => evidence.push(x));
       if (!rc.spike && rc.typical != null) evidence.push(`${rc.sets7} strength sets in 7 days (typical week ~${rc.typical})`);
@@ -407,19 +416,18 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
         since: day,
       });
       // RHR never counts toward signals, so it can't cause this on its own
-      if (signals >= 2) recs.push({ id: 'recovery-week', text: 'Take a lighter week: fewer sets, same weights.', why: recovery.text, evidence: fired.concat(rhrElevated ? [`Resting HR ${fmt1(rhr.diff)} bpm above baseline (informational)`] : []), score: r2((signals >= 3 ? 3 : 2) * FACTOR[conf]) });
+      // Not alongside "fewer sessions than planned": the two would contradict each other
+      if (signals >= 2 && consistent !== false) recs.push({ id: 'recovery-week', text: 'Take a lighter week: fewer sets, same weights.', why: recovery.text, evidence: fired.concat(rhrElevated ? [`Resting HR ${fmt1(rhr.diff)} bpm above baseline (informational)`] : []), score: r2((signals >= 3 ? 3 : 2) * FACTOR[conf]) });
     }
 
     /* ── Consistency (feeds actions and facts) ── */
-    const perWeek = ever ? f.perWeek : null;
-    const consistent = ever && tw >= 3 ? perWeek >= 0.8 * planS : null;
     if (consistent === false) {
       const conf = tw >= 4 ? 'sufficient' : 'limited';
       const zeroWeeks = (f.buckets || []).filter((n) => n === 0).length;
       recs.push({
         id: 'consistency',
-        text: `Book ${planS} strength sessions on fixed days this week.`,
-        why: `Strength sessions are averaging ${fmt1(perWeek)} a week over the last ${Math.round(Math.min(4, tw))} weeks against a plan of ${planS}.`,
+        text: `Book ${plural(planS, 'strength session')} on fixed days this week.`,
+        why: `Strength sessions are averaging ${fmt1(perWeek)} a week over the last ${plural(Math.round(Math.min(4, tw)), 'week')} against a plan of ${plural(planS, 'strength session')} a week.`,
         evidence: [`${plural(s28, 'strength session')} logged in 28 days`].concat(zeroWeeks ? [`${plural(zeroWeeks, 'week')} of the last 4 with no logged strength session`] : []),
         score: r2((perWeek < 0.5 * planS ? 2 : 1) * FACTOR[conf]),
       });
