@@ -82,7 +82,7 @@ WT.intel = WT.intel || {};
   const toMass = (kg, u) => (u === 'kg' ? kg : kg * KG_LB);
   const mass = (kg, u, dp) => `${fx(toMass(Math.abs(kg), u), dp == null ? 1 : dp)} ${massU(u)}`;
   const len = (cm, u) => (u === 'kg' ? `${fx(Math.abs(cm), 1)} cm` : `${fx(Math.abs(cm) / 2.54, 1)} in`);
-  const pctTxt = (p) => fx(Math.abs(p), Math.abs(p) < 0.1 ? 2 : 1);
+  const pctTxt = (p) => fx(Math.abs(p), Math.abs(p) < 1 ? 2 : 1); // 0.46 %, not "0.5 %" next to a 0.5–1 % band
   const lastOf = (a) => (a && a.length ? a[a.length - 1] : null);
   const inWin = (pts, from, to) => (pts || []).filter((p) => p && validDay(p.k) && p.k >= from && p.k <= to && isNum(p.v));
   const trendOk = (t) => !!t && t.dir && t.dir !== 'insufficient' && isNum(t.change);
@@ -150,7 +150,7 @@ WT.intel = WT.intel || {};
         state = hyst((v) => (v <= F.tooFast ? 'too-fast' : v <= F.fast ? 'fast' : v <= F.ideal ? 'on-pace' : v <= F.slow ? 'gradual' : 'slow'), pct, prevState, T.hysteresis);
         status = state === 'on-pace' || state === 'gradual' ? 'on-track' : state === 'slow' ? 'neutral' : 'attention';
         text = state === 'on-pace' ? `${moved}, within the 0.5–1% a week range for fat loss.`
-          : state === 'gradual' ? `${moved}, a gradual pace for fat loss (0.5–1% a week is typical).`
+          : state === 'gradual' ? `${moved}, a gradual pace for fat loss, a little under the 0.5–1% a week that is typical.`
           : state === 'slow' ? `${moved}, slower than the 0.5–1% a week typical for fat loss.`
           : `${moved}, faster than the 0.5–1% a week usually advised to keep muscle.`;
       }
