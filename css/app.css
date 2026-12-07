@@ -4795,7 +4795,7 @@ button.tech-tag::after,
   margin-top: 2px;
   color: var(--text-3);
 }
-.ov-h {
+.ov-prog .ov-sec {
   margin-top: var(--sp-6);
   font-size: var(--fs-footnote);
   font-weight: 620;

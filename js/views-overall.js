@@ -86,7 +86,7 @@ WT.intel = WT.intel || {};
       if (a.act === 'quickGen' && !opts.genType) return '';
       return `<button type="button" class="btn-link footnote ov-go" data-act="${a.act}"${a.act === 'quickGen' ? ` data-k="${esc(opts.genType)}"` : ''}>${ACT[a.act]}${I('chevR', 13)}</button>`;
     };
-    return `<h4 class="ov-h">Action plan</h4><ol class="ov-plan">${actions
+    return `<h4 class="ov-sec">Action plan</h4><ol class="ov-plan">${actions
       .map((a, i) => `<li><span class="ov-n" aria-hidden="true">${i + 1}</span><div class="ov-rb"><div class="strong">${esc(a.text)}</div>${a.why ? `<p>${esc(a.why)}</p>` : ''}${evidence('', a.evidence)}${link(a)}</div></li>`)
       .join('')}</ol>`;
   }
@@ -97,7 +97,7 @@ WT.intel = WT.intel || {};
       .map(([k, l]) => [l, list(h[k]).slice(0, 2)])
       .filter(([, v]) => v.length)
       .map(([l, v]) => `<div class="ov-hz"><dt>${l}</dt><dd>${v.map(esc).join(' ')}</dd></div>`);
-    return rows.length ? `<h4 class="ov-h">By horizon</h4><dl class="ov-hzs">${rows.join('')}</dl>` : '';
+    return rows.length ? `<h4 class="ov-sec">By horizon</h4><dl class="ov-hzs">${rows.join('')}</dl>` : '';
   }
 
   function render(r, opts) {
