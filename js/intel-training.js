@@ -37,6 +37,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
  *     status: 'improving'|'stable'|'declining'|'insufficient', n, up, down, stable,
  *     lifts: [{ id, name, pct, dir:'up'|'down'|'stable', recent, prior, nRecent, nPrior, loaded, type }],  // sorted by pct
  *     liftsLogged: number,              // strength-trackable exercises logged in the last 56 days (comparable or not)
+ *     unitStep: 'YYYY-MM-DD'|null,      // detected lb↔kg switch: loaded-lift entries before this day are not compared
  *   },
  *   recovery: {
  *     streak, streakLimit, trainedToday,
@@ -164,14 +165,49 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     /* Strength: 21 days vs the 35 before, like for like (B.strength rules, ≥ 2 sessions in each window) */
     const lifts = [];
     let liftsLogged = 0;
+    const series = [];
     WT.trackedExercises().forEach(({ ex }) => {
       const tt = WT.trackType(ex);
       if ((tt !== 'weight' && tt !== 'reps') || ex.unit === 'sec' || ex.primary === 'cardio') return;
       const inWin = WT.exerciseHistory(ex.id, null, 'straight').filter((h) => {
         return inDays(dayKey(h.date), 56) && h.intensity !== 'burnout';
       });
-      if (!inWin.length) return;
+      if (inWin.length) series.push({ ex, inWin });
+    });
+    /* Unit-switch guard. Weights are stored as plain numbers in whatever unit was set when they were logged, and
+     * switching lb ↔ kg converts nothing, so a switch looks like a ±55–120% strength change. A "step" is a loaded
+     * lift whose top weight changes between two consecutive comparable sessions (same set type + technique) by a
+     * ratio within ±8% of 2.2046 or 0.4536. It counts only when corroborated: ≥ 2 lifts step within the same
+     * 7 days, or the step is on the only loaded lift in the window (a single odd jump among steady lifts is not a
+     * unit switch). Entries of loaded lifts before the most recent confirmed step are then left out. */
+    const steps = [];
+    let loadedLifts = 0;
+    series.forEach(({ ex, inWin }) => {
+      if (!inWin.some((h) => h.metrics.topWeight > 0)) return;
+      loadedLifts++;
+      WT.historyGroups(inWin, ex.id).forEach((g) => {
+        for (let i = 1; i < g.entries.length; i++) {
+          const a = g.entries[i - 1].metrics.topWeight, b = g.entries[i].metrics.topWeight;
+          if (!(a > 0 && b > 0)) continue;
+          const q = b / a;
+          if (Math.abs(q / 2.2046 - 1) <= 0.08 || Math.abs(q / 0.4536 - 1) <= 0.08) steps.push({ id: ex.id, d: dayKey(g.entries[i].date) });
+        }
+      });
+    });
+    let unitStep = null;
+    steps.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0)).some((st0) => {
+      const near = steps.filter((x) => Math.abs(daysApart(x.d, st0.d)) <= 6);
+      const ids = new Set(near.map((x) => x.id));
+      if (ids.size >= 2 || (loadedLifts === 1 && ids.size === 1)) {
+        unitStep = near.reduce((m, x) => (x.d > m ? x.d : m), st0.d); // latest step day in the cluster
+        return true;
+      }
+      return false;
+    });
+    series.forEach(({ ex, inWin: all0 }) => {
+      const inWin = unitStep ? all0.filter((h) => !(h.metrics.topWeight > 0) || dayKey(h.date) >= unitStep) : all0;
       liftsLogged++;
+      if (!inWin.length) return;
       const lf = WT.likeForLike(inWin, ex.id);
       if (lf.contextual || lf.type === 'legacy' || lf.type === 'burnout') return;
       const loaded = lf.entries.some((h) => h.metrics.topWeight > 0);
@@ -194,7 +230,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
       else if (up >= 2 && up > down && up / n >= 0.4) status = 'improving';
       else status = 'stable';
     }
-    const strength = { status, n, up, down, stable: n - up - down, lifts: lifts.sort((a, b) => a.pct - b.pct), liftsLogged };
+    const strength = { status, n, up, down, stable: n - up - down, lifts: lifts.sort((a, b) => a.pct - b.pct), liftsLogged, unitStep };
 
     /* Recovery signals */
     const daySet = new Set(rows.map((r) => r.d));
@@ -261,6 +297,8 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
   const fmt1 = (v) => (v == null ? '—' : String(Math.round(v * 10) / 10));
   const pctS = (v) => `${v > 0 ? '+' : ''}${Math.round(v)}%`;
   const FACTOR = { sufficient: 1, limited: 0.6 };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmtDay = (k) => `${MONTHS[+k.slice(5, 7) - 1]} ${+k.slice(8, 10)}`;
   const cat = (id, label, o) => Object.assign({ id, label, status: 'unknown', confidence: 'unavailable', text: '', metrics: {}, evidence: [], need: null, since: null, stale: false }, o);
   const median = (a) => {
     if (!a.length) return null;
@@ -353,12 +391,14 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     // "Regular training" only when both the last 3 weeks and the 4-week average agree with the plan
     const regular = trainedEnough && consistent !== false;
     let strengthDir = null;
+    const unitStep = (st && st.unitStep) || null;
+    const unitNote = unitStep ? `Weights before ${fmtDay(unitStep)} look like they were logged in the other unit (lb/kg), so they aren't compared.` : null;
     if (!ever || !st || (!st.liftsLogged && !s28)) strength = cat('strength', 'Strength', { need: 'Strength trends need the same exercise logged across several weeks.', since: day });
     else if (st.n < 2) {
       strength = cat('strength', 'Strength', {
-        confidence: 'insufficient', metrics: { comparable: st.n, logged: st.liftsLogged },
+        confidence: 'insufficient', metrics: { comparable: st.n, logged: st.liftsLogged, unitStep },
         evidence: [`${plural(st.n, 'lift')} with 2+ comparable sessions in both the last 3 weeks and the 5 before`],
-        need: 'Needs 2+ lifts each logged at least twice in the last 3 weeks and twice in the 5 weeks before, with the same set type.', since: day,
+        need: unitNote ? `${unitNote} Trends return once lifts are logged twice in each window since then.` : 'Needs 2+ lifts each logged at least twice in the last 3 weeks and twice in the 5 weeks before, with the same set type.', since: day,
       });
     } else {
       const conf = st.n >= 3 ? 'sufficient' : 'limited';
@@ -377,7 +417,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
         status = 'on-track';
         text = `Strength is holding: ${st.stable} of ${st.n} comparable lifts within ±3% over the last 3 weeks.`;
       }
-      strength = cat('strength', 'Strength', { status, confidence: conf, text, metrics: { comparable: st.n, up: st.up, down: st.down, stable: st.stable, medianPct: r1(med), lifts: st.lifts }, evidence, need: conf === 'limited' ? 'More lifts repeated with the same set type make this steadier.' : null, since: day });
+      strength = cat('strength', 'Strength', { status, confidence: conf, text, metrics: { comparable: st.n, up: st.up, down: st.down, stable: st.stable, medianPct: r1(med), lifts: st.lifts, unitStep }, evidence: unitNote ? evidence.concat(unitNote) : evidence, need: conf === 'limited' ? 'More lifts repeated with the same set type make this steadier.' : null, since: day });
     }
 
     /* ── Recovery ── */
@@ -451,6 +491,7 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
       trainedEnough,
       neglected,
       recoverySignals: signals,
+      unitStep,                      // 'YYYY-MM-DD' of a detected lb↔kg switch (older loaded-lift entries not compared), or null
       rhrElevated,
       lastSessionDay: (t && t.lastSessionDay) || null,
       newSessionToday: !!(t && t.lastSessionDay && day && t.lastSessionDay === day),

@@ -272,7 +272,8 @@ WT.intel = WT.intel || {};
   }
   /**
    * The assessment for now. Unchanged inputs on the same day → the stored result (no compute, no save).
-   * New data → re-assess (prev = last), stamp assessedAt, upsert today's history entry, save.
+   * New data → re-assess (prev = last), stamp assessedAt, upsert today's history entry (persisted by the save
+   * that the data change itself scheduled — this function never calls WT.save()).
    * A new day without new data → re-assess for the date-dependent parts; assessedAt kept; a history entry only
    * when statuses / actions changed. Never throws.
    */
@@ -306,7 +307,11 @@ WT.intel = WT.intel || {};
         const prevE = s.history.find((h) => h.day === e.day) || s.history[s.history.length - 1];
         if (!sameEntry(prevE, e)) upsert(s, e);
       }
-      WT.save();
+      // No WT.save() here: rendering Home must never write storage on its own. A fresh install would otherwise
+      // write on first paint, and a stale second tab could overwrite newer data just by showing Home. Every data
+      // change already schedules a debounced WT.save() that serializes WT.db when it fires (after this render),
+      // so the new assessment is persisted with it. If it isn't (an immediate flush, or only the day changed),
+      // the next ordinary save carries it, and until then a reload re-assesses from the stored `last` as prev.
       mem = { key, value: res, db: WT.db };
       return res;
     } catch (err) {

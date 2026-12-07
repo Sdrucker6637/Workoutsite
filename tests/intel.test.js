@@ -102,7 +102,8 @@ function dump(label, r) {
   Object.values(r.categories).forEach((c) => console.log(`     ${c.id.padEnd(9)} ${c.status.padEnd(9)} ${c.confidence.padEnd(12)} ${c.text}`));
   r.findings.forEach((f) => console.log(`     finding ${f.rule} s${f.severity} ${f.confidence}: ${f.text}`));
   r.actions.forEach((a) => console.log(`     action ${a.id} (${a.score}${a.stale ? ', stale' : ''}): ${a.text} — ${a.why}`));
-  console.log('     daily:', r.horizons.daily.join(' | '), '\n     weekly:', r.horizons.weekly.join(' | '));
+  console.log('     daily:', r.horizons.daily.join(' | '), '\n     weekly:', r.horizons.weekly.join(' | '), '\n     monthly:', r.horizons.monthly.join(' | '));
+  console.log(`     trajectory [${r.trajectory.status}]: ${r.trajectory.text}\n     alignment [${r.alignment.status}]: ${r.alignment.text}`);
 }
 const CONFS = ['sufficient', 'limited', 'insufficient', 'unavailable'];
 const STATUSES = ['positive', 'on-track', 'neutral', 'attention', 'unknown'];
@@ -135,6 +136,7 @@ function invariants(r, label) {
   ok(!/diagnos|disease|medical condition|obes/i.test(txt), `${label}: no medical claims`);
   ok(r.headline && typeof r.headline.text === 'string' && r.headline.text.length > 0 && r.headline.text.length <= 60, `${label}: headline ≤ 60 chars ("${r.headline && r.headline.text}")`);
   ok(['positive', 'neutral', 'attention'].includes(r.headline.tone), `${label}: headline tone valid`);
+  ok(r.trajectory && /^(On course|Off course|Mixed so far|Not enough)[^]*\.$/.test(r.trajectory.text) && !/: \.|, \.| and \./.test(r.trajectory.text), `${label}: well-formed trajectory ("${r.trajectory && r.trajectory.text}")`);
   ok(JSON.stringify(r) === JSON.stringify(clone(r)), `${label}: result is plain JSON`);
   // Biometrics are information only: never the only cause of an action
   r.actions.forEach((a) => ok(!(a.evidence || []).length || (a.evidence || []).some((e) => !/resting h(eart )?r(ate)?/i.test(e)) || a.stale, `${label}: action ${a.id} has evidence other than resting HR`));
@@ -801,6 +803,58 @@ section('22. Fix round: calorie gap, resolution, day windows');
   const facts = IN.assessTraining(IN.gather().training, { goal: q.goal, plan: { strengthPerWeek: 3 }, day: q.day }).facts;
   if (facts.consistent === false) ok(!/regular(ly)?/.test(allText(q)), `S22g: no "regular training" wording when sessions are below plan (${(allText(q).match(/.*regular.*/) || [''])[0].slice(0, 140)})`);
   ok(!(actionIds(q).includes('consistency') && actionIds(q).includes('recovery-week')), `S22g: never consistency + lighter week (${actionIds(q)})`);
+}
+
+/* ═════════ 23. Pre-merge review: trajectory sentence, eat-more without food data ═════════ */
+section('23. Trajectory agrees with the areas; eat-more needs food data');
+{
+  const trajChecks = (r, label) => {
+    const t = r.trajectory.text, c = cats(r);
+    ok(!/^On course/.test(t) || !(c.strength.status === 'attention' && r.goal.mode === 'strength'), `${label}: "On course for strength" never while strength needs attention ("${t}")`);
+    ok(!(c.body.status === 'attention' && /body composition steady/.test(t)), `${label}: trajectory does not call body composition "steady" while it needs attention (${c.body.text.slice(0, 80)} → "${t}")`);
+    ok(!['too-fast', 'fast'].includes(c.weight.metrics.state) || !/^Off course/.test(t) || /fast|quick/i.test(t), `${label}: "Off course" for losing too fast says why (state ${c.weight.metrics.state}: "${t}")`);
+  };
+  // 23a: strength goal, lifts dipping, weight steady (calorie gap fixture)
+  reset(['Get stronger']);
+  WT.db.profile.calorieTarget = 2600;
+  weighIns(30, () => ({ w: 185 }), { noise: 0.3 });
+  training(56, (d) => (d > 21 ? 1 : 0.9));
+  food(28, () => 170, { cal: () => 2000 });
+  trajChecks(run(), 'S23a');
+  // 23b: lean estimate falling while lifting (body attention)
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 195 - i * 0.25, fat: 25 - i * 0.02, lean: 146 - i * 0.12 }), { noise: 0.2 });
+  training(42, (d) => (d > 21 ? 1 : 0.94));
+  food(28, (i) => (i % 3 === 0 ? 160 : 95));
+  trajChecks(run(), 'S23b');
+  // 23c: losing too fast
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 200 - i * 0.45, fat: 25 - i * 0.02, lean: 146 - i * 0.13 }), { noise: 0.2 });
+  training(42, (d) => (d > 21 ? 1 : 0.92));
+  food(28, () => 170);
+  trajChecks(run(), 'S23c');
+  // 23d: muscle gain, weight flat, strength flat, no food → log food, not "eat more"
+  reset(['Build muscle']);
+  weighIns(30, () => ({ w: 170 }), { noise: 0.3 });
+  training(42, () => 1);
+  const md = run();
+  dump('muscle gain, flat, no food', md);
+  invariants(md, 'S23d');
+  ok(!actionIds(md).includes('eat-more') && actionIds(md).includes('log-food'), `S23d: no food data → "log food", not "eat more" (${actionIds(md)})`);
+  food(28, () => 170);
+  const md2 = run();
+  ok(actionIds(md2).includes('eat-more') && md2.resolved.includes('log-food'), `S23d: with food data → "eat more", log-food resolved (${actionIds(md2)}; resolved ${md2.resolved})`);
+  // 23f: "Over 8 weeks" figures need ~8 weeks of readings (B.trend's change is slope × window, an extrapolation)
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 200 - i * 0.45, fat: 25 - i * 0.05 }), { noise: 0.2 });
+  const e8 = run();
+  const span = IN.gather().body.trends56.weight.span;
+  const m8 = e8.horizons.monthly.concat(cats(e8).body.text).join(' ');
+  const said = m8.match(/Over 8 weeks, weight is down ([\d.]+) lb/);
+  ok(!/8 weeks/.test(m8) || span >= 49, `S23f: no "8 weeks" claim from ${span} days of readings ("${m8.slice(0, 160)}")`);
+  ok(!said || +said[1] <= 0.45 * 30 * 1.15, `S23f: the 8-week loss figure does not exceed what was measured (~13.5 lb in 30 days; said ${said && said[1]} lb)`);
+  // 23e: trajectory sentence is never empty or dangling
+  [md, md2].forEach((r, i) => ok(/^(On course|Off course|Mixed so far|Not enough)[^]*\.$/.test(r.trajectory.text) && !/: \.|, \.|and \./.test(r.trajectory.text), `S23e#${i}: well-formed trajectory ("${r.trajectory.text}")`));
 }
 
 /* ═════════ Invariant sweep over random data ═════════ */
