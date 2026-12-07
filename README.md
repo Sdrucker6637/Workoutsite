@@ -21,7 +21,7 @@ A quiet, precise interface in the spirit of Apple, Linear and Things: generous w
 - There is no separate Train tab: the active-workout screen opens when you start a workout and from Home's **Resume workout** (a dot on the Home tab shows one is in progress). Empty workouts and live run tracking are on Generate.
 
 **Screens**
-- **Home:** one focal panel with the recommendation (a strength type, a run day or a recovery day, with a short reason) and **Record a run**; four shortcuts (Log food, Start workout, Record run, Log weight); today's calories and protein; a 7-day strip with your last run and pace; your latest run; one insight with a three-number summary of the last 30 days; and recent workouts.
+- **Home:** one focal panel with the recommendation (a strength type, a run day or a recovery day, with a short reason) and **Record a run**; directly below it, **Overall progress** (see [Overall progress](#overall-progress-fitness-intelligence)); four shortcuts (Log food, Start workout, Record run, Log weight); today's calories and protein; a 7-day strip with your last run and pace; your latest run; a three-number summary of the last 30 days (plus one insight when Overall progress has too little data to show); and recent workouts.
 - **Generate:**
   - Type chips plus two options (exercise count and duration); everything else sits under *More options*.
   - The plan is a single list. Each row shows the name, muscle, sets × reps, the suggested weight from your history and a subtle intensity marker, with video, swap and more buttons.
@@ -529,6 +529,33 @@ HeartRate|112|count/min|2026-12-04T17:40:00-05:00|Apple Watch
 
 Adjustments only reshape what the existing generator already does — templates, equipment, restrictions, favorites, swaps, locks, supersets and intensity settings all still apply. Turn adaptation off in Settings → Apple Health & adaptive training, or per workout with *Generate without adjustments*. Not medical advice.
 
+## Overall progress (fitness intelligence)
+
+A compact panel on Home, directly below the workout recommendation, that reads all of your logged data together: food, weight, body composition, workouts, muscle balance, strength and recovery signals. It shows a headline, one or two sentences, a status for each of six areas, and the top suggestions. **Details** opens the evidence: overall trajectory, goal alignment, each area with the numbers behind it, an action plan of at most three steps, and short notes for today, this week and this month.
+
+**How it decides.** The rules are fixed and every number comes from your own data. There is no AI model or network call, and it runs on your device. The rules are in `js/intel.js` (`WT.intel.RULES`, `WT.intel.THRESHOLDS`), `js/intel-training.js` and the contract in [`docs/INTEL_CONTRACT.md`](docs/INTEL_CONTRACT.md). Some examples:
+- Weight down and lean mass down with inconsistent protein leads to *hit your protein target*. If strength is holding at the same time, the lean-mass dip is treated as scale variability.
+- Weight stable and body fat or waist down is recognized as **recomposition**, not a plateau.
+- Consistent training with inconsistent protein puts nutrition first.
+- Lifts declining while you train as planned leads to a check of recovery and nutrition. With fewer sessions than planned, it suggests *consistency* and never also *take a lighter week*.
+- A muscle group well below its weekly set target (only once there is enough training history) leads to a focus suggestion for future workouts.
+
+**Areas and what they need:**
+- **Weight:** the 28-day trend uses the same robust trend test as Progress → Body. The pace is judged against your goal as % of bodyweight per week (fat loss 0.5–1 %).
+- **Body composition:** body fat, lean mass and waist. Scale body-fat and lean values are labelled estimates, and a change must beat their noise.
+- **Nutrition:** logged days only. A day with nothing logged is *not logged*, never 0 kcal, and near-empty days are set aside. Calories are judged only if you set a calorie target.
+- **Workout balance:** sessions per week against your plan, sets per muscle group, upper/lower and push/pull.
+- **Strength:** like-for-like lifts over the last 3 weeks against the 5 before, with ±3 % counting as stable. Logged weights don't record their unit, so switching lb ↔ kg in Settings would look like a 55 % drop or a 120 % jump. When several lifts change by about that factor at once (or your only loaded lift does), Overall progress treats it as a unit switch: it compares only the weights after that point and says so. The older strength views in Progress and Body don't have this guard yet.
+- **Recovery:** training streaks, volume spikes, effort ratings and missed rep targets. Forge has no sleep or HRV data, so this is never more than *limited*. Resting heart rate is shown as context only and never triggers a suggestion on its own.
+
+**Confidence.** Each area is *sufficient*, *limited*, *insufficient* or *unavailable*. An area without enough data makes no claims and no suggestions, and the panel says what would help. A day without a logged session is never called a missed workout.
+
+**Your goal.** There is no separate goal setting. Forge reads your existing goals (Settings → profile goals) and uses the first line that clearly names a direction, such as *reduce body fat*, *build*, *strength* or *maintain*. The expanded view shows which line it used. Change your goals and the next assessment adapts.
+
+**When it updates.** The assessment is stored on this device in `intel` inside your data. It is included in backups, and nothing about it changes generated workouts. It is recalculated only when relevant data changes (food, weigh-ins, workouts, heart data, goals or targets). Overall progress never saves just because Home was viewed: a new assessment is saved together with the data change that caused it. "Assessed …" shows when that last happened. On a new day without new data, the earlier conclusions stay, and only the daily notes refresh. Suggestions keep their start date while they still apply, and drop off when your data shows they're resolved. A history of up to 180 daily snapshots is kept.
+
+Tests: `node tests/intel.test.js` (scenarios, invariants, persistence, migration, import, performance; also run with `FORGE_TEST_TIME=00:10` / `23:50`) and `node tests/intel-ui.test.js` (browser).
+
 ## Run locally
 
 ```bash
@@ -572,6 +599,8 @@ node tools/coverage.js [--write]                    # branded nutrition coverage
 node tests/recommend.test.js                        # v6 recommendations: weekly balance, variety, drop/build-up assignment, caps, progression, learning, migration
 node tests/training.test.js                         # Upper / Lower types, automatic exercise count, matched superset sets, 4-week recommendation
                                                     #   simulations (rotation, no Full Body / Cardio bias), reasons tied to data, body data used honestly
+node tests/intel.test.js                            # Overall progress: 6 areas, cross-category rules, confidence, persistence, migration, import, perf
+node tests/intel-ui.test.js                         # Overall progress panel in the browser: placement, expand/collapse, phone layout, reload
 node tests/meals.test.js                            # ingredients, estimates, recipe integrity sweep, nutrition, diets, migration + achievements
 node tests/planner.test.js                          # weekly plan: recipe library integrity, generation + constraints, ingredient reuse, quantity maths,
                                                     #   list consolidation, single-meal regeneration, persistence / migration / import, logging

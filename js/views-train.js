@@ -147,11 +147,14 @@
     // Progress summary: one insight from your own data, plus the last 30 days in three numbers
     const ins = WT.insights ? WT.insights('30d') : { items: [] };
     const top = ins.items.find((x) => x.kind === 'up') || ins.items[0];
-    const insight = top ? `<a class="panel ins-mini ${top.kind}" href="#/progress">${I(top.kind === 'up' ? 'trendUp' : top.kind === 'down' ? 'info' : 'equal', 16)}<span>${esc(top.text)}</span></a>` : '';
+    // The Overall progress panel (js/views-overall.js) sits under the recommendation; when it renders, it already says this.
+    const overall = WT.overallHomeCard ? WT.overallHomeCard({ genType: sugg.type }) : '';
+    const insight = top && !(overall && !overall.includes('ov-empty')) ? `<a class="panel ins-mini ${top.kind}" href="#/progress">${I(top.kind === 'up' ? 'trendUp' : top.kind === 'down' ? 'info' : 'equal', 16)}<span>${esc(top.text)}</span></a>` : '';
 
     return `<div class="page">
       <div class="head"><div class="over">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1 class="large-title">${greet}</h1></div>
       ${hero}
+      ${overall}
       ${shortcuts}
       ${WT.foodHomeSummary ? WT.foodHomeSummary('Today’s nutrition') : ''}
       <section class="section">
