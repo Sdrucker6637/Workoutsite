@@ -8,7 +8,7 @@
  *
  * Intel never changes generated workouts: it reads data and writes only WT.db.intel.
  */
-(typeof window !== 'undefined' ? window : globalThis).WT = (typeof window !== 'undefined' ? window : globalThis).WT || {};
+globalThis.WT = globalThis.WT || {};
 WT.intel = WT.intel || {};
 (function () {
   const I = WT.intel;

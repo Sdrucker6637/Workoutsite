@@ -29,7 +29,7 @@ WT.intel = WT.intel || {};
   // Thresholds (documented in the completion report; tests may read them)
   const T = {
     weightDaysSufficient: 10, weightSpanSufficient: 21,
-    fatLoss: { fast: -1.0, tooFast: -1.25, slow: -0.25 },            // % of bodyweight per week
+    fatLoss: { fast: -1.0, tooFast: -1.25, ideal: -0.5, slow: -0.25 },            // % of bodyweight per week
     gain: { fast: 0.5, slow: 0.1 },
     maintainBand: 0.25, hysteresis: 0.1,
     fatMeaningful28: 1.0, fatMeaningful56: 1.5,                       // % points (BIA day-to-day noise is ±1–2)
@@ -61,6 +61,7 @@ WT.intel = WT.intel || {};
     X10: 'Weight or body moving against the goal with too little food logged → log food to find the cause',
     X11: 'Consistent training, strength rising and fat falling → positive',
     X12: 'Resting heart rate above baseline together with training strain signals → information only',
+    N1: 'Protein target below a common g/kg minimum for the goal → information only (target never changed)',
   };
   I.RULES = RULES;
   const RULE_ORDER = Object.keys(RULES);
@@ -139,9 +140,10 @@ WT.intel = WT.intel || {};
         text = `${moved}, while your goal is fat loss.`;
       } else {
         const F = T.fatLoss;
-        state = hyst((v) => (v <= F.tooFast ? 'too-fast' : v <= F.fast ? 'fast' : v >= F.slow ? 'slow' : 'on-pace'), pct, prevState, T.hysteresis);
-        status = state === 'on-pace' ? 'on-track' : state === 'slow' ? 'neutral' : 'attention';
+        state = hyst((v) => (v <= F.tooFast ? 'too-fast' : v <= F.fast ? 'fast' : v <= F.ideal ? 'on-pace' : v <= F.slow ? 'gradual' : 'slow'), pct, prevState, T.hysteresis);
+        status = state === 'on-pace' || state === 'gradual' ? 'on-track' : state === 'slow' ? 'neutral' : 'attention';
         text = state === 'on-pace' ? `${moved}, within the 0.5–1% a week range for fat loss.`
+          : state === 'gradual' ? `${moved}, a gradual pace for fat loss (0.5–1% a week is typical).`
           : state === 'slow' ? `${moved}, slower than the 0.5–1% a week typical for fat loss.`
           : `${moved}, faster than the 0.5–1% a week usually advised to keep muscle.`;
       }
@@ -207,7 +209,11 @@ WT.intel = WT.intel || {};
     if (trendOk(tf) || trendOk(tf56)) {
       const t = trendOk(tf) && tf.dir !== 'stable' ? tf : fatDown || fatUp ? tf56 : tf || tf56;
       const over = t === tf56 ? '8 weeks' : '4 weeks';
-      if ((fatDown || fatUp) && t && t.dir !== 'stable') parts.push(`body-fat estimate ${t.dir} ${fx(Math.abs(t.change), 1)} points over ${over}`);
+      if ((fatDown || fatUp) && t && t.dir !== 'stable') {
+        parts.push(`body-fat estimate ${t.dir} ${fx(Math.abs(t.change), 1)} points over ${over}`);
+        c.metrics.fatChange = rnd(t.change, 1);
+        c.metrics.fatOver = over;
+      }
       else parts.push('body-fat estimate stable within normal scale variation (±1–2 points)');
     }
     if (trendOk(tl)) parts.push(leanLoss ? `lean-mass estimate down ${mass(tl.change, u)} over 4 weeks` : `lean-mass estimate ${tl.dir === 'stable' ? 'stable' : `${tl.dir} ${mass(tl.change, u)}`}`);
@@ -358,16 +364,16 @@ WT.intel = WT.intel || {};
     // X1 / X1b / X1c — weight down + lean estimate down
     if (wDown && leanLoss) {
       if (strHold) {
-        find('X1b', 1, minConf(W.confidence, leanConf, S.confidence), `Weight and the lean-mass estimate are both falling, but strength is ${f.strengthDir === 'up' ? 'improving' : 'holding'} across ${plural(f.strengthLifts, 'lift')}. Bioimpedance lean estimates move with hydration and glycogen, so this is more likely measurement variability than muscle loss.`, [W.text, Bd.text]);
+        find('X1b', 1, minConf(W.confidence, leanConf, S.confidence), `Weight and the lean-mass estimate are both falling, but strength is ${f.strengthDir === 'up' ? 'improving' : 'holding'} (${plural(f.strengthLifts, 'comparable lift')} tracked). Bioimpedance lean estimates move with hydration and glycogen, so this is more likely measurement variability than muscle loss.`, [W.text, Bd.text]);
       } else if (protIncons) {
         const conf = minConf(W.confidence, leanConf, N.confidence);
         find('X1', 3, conf, 'Weight and the lean-mass estimate are both falling while protein is below target on most logged days. Protein is the first thing to fix to protect muscle.', [W.text, Bd.text].concat(proteinEv));
-        cand('X1', 'protein-consistency', 3, conf, `Reach about ${nm.bandLo} g of protein on most days`, 'Weight and the lean-mass estimate are falling together; consistent protein is the first lever for keeping muscle.', [Bd.text].concat(proteinEv));
+        cand('X1', 'protein-consistency', 3, conf, `Reach about ${nm.bandLo} g of protein on most days.`, 'Weight and the lean-mass estimate are falling together; consistent protein is the first lever for keeping muscle.', [Bd.text].concat(proteinEv));
       } else if (strDown && protCons) {
         const conf = minConf(W.confidence, leanConf, S.confidence, N.confidence);
         find('X1c', 3, conf, 'Weight, the lean-mass estimate and strength are all falling even though protein is on target.', [W.text, Bd.text, S.text]);
-        if (f.consistent === false) cand('X1c', 'consistency', 3, conf, `Get back to ${planTxt(snap)} strength sessions a week`, 'Strength and the lean estimate are falling with fewer logged sessions than planned; regular resistance training is what preserves muscle in a deficit.', [S.text]);
-        else cand('X1c', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little', 'Weight, lean estimate and strength are falling together with protein on target, which points to the size of the deficit.', [W.text, S.text]);
+        if (f.consistent === false) cand('X1c', 'consistency', 3, conf, `Get back to ${planTxt(snap)} strength sessions a week.`, 'Strength and the lean estimate are falling with fewer logged sessions than planned; regular resistance training is what preserves muscle in a deficit.', [S.text]);
+        else cand('X1c', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little.', 'Weight, lean estimate and strength are falling together with protein on target, which points to the size of the deficit.', [W.text, S.text]);
       }
     }
     // X2 — recomposition
@@ -379,49 +385,49 @@ WT.intel = WT.intel || {};
       const conf = minConf(N.confidence, cats.balance.confidence);
       if (conf) {
         find('X3', 2, conf, `Training is consistent (${isNum(f.perWeek) ? `${fx(f.perWeek, 1)} strength sessions a week` : 'on plan'}), but protein is below target on most logged days. Nutrition is the bigger gap right now.`, proteinEv);
-        cand('X3', 'protein-consistency', 2, conf, `Reach about ${nm.bandLo} g of protein on most days`, 'Your training is consistent; protein is the part of the routine that is falling short.', proteinEv);
+        cand('X3', 'protein-consistency', 2, conf, `Reach about ${nm.bandLo} g of protein on most days.`, 'Your training is consistent; protein is the part of the routine that is falling short.', proteinEv);
       }
     }
     // X4 / X4b — strength declining
     if (strDown && f.trainedEnough) {
-      let id, why;
-      const deep = (isNum(wm.perWeekPct) && wDown && wm.perWeekPct <= T.fatLoss.fast) || (isNum(nm.calOff) && nm.calOff <= T.calDeficitDeep);
-      if (protIncons) { id = 'protein-consistency'; why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
-      else if (deep) { id = 'ease-deficit'; why = `Strength is dipping across lifts while ${wDown && wm.perWeekPct <= T.fatLoss.fast ? `weight is falling ${rateTxt}` : `calories are ${Math.round(Math.abs(nm.calOff) * 100)}% below target`}.`; }
-      else { id = 'recovery-week'; why = 'Strength is dipping across lifts with regular training and no clear nutrition cause, which fits accumulated fatigue.'; }
-      const conf = id === 'recovery-week' ? S.confidence : minConf(S.confidence, id === 'protein-consistency' ? N.confidence : nOk && !(wDown && wm.perWeekPct <= T.fatLoss.fast) ? N.confidence : W.confidence);
+      let id, why, conf;
+      const fastLoss = wDown && isNum(wm.perWeekPct) && wm.perWeekPct <= T.fatLoss.fast;
+      const deepCal = nOk && isNum(nm.calOff) && nm.calOff <= T.calDeficitDeep;
+      if (protIncons) { id = 'protein-consistency'; conf = minConf(S.confidence, N.confidence); why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
+      else if (fastLoss || deepCal) { id = 'ease-deficit'; conf = minConf(S.confidence, fastLoss ? W.confidence : N.confidence); why = `Strength is dipping across lifts while ${fastLoss ? `weight is falling ${rateTxt}` : `calories are ${Math.round(Math.abs(nm.calOff) * 100)}% below target`}.`; }
+      else { id = 'recovery-week'; conf = minConf(S.confidence); why = nOk ? 'Strength is dipping across lifts with regular training while protein and weight show no other cause, which fits accumulated fatigue.' : 'Strength is dipping across lifts with regular training, which fits accumulated fatigue (too little food is logged to rule out nutrition).'; }
       const ev = [S.text].concat(id === 'protein-consistency' ? proteinEv : id === 'ease-deficit' ? [W.text] : []);
       if (f.rhrElevated && id === 'recovery-week') ev.push('Resting heart rate is above your baseline (information only)');
-      find('X4', 3, conf, `Strength is declining across ${plural(f.strengthLifts, 'lift')} despite regular training. ${id === 'protein-consistency' ? 'Protein is the first thing to check.' : id === 'ease-deficit' ? 'The size of the deficit is the likely cause.' : 'Recovery is the likely cause.'}`, ev);
-      cand('X4', id, 3, conf, id === 'protein-consistency' ? `Reach about ${nm.bandLo} g of protein on most days` : id === 'ease-deficit' ? 'Slow the rate of weight loss a little' : 'Take a lighter week: fewer hard sets, same exercises', why, ev);
+      find('X4', 3, conf, `Strength is declining across your comparable lifts (${f.strengthLifts} tracked) despite regular training. ${id === 'protein-consistency' ? 'Protein is the first thing to check.' : id === 'ease-deficit' ? 'The size of the deficit is the likely cause.' : 'Recovery is the likely cause.'}`, ev);
+      cand('X4', id, 3, conf, id === 'protein-consistency' ? `Reach about ${nm.bandLo} g of protein on most days.` : id === 'ease-deficit' ? 'Slow the rate of weight loss a little.' : 'Take a lighter week: fewer hard sets, same exercises.', why, ev);
     } else if (strDown && !f.trainedEnough) {
       const conf = S.confidence;
       find('X4b', 2, conf, `Strength has dipped, but fewer strength sessions were logged recently${isNum(f.perWeek) ? ` (${fx(f.perWeek, 1)} a week vs ${planTxt(snap)} planned)` : ''}. That points to less training rather than fatigue.`, [S.text]);
-      cand('X4b', 'consistency', 2, conf, `Get back to ${planTxt(snap)} strength sessions a week`, 'Strength dipped after fewer logged sessions; regular training brings it back.', [S.text]);
+      cand('X4b', 'consistency', 2, conf, `Get back to ${planTxt(snap)} strength sessions a week.`, 'Strength dipped after fewer logged sessions; regular training brings it back.', [S.text]);
     }
     // X5 — fat loss too fast with lean or strength falling
     if (mode === 'fat-loss' && wDown && isNum(wm.perWeekPct) && wm.perWeekPct <= T.fatLoss.fast && (strDown || leanLoss)) {
       const conf = minConf(W.confidence, strDown ? S.confidence : leanConf);
       find('X5', 3, conf, `Weight is falling ${rateTxt} and ${strDown ? 'strength is dipping' : 'the lean-mass estimate is falling'}. A slightly slower rate usually keeps more muscle.`, [W.text, strDown ? S.text : Bd.text]);
-      cand('X5', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little', `Aim for about 0.5–1% of bodyweight a week; you are losing ${rateTxt}.`, [W.text, strDown ? S.text : Bd.text]);
+      cand('X5', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little.', `Aim for about 0.5–1% of bodyweight a week; you are losing ${rateTxt}.`, [W.text, strDown ? S.text : Bd.text]);
     }
     // X6 — fat loss stalled with calories at/above target
     if (mode === 'fat-loss' && wStable && W.confidence === 'sufficient' && !fatOrWaistDown && nOk && isNum(nm.calOff) && nm.calOff >= -0.05) {
       const conf = minConf(W.confidence, N.confidence);
       find('X6', 2, conf, `Weight has been stable for 4 weeks with no drop in body fat or waist, and logged calories average ${nm.avgCal} against your ${nm.calTarget} target.`, [W.text].concat(N.evidence.slice(-1)));
-      cand('X6', 'calorie-check', 2, conf, 'Check portions on your most frequent foods, or lower your calorie target slightly', 'Weight is steady for 4 weeks at your current intake, so that intake is about maintenance.', [W.text].concat(N.evidence.slice(-1)));
+      cand('X6', 'calorie-check', 2, conf, 'Check portions on your most frequent foods, or lower your calorie target slightly.', 'Weight is steady for 4 weeks at your current intake, so that intake is about maintenance.', [W.text].concat(N.evidence.slice(-1)));
     }
     // X7 — fat loss goal but weight and fat rising
     if (mode === 'fat-loss' && wUp && bOk && bm.fatUp) {
       const conf = minConf(W.confidence, Bd.confidence);
       find('X7', 3, conf, 'Weight and the body-fat estimate are both rising while your goal is fat loss.', [W.text, Bd.text]);
-      if (nOk && isNum(nm.calOff)) cand('X7', 'calorie-check', 3, minConf(conf, N.confidence), 'Check portions on your most frequent foods, or lower your calorie target slightly', `Weight and body fat are rising; logged calories average ${nm.avgCal} vs your ${nm.calTarget} target.`, [W.text, Bd.text]);
+      if (nOk && isNum(nm.calOff)) cand('X7', 'calorie-check', 3, minConf(conf, N.confidence), 'Check portions on your most frequent foods, or lower your calorie target slightly.', `Weight and body fat are rising; logged calories average ${nm.avgCal} vs your ${nm.calTarget} target.`, [W.text, Bd.text]);
     }
     // X8 — muscle gain not progressing
     if (mode === 'muscle-gain' && wOk && (wStable || wm.dir === 'down') && sOk && f.strengthDir !== 'up') {
       const conf = minConf(W.confidence, S.confidence);
       find('X8', 2, conf, `Weight is ${wStable ? 'stable' : 'falling'} and strength is ${f.strengthDir === 'down' ? 'dipping' : 'flat'} while your goal is building muscle.`, [W.text, S.text]);
-      cand('X8', 'eat-more', 2, conf, 'Eat a little more: about 200–300 kcal a day', 'Building muscle usually needs weight rising slowly (0.1–0.5% a week); yours is not.', [W.text, S.text]);
+      cand('X8', 'eat-more', 2, conf, 'Eat a little more: about 200–300 kcal a day.', 'Building muscle usually needs weight rising slowly (0.1–0.5% a week); yours is not.', [W.text, S.text]);
     }
     // X9 — training recommendations from Agent 3
     const SEV9 = { 'recovery-week': 2, consistency: 2 };
@@ -437,16 +443,16 @@ WT.intel = WT.intel || {};
     if (offGoal && (mode === 'fat-loss' || mode === 'muscle-gain' || mode === 'maintain') && !nOk) {
       const conf = minConf(wOk ? W.confidence : Bd.confidence);
       find('X10', 1, conf, 'Your body trend is moving away from your goal, and there is too little food logged to tell why.', [W.text || Bd.text]);
-      cand('X10', 'log-food', 1, conf, 'Log food on 5 or more days this week', 'Your body trend is off your goal; a few logged days show whether intake is the cause.', [W.text || Bd.text].concat(N.need ? [N.need] : []));
+      cand('X10', 'log-food', 1, conf, 'Log food on 5 or more days this week.', 'Your body trend is off your goal; a few logged days show whether intake is the cause.', [W.text || Bd.text].concat(N.need ? [N.need] : []));
     }
     // X11 — positive overall
     if (f.consistent === true && sOk && f.strengthDir === 'up' && (fatOrWaistDown || (W.status === 'on-track' && mode === 'fat-loss'))) {
-      find('X11', 1, minConf(S.confidence, fatOrWaistDown ? Bd.confidence : W.confidence), `Training is consistent, strength is improving across ${plural(f.strengthLifts, 'lift')}, and ${fatOrWaistDown ? (bm.fatDown ? 'the body-fat estimate is falling' : 'your waist is shrinking') : 'weight is falling at a steady pace'}. Your current approach appears effective.`, [S.text, fatOrWaistDown ? Bd.text : W.text]);
+      find('X11', 1, minConf(S.confidence, fatOrWaistDown ? Bd.confidence : W.confidence), `Training is consistent, strength is improving, and ${fatOrWaistDown ? (bm.fatDown ? 'the body-fat estimate is falling' : 'your waist is shrinking') : 'weight is falling at a steady pace'}. Your current approach appears effective.`, [S.text, fatOrWaistDown ? Bd.text : W.text]);
     }
     // X12 — resting HR + strain (information only)
-    if (f.rhrElevated && f.recoverySignals >= 1 && snap.bio && snap.bio.rhr && isNum(snap.bio.rhr.diff)) {
-      const r = snap.bio.rhr;
-      find('X12', 1, OK_CONF(cats.recovery.confidence) ? cats.recovery.confidence : 'limited', `Your 7-day average resting heart rate is ${Math.round(r.diff)} bpm above your baseline${isNum(r.avg7) && isNum(r.baseline) ? ` (${Math.round(r.avg7)} vs ${Math.round(r.baseline)} bpm)` : ''}, alongside ${plural(f.recoverySignals, 'training strain signal')}. Information only.`, []);
+    if (f.rhrElevated && f.recoverySignals >= 1) {
+      const r = (snap.bio && snap.bio.rhr) || {};
+      find('X12', 1, OK_CONF(cats.recovery.confidence) ? cats.recovery.confidence : 'limited', `Your 7-day average resting heart rate is ${isNum(r.diff) ? `${Math.round(r.diff)} bpm ` : ''}above your baseline${isNum(r.avg7) && isNum(r.baseline) ? ` (${Math.round(r.avg7)} vs ${Math.round(r.baseline)} bpm)` : ''}, alongside ${plural(f.recoverySignals, 'training strain signal')}. Information only.`, []);
     }
     // Protein target vs bodyweight (information)
     if (nOk && nm.targetLow) {
@@ -540,20 +546,24 @@ WT.intel = WT.intel || {};
       const id = top.id;
       if (id === 'protein-consistency' && isNum(nm.valid28)) out.push({ text: `Protein under ${nm.bandLo} g on ${nm.valid28 - nm.hit28} of ${nm.valid28} logged days`, tone: 'attention' }, { text: 'Protein is below target on most logged days', tone: 'attention' });
       if (id === 'ease-deficit' && isNum(wm.perWeekPct)) out.push({ text: `Losing ${pctTxt(wm.perWeekPct)}% of bodyweight a week — ease off a little`, tone: 'attention' }, { text: 'Weight is dropping faster than planned', tone: 'attention' });
-      if (id === 'recovery-week') out.push({ text: `Strength dipping on ${f.strengthLifts ? `${f.strengthLifts} tracked lifts` : 'several lifts'}; recovery first`, tone: 'attention' }, { text: 'Strength is dipping; plan a lighter week', tone: 'attention' });
+      if (id === 'recovery-week') out.push({ text: 'Strength dipping with regular training; recovery first', tone: 'attention' }, { text: 'Strength is dipping; plan a lighter week', tone: 'attention' });
       if (id === 'consistency') out.push({ text: `${isNum(f.perWeek) ? fx(f.perWeek, 1) : 'Fewer'} strength sessions a week vs ${planTxt(snap)} planned`, tone: 'attention' });
       if (id === 'calorie-check') out.push({ text: `Weight steady for 4 weeks at ~${nm.avgCal} kcal a day`, tone: 'attention' }, { text: 'Weight is steady; check your calorie intake', tone: 'attention' });
       if (id === 'eat-more') out.push({ text: 'Weight not rising while building muscle; eat a bit more', tone: 'attention' });
       out.push({ text: clip(top.text, 60), tone: 'attention' });
     }
-    if (findings.some((x) => x.rule === 'X11')) out.push({ text: `Stronger on ${f.strengthLifts ? `${f.strengthLifts} lifts` : 'your lifts'} while losing fat`, tone: 'positive' }, { text: 'Getting stronger while losing fat', tone: 'positive' });
-    if (findings.some((x) => x.rule === 'X2')) out.push({ text: isNum(bm.fatChange28) && bm.fatDown ? `Body fat down ${fx(Math.abs(bm.fatChange28), 1)} points with steady weight` : 'Waist shrinking with steady weight', tone: 'positive' });
-    if (cats.weight.status === 'on-track' && wm.dir && wm.dir !== 'stable' && isNum(wm.change28)) out.push({ text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks, on pace for ${GOAL_NAME[snap.goal && snap.goal.mode] || 'your goal'}`, tone: 'positive' }, { text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks, on pace`, tone: 'positive' });
-    if (cats.strength.status === 'positive' || f.strengthDir === 'up') out.push({ text: `Strength improving across ${f.strengthLifts ? `${f.strengthLifts} lifts` : 'your lifts'}`, tone: 'positive' });
+    if (findings.some((x) => x.rule === 'X11')) out.push({ text: 'Getting stronger while losing fat', tone: 'positive' });
+    if (findings.some((x) => x.rule === 'X2')) out.push({ text: isNum(bm.fatChange) && bm.fatDown ? `Body-fat estimate down ${fx(Math.abs(bm.fatChange), 1)} points with steady weight` : 'Waist shrinking with steady weight', tone: 'positive' }, { text: 'Body fat falling while weight holds steady', tone: 'positive' });
+    const attW = ['weight', 'body', 'nutrition', 'strength', 'recovery', 'balance'].find((id) => OK_CONF(cats[id].confidence) && cats[id].status === 'attention' && !cats[id].stale);
+    if (attW === 'weight' && isNum(wm.change28)) out.push({ text: `Weight ${wm.dir === 'down' ? 'down' : 'up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks; goal is ${GOAL_NAME[snap.goal && snap.goal.mode] || 'different'}`, tone: 'attention' }, { text: 'Weight is moving away from your goal', tone: 'attention' });
+    else if (attW) out.push({ text: `${CAT_LABEL[attW]} needs attention`, tone: 'attention' });
+    if (cats.weight.status === 'on-track' && wm.dir && wm.dir !== 'stable' && isNum(wm.change28)) {
+      const pace = wm.state === 'on-pace' ? `on pace for ${GOAL_NAME[snap.goal && snap.goal.mode] || 'your goal'}` : wm.state === 'gradual' ? 'a gradual pace' : 'a steady pace';
+      out.push({ text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks, ${pace}`, tone: 'positive' }, { text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks`, tone: 'positive' });
+    }
+    if (OK_CONF(cats.strength.confidence) && f.strengthDir === 'up') out.push({ text: `Strength improving (${plural(f.strengthLifts, 'comparable lift')} tracked)`, tone: 'positive' });
     if (cats.nutrition.status === 'positive' || cats.nutrition.status === 'on-track') out.push({ text: `Protein on target ${nm.hit28} of ${nm.valid28} logged days`, tone: 'positive' });
     if (cats.weight.status === 'on-track' && wm.dir === 'stable') out.push({ text: 'Weight stable over the last 4 weeks', tone: 'neutral' });
-    const att = known.find((id) => cats[id].status === 'attention');
-    if (att) out.push({ text: `${CAT_LABEL[att]} needs attention`, tone: 'attention' });
     if (known.length) out.push({ text: `${plural(known.length, 'area')} assessed; no major changes needed`, tone: 'neutral' });
     out.push({ text: 'Keep logging: trends need about 2 weeks of data', tone: 'neutral' });
     return pickHeadline(out);
@@ -669,8 +679,9 @@ WT.intel = WT.intel || {};
     const known = CAT_IDS.filter((id) => OK_CONF(c[id].confidence));
     const good = known.filter((id) => c[id].status === 'positive' || c[id].status === 'on-track').length;
     const att = known.filter((id) => c[id].status === 'attention').length;
-    const lead = res.findings.find((x) => x.severity >= 2) || res.findings[0];
-    const first = lead ? lead.text : known.length ? c[known.find((id) => c[id].status === 'attention') || known[0]].text : '';
+    const lead = res.findings.find((x) => x.severity >= 2) || res.findings.find((x) => x.rule === 'X11' || x.rule === 'X2' || x.rule === 'X1b');
+    const attId = known.find((id) => c[id].status === 'attention');
+    const first = lead ? lead.text : known.length ? c[attId || known[0]].text : '';
     res.summary = known.length
       ? `${first}${first ? ' ' : ''}${good} of ${plural(known.length, 'assessed area')} on track${att ? `, ${att} need${att === 1 ? 's' : ''} attention` : ''}.`
       : CAT_IDS.some((id) => c[id].confidence === 'insufficient') ? 'There is some data, but not yet enough to judge any area. Each card says what it needs.' : 'Log workouts, food and weight to see how each area is going.';

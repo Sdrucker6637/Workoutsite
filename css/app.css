@@ -4687,6 +4687,7 @@ button.tech-tag::after,
   margin-top: var(--sp-3);
 }
 .ov-goal {
+  margin: 0 0 var(--sp-2);
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--text-3);

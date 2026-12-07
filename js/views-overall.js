@@ -1,9 +1,9 @@
 /* Views: Home → Overall progress panel. Presentation only — the assessment comes from WT.intel.current()
  * (js/intel-data.js, js/intel.js, js/intel-training.js; contract in docs/INTEL_CONTRACT.md).
- * Collapsed: headline, one-sentence summary, one status per category, 2–3 suggestions.
+ * Collapsed: headline, one-sentence summary, one status per category, the top 2 suggestions (all ≤ 3 in the plan).
  * Expanded: trajectory, goal alignment, each category with its evidence, the action plan, horizons and basis.
  * Open/closed survives re-renders via H.keepOpen('overall'). Never throws: any failure renders nothing. */
-window.WT = window.WT || {};
+globalThis.WT = globalThis.WT || {};
 WT.intel = WT.intel || {};
 (function () {
   const WT = globalThis.WT;
@@ -121,7 +121,7 @@ WT.intel = WT.intel || {};
         return `<li class="ov-ind" title="${esc(LABEL[id])}: ${STATUS[st]}">${dot(st)}<span class="ov-il">${SHORT[id]}</span><span class="ov-is ${st}">${BRIEF[st]}</span></li>`;
       })
       .join('');
-    const sugg = actions.length ? `<ol class="ov-next" aria-label="Suggestions">${actions.map((a) => `<li>${esc(a.text)}</li>`).join('')}</ol>` : '';
+    const sugg = actions.length ? `<ol class="ov-next" aria-label="Suggestions">${actions.slice(0, 2).map((a) => `<li>${esc(a.text)}</li>`).join('')}</ol>` : '';
     const { rows, missing } = rowsHtml(r);
 
     return `<details class="panel ov-prog tone-${tone}" ${WT.h.keepOpen('overall')}>
@@ -131,9 +131,10 @@ WT.intel = WT.intel || {};
         ${r.summary ? `<p class="ov-sumtxt">${esc(r.summary)}</p>` : ''}
         <ul class="ov-inds" aria-label="Status by area">${inds}</ul>
         ${sugg}
-        <div class="ov-foot">${goal ? `<span class="ov-goal">${goal}</span>` : '<span></span>'}<span class="ov-more"><span class="o">Details</span><span class="c">Hide details</span>${I('chevD', 14)}</span></div>
+        <div class="ov-foot"><span></span><span class="ov-more"><span class="o">Details</span><span class="c">Hide details</span>${I('chevD', 14)}</span></div>
       </summary>
       <div class="ov-body">
+        ${goal ? `<p class="ov-goal">${goal}</p>` : ''}
         <ul class="ov-rows">${rows.join('')}</ul>
         ${missingHtml(missing, r)}
         ${planHtml(actions, opts)}
