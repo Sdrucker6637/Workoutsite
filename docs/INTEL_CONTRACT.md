@@ -133,10 +133,10 @@ facts: {
   hasTraining: bool,             // any completed session in the last 90 days
   strengthSessions28: number,
   perWeek: number|null,          // strength sessions per tracked week (prorated for new users)
-  consistent: bool|null,         // perWeek ≥ 0.8 × plan.strengthPerWeek with ≥ 3 tracked weeks; null = can't tell
+  consistent: bool|null,         // perWeek ≥ plan − max(0.25, 0.2 × plan) with ≥ 3 tracked weeks (complete days only until today has a session); null = can't tell
   strengthDir: 'up'|'down'|'stable'|null,   // null = insufficient comparable lifts
   strengthLifts: number,         // comparable lifts behind strengthDir
-  trainedEnough: bool,           // enough recent training for a decline to mean anything (≥ 4 strength sessions in 21 days)
+  trainedEnough: bool,           // enough recent training for a decline to mean anything: strength21 ≥ max(2, floor(0.75 × plan × 3))
   neglected: [groupId],          // only when the balance data gate passes; otherwise []
   recoverySignals: number,       // count of recovery strain signals that fired (RHR excluded)
   rhrElevated: bool,             // informational; never the only cause of an action

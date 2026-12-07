@@ -16,8 +16,9 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
  *   frequency: {
  *     strength28, runs28, sessions28,   // completed sessions in the last 28 days
  *     weeks: number,                    // weeks behind perWeek: min(4, trackedDays / 7), at least 1
- *     perWeek: number|null,             // strength28 / weeks (null when no session ever)
- *     (frequency windows end YESTERDAY until a session is logged today — complete days only — then include today)
+ *     perWeek: number|null,             // strength sessions in the 28 complete-day window / weeks (null when no session ever)
+ *     (strength28 / runs28 / sessions28 cover today and the 27 days before. perWeek, buckets and strength21 use windows that
+ *      end YESTERDAY until a session is logged today — complete days only — then include today)
  *     trackedWeeks: number,             // tracked days in the window range / 7
  *     endsToday: bool,                  // whether the frequency windows include today
  *     strength21: number,
@@ -110,13 +111,14 @@ globalThis.WT = globalThis.WT || {}; WT.intel = WT.intel || {};
     // Frequency counts complete days: until a session is logged today, the windows end yesterday, so a once-a-week
     // trainer isn't "below plan" every training-day morning (today joins the window once it has a session).
     const off = ever && rows[rows.length - 1].d === day ? 0 : 1;
-    const in28 = rows.filter((r) => inDays(r.d, 28 + off, off));
+    const in28 = rows.filter((r) => inDays(r.d, 28)); // counts: today and the 27 days before
     const strength28 = in28.filter((r) => r.kind === 'strength').length;
+    const strengthWin = strengthRows.filter((r) => inDays(r.d, 28 + off, off)).length; // pace: 28 complete days
     const weeks = Math.max(1, Math.min(4, (trackedDays - off) / 7));
     const buckets = [3, 2, 1, 0].map((k) => strengthRows.filter((r) => inDays(r.d, (k + 1) * 7 + off, k * 7 + off)).length);
     const frequency = {
       strength28, runs28: in28.filter((r) => r.kind === 'run').length, sessions28: in28.length,
-      weeks: r2(weeks), perWeek: ever ? r2(strength28 / weeks) : null, trackedWeeks: r2(Math.max(0, trackedDays - off) / 7), endsToday: off === 0,
+      weeks: r2(weeks), perWeek: ever ? r2(strengthWin / weeks) : null, trackedWeeks: r2(Math.max(0, trackedDays - off) / 7), endsToday: off === 0,
       strength21: strengthRows.filter((r) => inDays(r.d, 21 + off, off)).length,
       buckets, activeWeeks: buckets.filter((n) => n > 0).length,
       plan: { strengthPerWeek: goalS, runsPerWeek: goalR },
