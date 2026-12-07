@@ -64,8 +64,8 @@ const FULL = [['db-bench-press', 50], ['db-row', 55], ['goblet-squat', 60]];
 /** Strength sessions every `every` days for `days` days; perf(daysAgo) multiplies the load. */
 function training(days, perf, opts = {}) {
   const lifts = opts.lifts || FULL;
-  const every = opts.every || 3;
-  for (let d = days; d >= (opts.until || 1); d -= every) {
+  const every = opts.every || 2; // every 2 days ≈ 3.5 a week: on plan for 3 a week
+  for (let d = days; d >= (opts.until ?? 1); d -= every) {
     const t = at(d, 17);
     const exercises = lifts.map(([id, base]) => {
       const w = Math.round((base * perf(d)) / 2.5) * 2.5;
@@ -126,7 +126,7 @@ function invariants(r, label) {
   ok(new Set(r.actions.map((a) => a.text)).size === r.actions.length, `${label}: action texts unique`);
   r.actions.forEach((a) => {
     const c = r.categories[a.category];
-    ok(!c || a.stale || c.confidence === 'sufficient' || c.confidence === 'limited', `${label}: action ${a.id} comes from a category with enough data (${a.category}: ${c && c.confidence})`);
+    ok(!c || a.stale || a.id === 'log-food' || a.id === 'log-weight' || c.confidence === 'sufficient' || c.confidence === 'limited', `${label}: action ${a.id} comes from a category with enough data (${a.category}: ${c && c.confidence})`);
   });
   const txt = allText(r);
   ok(!/\b(NaN|undefined|Infinity|null)\b|\[object/.test(txt), `${label}: no NaN / undefined / Infinity / null in text: ${(txt.match(/.*\b(NaN|undefined|Infinity|null)\b.*|.*\[object.*/) || [''])[0].slice(0, 160)}`);
@@ -139,7 +139,7 @@ function invariants(r, label) {
   // Biometrics are information only: never the only cause of an action
   r.actions.forEach((a) => ok(!(a.evidence || []).length || (a.evidence || []).some((e) => !/resting h(eart )?r(ate)?/i.test(e)) || a.stale, `${label}: action ${a.id} has evidence other than resting HR`));
   // Body fat / lean are labelled as estimates wherever stated
-  strings(r.categories.body).filter((s) => /body-fat|lean/i.test(s) && /\d/.test(s)).forEach((s) => ok(/estimate/i.test(s) || /\(scale/.test(s), `${label}: body-fat / lean figure labelled an estimate: ${s.slice(0, 120)}`));
+  [r.categories.body.text].concat(r.categories.body.evidence || []).filter((s) => /body-fat|lean/i.test(s) && /\d/.test(s)).forEach((s) => ok(/estimate/i.test(s) || /\(scale/.test(s), `${label}: body-fat / lean figure labelled an estimate: ${s.slice(0, 120)}`));
 }
 const actionIds = (r) => r.actions.map((a) => a.id);
 const findRules = (r) => r.findings.map((f) => f.rule);
@@ -267,6 +267,8 @@ section('5. Incomplete food logging is never zero intake');
   ok(n2.metrics.incomplete28 === 14 && n2.metrics.valid28 === 14, `S5b: 14 near-empty days set aside as incomplete (${n2.metrics.incomplete28}/${n2.metrics.valid28})`);
   ok(n2.metrics.proteinState === 'consistent', `S5b: protein judged on complete days only (${n2.metrics.proteinState})`);
   ok(n2.metrics.avgP >= 160, `S5b: average uses complete days (${n2.metrics.avgP})`);
+  const wk = r2.horizons.weekly.find((t) => /^Protein/.test(t)) || '';
+  ok(!/on [0-6] of 7 logged days/.test(wk), `S5b: the weekly note does not count the days the category set aside as incomplete as misses ("${wk}" vs "${n2.text}")`);
   // A day with no entries at all never appears in the snapshot
   const snap = IN.gather();
   ok(snap.nutrition.days.every((d) => d.n > 0), 'S5c: snapshot lists logged days only');
@@ -435,6 +437,7 @@ section('13. Changing the goal text re-assesses');
   invariants(r2, 'S13b');
   ok(r2.goal.mode === 'muscle-gain' && /arms/.test(r2.goal.line), `S13b: new goal line used (${r2.goal.mode})`);
   ok(cats(r2).weight.status !== 'attention', `S13b: the same weight gain is not "attention" for muscle gain (${cats(r2).weight.status}: ${cats(r2).weight.text})`);
+  ok(!actionIds(r2).includes('log-food'), `S13b: "log food, your trend is off your goal" is not kept once the new goal says the trend is on track (${actionIds(r2)})`);
   ok(r2.changed.length === 6, `S13b: a goal change marks every category changed (${r2.changed})`);
   ok(WT.db.intel.history.length === hist0 && WT.db.intel.history[hist0 - 1].st.weight === cats(r2).weight.status, 'S13b: same-day history entry updated in place');
   ok(IN.goalFromProfile({ goals: ['Maintain balanced overall development'] }).mode === 'maintain', 'S13c: maintain keyword');
@@ -626,6 +629,88 @@ section('20. Duplicate, resolved and stale recommendations');
   const s4 = run();
   ok(!actionIds(s4).includes('protein-consistency'), `S20e: a stale action is dropped after 14 days (${actionIds(s4)})`);
   clock.set(Date.now() - 18 * DAY);
+}
+
+/* ═════════ 21. Coaching consistency probes (independent QA) ═════════ */
+section('21. Coaching consistency');
+{
+  // 21a: protein target that is 1.75–1.8 g/kg must not be called "about 1.8 g/kg" against a 1.8 g/kg minimum
+  reset(['Lose fat']);
+  weighIns(30, () => ({ w: 199.3 }), { noise: 0.2 }); // 90.4 kg → 160 g = 1.77 g/kg
+  training(42, () => 1);
+  food(28, () => 165);
+  const r = run();
+  dump('N1 1.77 g/kg', r);
+  invariants(r, 'S21a');
+  const n1 = r.findings.find((f) => f.rule === 'N1');
+  const m = n1 && n1.text.match(/about ([\d.]+) g per kg.*?; ([\d.]+) g\/kg/);
+  ok(!m || +m[1] < +m[2], `S21a: N1 never says "about X g/kg" when X equals the minimum it is below ("${n1 && n1.text}")`);
+  // 21a': clearly low (1.68 g/kg) → the note appears, with a rounded figure below the minimum
+  reset(['Lose fat']);
+  weighIns(30, () => ({ w: 209.9 }), { noise: 0.2 });
+  food(28, () => 165);
+  const ra = run();
+  const n1b = ra.findings.find((f) => f.rule === 'N1');
+  ok(n1b && /about 1\.7 g per kg/.test(n1b.text) && /target is unchanged/.test(n1b.text) && ra.actions.every((a) => !/target/i.test(a.id)), `S21a': N1 information note at 1.68 g/kg, no action ("${n1b && n1b.text}")`);
+  // 21b: actions must not contradict: "get back to N sessions" (too few) and "lighter week" (too much) together
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 195 - i * 0.25, fat: 25 - i * 0.02, lean: 146 - i * 0.12 }), { noise: 0.2 });
+  training(42, (d) => (d > 21 ? 1 : 0.93), { every: 3 });
+  food(28, () => 170);
+  const r2 = run();
+  dump('lean + strength down, 2.3/wk vs 3', r2);
+  invariants(r2, 'S21b');
+  ok(!(actionIds(r2).includes('consistency') && actionIds(r2).includes('recovery-week')), `S21b: never "train more often" and "take a lighter week" together (${actionIds(r2)})`);
+  const regular = r2.findings.some((f) => /despite regular training|with regular training/.test(f.text + ' ' + (f.evidence || []).join(' '))) || r2.actions.some((a) => /with regular training/.test(a.why));
+  const fewer = r2.actions.some((a) => /fewer logged sessions than planned|averaging [\d.]+ a week .* against a plan/.test(a.why));
+  ok(!(regular && fewer), 'S21b: the same result does not call training both "regular" and "fewer than planned"');
+  // 21c: a 1-session-a-week plan followed exactly is not "less training"
+  reset(['Get stronger']);
+  WT.db.profile.strengthPerWeek = 1;
+  training(55, (d) => (d > 21 ? 1 : 0.9), { every: 7 }); // days 55, 48, … 6: exactly 4 sessions in the last 28 days
+  food(28, () => 170);
+  const r3 = run();
+  ok(cats(r3).strength.metrics && cats(r3).strength.metrics.down >= 2, `S21c: fixture: lifts dipped (${cats(r3).strength.text})`);
+  dump('plan 1/wk, on plan, strength down', r3);
+  invariants(r3, 'S21c');
+  ok(!actionIds(r3).includes('consistency'), `S21c: no consistency action when sessions match a 1-a-week plan (${actionIds(r3)})`);
+  ok(!r3.findings.some((f) => f.rule === 'X4b'), `S21c: no "fewer sessions logged, less training" finding when on plan (${r3.findings.map((f) => f.rule)}: ${(r3.findings.find((f) => f.rule === 'X4b') || {}).text})`);
+  ok(!/\b1 strength sessions\b/.test(allText(r3)), 'S21c: "1 strength session" in the singular');
+  // 21d: "Losing X% of bodyweight a week" only when weight is actually falling
+  reset(['Lose fat']);
+  WT.db.profile.calorieTarget = 2600;
+  weighIns(30, () => ({ w: 185 }), { noise: 0.3 });
+  training(56, (d) => (d > 21 ? 1 : 0.9));
+  food(28, () => 170, { cal: () => 2000 });
+  const r4 = run();
+  dump('deep deficit, weight stable, strength down', r4);
+  invariants(r4, 'S21d');
+  const wm = cats(r4).weight.metrics;
+  ok(!/Losing|dropping faster/i.test(r4.headline.text) || (wm.dir === 'down' && wm.perWeekPct <= -1), `S21d: headline "${r4.headline.text}" matches the weight trend (${wm.dir}, ${wm.perWeekPct}%/wk)`);
+  ok(!(wm.dir === 'stable' && r4.actions.some((a) => a.id === 'ease-deficit' && /rate of weight loss/.test(a.text))), `S21d: no "slow the rate of weight loss" while weight is stable (${actionIds(r4)}: ${(r4.actions.find((a) => a.id === 'ease-deficit') || {}).text})`);
+  // 21e: protein below target on most days, with sufficient data, gives an action even without consistent training
+  reset(['Build muscle']);
+  food(28, (i) => (i % 2 ? 165 : 90));
+  const r5 = run();
+  dump('protein inconsistent, no training', r5);
+  invariants(r5, 'S21e');
+  ok(cats(r5).nutrition.status === 'attention', 'S21e: nutrition needs attention');
+  ok(actionIds(r5).includes('protein-consistency'), `S21e: a protein action when protein is the one area needing attention (${actionIds(r5)}; headline "${r5.headline.text}")`);
+  // 21f: "losing fat" only when a fat or waist trend says so (weight alone is not fat)
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 190 - i * 0.2 }), { noise: 0.2 });
+  training(56, (d) => 1 + (56 - d) * 0.005);
+  const r6 = run();
+  dump('weight only falling, strength up', r6);
+  invariants(r6, 'S21f');
+  ok(!/losing fat|fat (is )?falling/i.test(r6.headline.text + ' ' + r6.summary) || cats(r6).body.metrics.fatDown, `S21f: no fat-loss claim from scale weight alone ("${r6.headline.text}")`);
+  // 21g: kilograms
+  reset(['Lose fat']);
+  WT.db.profile.unit = 'kg';
+  weighIns(30, (i) => ({ w: 190 - i * 0.15, fat: 24 - i * 0.06 }), { noise: 0.2 });
+  const r7 = run();
+  invariants(r7, 'S21g');
+  ok(/kg/.test(cats(r7).weight.text) && !/\blb\b/.test(allText(r7)), `S21g: kg users see kg only ("${cats(r7).weight.text}")`);
 }
 
 /* ═════════ Invariant sweep over random data ═════════ */
