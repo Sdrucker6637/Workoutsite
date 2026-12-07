@@ -634,10 +634,11 @@ WT.intel = WT.intel || {};
       weekly.push(`7-day average weight ${mass(a, u)} vs ${mass(b, u)} the week before (weekly averages move with water and food; the 4-week trend matters more).`);
     }
     if (isNum(tr.facts.perWeek)) weekly.push(`About ${fx(tr.facts.perWeek, 1)} strength sessions logged per week vs ${planTxt(snap)} planned.`.replace(/^About 1\.0 strength sessions/, 'About 1 strength session'));
-    // Monthly: category conclusions + findings live here
-    ['weight', 'body', 'nutrition', 'strength'].forEach((id) => { if (OK_CONF(cats[id].confidence) && cats[id].text) monthly.push(cats[id].text); });
+    // Monthly: the longer view only. The 4-week conclusions are already on each area (no repeats here).
     const t56 = snap.body && snap.body.trends56 && snap.body.trends56.weight;
-    if (trendOk(t56) && t56.dir !== 'stable') monthly.push(`Over 8 weeks, weight is ${t56.dir} ${mass(t56.change, u)}.`);
+    if (trendOk(t56)) monthly.push(t56.dir === 'stable' ? 'Over 8 weeks, weight has held steady.' : `Over 8 weeks, weight is ${t56.dir} ${mass(t56.change, u)}.`);
+    const f56 = snap.body && snap.body.trends56 && snap.body.trends56.fat;
+    if (trendOk(f56) && f56.dir !== 'stable' && isNum(f56.change)) monthly.push(`Over 8 weeks, the body-fat estimate is ${f56.dir} ${fx(Math.abs(f56.change), 1)} points.`);
     return { daily, weekly, monthly: uniq(monthly) };
   }
 
@@ -650,10 +651,23 @@ WT.intel = WT.intel || {};
     const pos = known.find((c) => c.status === 'positive' || c.status === 'on-track');
     // Recomposition-tolerant: fat-loss primary with muscle-gain secondary, stable weight and fat/waist down
     const recomp = mode === 'fat-loss' && W.metrics.dir === 'stable' && (B.metrics.fatDown || B.metrics.waistDown);
-    if (att) return { status: 'attention', text: att.text };
-    if (recomp) return { status: 'on-track', text: `${W.text} ${B.text}`.trim() };
-    if (pos) return { status: 'on-track', text: pos.text };
-    return { status: 'neutral', text: known.map((c) => c.text).join(' ') };
+    // One synthesized sentence (the per-area sentences are shown below it, so they aren't repeated here).
+    const parts = [];
+    if (OK_CONF(W.confidence)) parts.push(W.metrics.dir === 'down' ? 'lighter' : W.metrics.dir === 'up' ? 'heavier' : 'weight steady');
+    if (OK_CONF(B.confidence)) {
+      if (B.metrics.fatDown) parts.push('body-fat estimate falling');
+      else if (B.metrics.fatUp) parts.push('body-fat estimate rising');
+      else if (B.metrics.waistDown) parts.push('waist shrinking');
+      else if (B.metrics.waistUp) parts.push('waist growing');
+      else parts.push('body composition steady');
+    }
+    const S = cats.strength;
+    if (S && OK_CONF(S.confidence)) parts.push(S.status === 'positive' ? 'lifts improving' : S.status === 'attention' ? 'lifts dipping' : 'lifts holding');
+    const goal = GOAL_NAME[mode] || 'your goal';
+    const list = parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+    const status = att ? 'attention' : recomp || pos ? 'on-track' : 'neutral';
+    const lead = status === 'attention' ? `Off course for ${goal}` : status === 'on-track' ? `On course for ${goal}` : 'Mixed so far';
+    return { status, text: `${lead}: ${list}${recomp ? ', which looks like recomposition' : ''}.` };
   }
 
   function alignment(snap, cats) {
