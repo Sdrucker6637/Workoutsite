@@ -1,0 +1,679 @@
+/* Overall Progress — fitness intelligence (pure). See docs/INTEL_CONTRACT.md.
+ *
+ * WT.intel.assess(snap, prev) turns a plain-JSON snapshot (built by WT.intel.gather in js/intel-data.js) into the
+ * Overall Progress assessment: six categories (weight, body and nutrition here; balance, strength and recovery from
+ * WT.intel.assessTraining in js/intel-training.js), cross-category findings, at most three ranked actions, a
+ * headline, daily / weekly / monthly notes and what data is missing.
+ *
+ * Rules of the house:
+ *   - Pure and deterministic: reads only `snap` and `prev`. No WT.db, no clock, no WT.* data functions.
+ *   - Missing data is never zero. Days without food entries are "not logged"; days without a session are never "missed".
+ *   - Confidence: sufficient | limited | insufficient | unavailable. The last two make no claims and no actions.
+ *   - Scale body-fat and lean values are labelled as scale estimates. Resting heart rate is evidence only.
+ *   - Intel never changes generated workouts.
+ */
+globalThis.WT = globalThis.WT || {};
+WT.intel = WT.intel || {};
+(function () {
+  const WT = globalThis.WT;
+  const I = WT.intel;
+
+  /* ═════════════════════ CONSTANTS ═════════════════════ */
+  const KG_LB = 2.20462;
+  const CONF_W = { sufficient: 1, limited: 0.6 };
+  const OK_CONF = (c) => c === 'sufficient' || c === 'limited';
+  const CAT_IDS = ['weight', 'body', 'nutrition', 'balance', 'strength', 'recovery'];
+  const CAT_LABEL = { weight: 'Weight', body: 'Body composition', nutrition: 'Nutrition', balance: 'Workout balance', strength: 'Strength', recovery: 'Recovery' };
+  const CAT_SIG = { weight: 'body', body: 'body', nutrition: 'nutrition', balance: 'training', strength: 'training', recovery: 'training' };
+  const GOAL_NAME = { 'fat-loss': 'fat loss', 'muscle-gain': 'muscle gain', strength: 'strength', maintain: 'maintenance', general: 'general fitness' };
+  // Thresholds (documented in the completion report; tests may read them)
+  const T = {
+    weightDaysSufficient: 10, weightSpanSufficient: 21,
+    fatLoss: { fast: -1.0, tooFast: -1.25, slow: -0.25 },            // % of bodyweight per week
+    gain: { fast: 0.5, slow: 0.1 },
+    maintainBand: 0.25, hysteresis: 0.1,
+    fatMeaningful28: 1.0, fatMeaningful56: 1.5,                       // % points (BIA day-to-day noise is ±1–2)
+    leanLossKg: 1.0, leanLossPct: 0.015,
+    fatDaysSufficient: 10,
+    nutSufficient: 18, nutLimited: 5,                                 // valid logged days of the last 28
+    proteinConsistent: 0.7, proteinInconsistent: 0.6,
+    incompleteShare: 0.4,                                             // a day with < 2 entries and < 40% of the protein target
+    calOff: 0.12, calDaysMin: 5, calDeficitDeep: -0.15,
+    proteinFloor: { 'fat-loss': 1.8, default: 1.6 },                  // g per kg bodyweight (information only)
+    staleActionDays: 14, staleCategoryDays: 14,
+  };
+  I.THRESHOLDS = T;
+
+  /** Rule id → what it checks. Order is the tie-break order for actions with equal scores. */
+  const RULES = {
+    X1: 'Weight and lean-mass estimate both falling while protein is inconsistent → protein first',
+    X1b: 'Weight and lean-mass estimate falling while strength holds → likely bioimpedance variability, no action',
+    X1c: 'Weight and lean-mass estimate falling, strength falling, protein consistent → check deficit or consistency',
+    X2: 'Weight stable while body fat or waist falls → recomposition, not a plateau',
+    X3: 'Training consistent but protein inconsistent → prioritise nutrition',
+    X4: 'Strength declining across lifts with regular training → check protein, deficit, then recovery',
+    X4b: 'Strength declining after fewer logged sessions → consistency, not fatigue',
+    X5: 'Fat-loss goal and weight falling faster than 1% a week with strength or lean estimate falling → ease the deficit',
+    X6: 'Fat-loss goal, weight stable for 4 weeks, no fat/waist change, calories at or above target → check calorie target',
+    X7: 'Fat-loss goal but weight and body fat rising → check calories (or log food)',
+    X8: 'Muscle-gain goal, weight not rising, strength not rising → eat a little more',
+    X9: 'Training balance recommendations (lagging muscle groups, upper/lower, push/pull, consistency, recovery)',
+    X10: 'Weight or body moving against the goal with too little food logged → log food to find the cause',
+    X11: 'Consistent training, strength rising and fat falling → positive',
+    X12: 'Resting heart rate above baseline together with training strain signals → information only',
+  };
+  I.RULES = RULES;
+  const RULE_ORDER = Object.keys(RULES);
+
+  /* ═════════════════════ PURE HELPERS ═════════════════════ */
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+  const dayMs = (k) => { const [y, m, d] = String(k).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const addDays = (k, n) => { const x = new Date(dayMs(k) + n * 864e5); return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`; };
+  const daysBetween = (a, b) => Math.round((dayMs(b) - dayMs(a)) / 864e5);
+  const validDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(String(k || ''));
+  const rnd = (v, dp) => { const f = 10 ** (dp || 0); const r = Math.round(v * f) / f; return r === 0 ? 0 : r; };
+  const fx = (v, dp) => { const r = rnd(v, dp); return dp ? r.toFixed(dp) : String(r); };
+  const plural = (n, w, pl) => `${n} ${n === 1 ? w : pl || w + 's'}`;
+  const uniq = (a) => [...new Set(a.filter((x) => x != null && x !== ''))];
+  const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+  const massU = (u) => (u === 'kg' ? 'kg' : 'lb');
+  const toMass = (kg, u) => (u === 'kg' ? kg : kg * KG_LB);
+  const mass = (kg, u, dp) => `${fx(toMass(Math.abs(kg), u), dp == null ? 1 : dp)} ${massU(u)}`;
+  const len = (cm, u) => (u === 'kg' ? `${fx(Math.abs(cm), 1)} cm` : `${fx(Math.abs(cm) / 2.54, 1)} in`);
+  const pctTxt = (p) => fx(Math.abs(p), Math.abs(p) < 0.1 ? 2 : 1);
+  const lastOf = (a) => (a && a.length ? a[a.length - 1] : null);
+  const inWin = (pts, from, to) => (pts || []).filter((p) => p && validDay(p.k) && p.k >= from && p.k <= to && isNum(p.v));
+  const trendOk = (t) => !!t && t.dir && t.dir !== 'insufficient' && isNum(t.change);
+  const clip = (s, n) => { s = String(s); if (s.length <= n) return s; const c = s.slice(0, n - 1); return c.slice(0, Math.max(c.lastIndexOf(' '), n - 12)).replace(/[\s,;:—–-]+$/, '') + '…'; };
+
+  function blank(id) {
+    return { id, label: CAT_LABEL[id], status: 'unknown', confidence: 'unavailable', text: '', metrics: {}, evidence: [], need: null, since: null, stale: false };
+  }
+  function unknownCat(c, confidence, need, evidence) {
+    return Object.assign(c, { status: 'unknown', confidence, text: '', need, evidence: evidence || c.evidence || [] });
+  }
+  /** State at `v`; if it differs from prevState, stay in prevState when a value within ±margin would give it. */
+  function hyst(fn, v, prevState, margin) {
+    const s = fn(v);
+    if (!prevState || s === prevState) return s;
+    return fn(v - margin) === prevState || fn(v + margin) === prevState ? prevState : s;
+  }
+
+  /* ═════════════════════ WEIGHT ═════════════════════ */
+  function weightCat(snap, prevCat) {
+    const c = blank('weight');
+    const body = snap.body || {};
+    const u = snap.unit;
+    const pts = body.weight || [];
+    const ever = !!(body.ever && body.ever.weight) || pts.length > 0;
+    if (!ever) return unknownCat(c, 'unavailable', 'Log your weight (or sync a smart scale) on at least 6 days across 2 weeks.');
+    const day = snap.day;
+    const win = inWin(pts, addDays(day, -27), day);
+    const span = win.length > 1 ? daysBetween(win[0].k, lastOf(win).k) : 0;
+    const t = (body.trends || {}).weight;
+    const ref = isNum(body.latestKg) ? body.latestKg : lastOf(win) ? lastOf(win).v : lastOf(pts) ? lastOf(pts).v : null;
+    c.metrics = { latest: ref != null ? rnd(toMass(ref, u), 1) : null, unit: massU(u), days28: win.length, span28: span, change28: null, perWeekPct: null, dir: null, state: null };
+    c.evidence = [`${plural(win.length, 'weigh-in day')} over ${plural(span, 'day')} in the last 4 weeks`];
+    if (!trendOk(t) || !isNum(t.perWeek) || !(ref > 0)) {
+      return unknownCat(c, 'insufficient', `Weigh in on at least 6 days across 2 weeks (${plural(win.length, 'day')} in the last 4 weeks so far).`);
+    }
+    c.confidence = win.length >= T.weightDaysSufficient && span >= T.weightSpanSufficient ? 'sufficient' : 'limited';
+    if (c.confidence === 'limited') c.need = `Weighing in on 10+ days spread over 3 weeks makes the trend firmer.`;
+    const pct = (t.perWeek / ref) * 100;
+    const mode = (snap.goal && snap.goal.mode) || 'general';
+    c.metrics.change28 = rnd(toMass(t.change, u), 1);
+    c.metrics.perWeekPct = rnd(pct, 2);
+    c.metrics.dir = t.dir;
+    const prevState = prevCat && prevCat.metrics && prevCat.metrics.goalMode === mode ? prevCat.metrics.state : null;
+    const moved = `Weight is ${t.dir === 'down' ? 'down' : 'up'} ${mass(t.change, u)} over 4 weeks (about ${pctTxt(pct)}% of bodyweight a week)`;
+    const noise = isNum(t.noise) && t.noise > 0 ? `; day-to-day swings of about ±${mass(t.noise * 1.5, u)} are normal` : '';
+    const stableTxt = `Weight is stable over 4 weeks (${plural(t.n || win.length, 'weigh-in day')}${noise}).`;
+    let state, status, text;
+    if (t.dir === 'stable') {
+      state = 'stable';
+      status = mode === 'maintain' || mode === 'strength' || mode === 'general' ? 'on-track' : 'neutral';
+      text = stableTxt;
+    } else if (mode === 'fat-loss') {
+      if (t.dir === 'up') {
+        state = 'off-goal'; status = 'attention';
+        text = `${moved}, while your goal is fat loss.`;
+      } else {
+        const F = T.fatLoss;
+        state = hyst((v) => (v <= F.tooFast ? 'too-fast' : v <= F.fast ? 'fast' : v >= F.slow ? 'slow' : 'on-pace'), pct, prevState, T.hysteresis);
+        status = state === 'on-pace' ? 'on-track' : state === 'slow' ? 'neutral' : 'attention';
+        text = state === 'on-pace' ? `${moved}, within the 0.5–1% a week range for fat loss.`
+          : state === 'slow' ? `${moved}, slower than the 0.5–1% a week typical for fat loss.`
+          : `${moved}, faster than the 0.5–1% a week usually advised to keep muscle.`;
+      }
+    } else if (mode === 'muscle-gain') {
+      if (t.dir === 'down') {
+        state = 'losing'; status = 'attention';
+        text = `${moved}, while your goal is building muscle.`;
+      } else {
+        state = hyst((v) => (v > T.gain.fast ? 'gaining-fast' : v >= T.gain.slow ? 'on-pace' : 'slow'), pct, prevState, T.hysteresis);
+        status = state === 'on-pace' ? 'on-track' : state === 'gaining-fast' ? 'attention' : 'neutral';
+        text = state === 'on-pace' ? `${moved}, a steady rate for building muscle (0.1–0.5% a week).`
+          : state === 'gaining-fast' ? `${moved}, faster than the 0.1–0.5% a week that mostly adds muscle.`
+          : `${moved}, a slow rate for building muscle.`;
+      }
+    } else {
+      state = hyst((v) => (Math.abs(v) <= T.maintainBand ? 'gradual' : 'moving'), pct, prevState, T.hysteresis);
+      status = state === 'gradual' ? 'on-track' : mode === 'maintain' ? 'attention' : 'neutral';
+      text = `${moved}.`;
+    }
+    c.metrics.state = state;
+    c.metrics.goalMode = mode;
+    c.status = status;
+    c.text = text;
+    return c;
+  }
+
+  /* ═════════════════════ BODY COMPOSITION ═════════════════════ */
+  function bodyCat(snap) {
+    const c = blank('body');
+    const body = snap.body || {};
+    const u = snap.unit;
+    const ever = body.ever || {};
+    const has = (k) => !!ever[k] || (body[k] || []).length > 0;
+    if (!has('fat') && !has('lean') && !has('waist')) return unknownCat(c, 'unavailable', 'Body-fat readings from a smart scale, or a waist measurement every week or two.');
+    const day = snap.day;
+    const tr = body.trends || {}, t56 = body.trends56 || {};
+    const fatDays = inWin(body.fat, addDays(day, -27), day).length;
+    const waistDays = inWin(body.waist, addDays(day, -27), day).length;
+    const tf = tr.fat, tl = tr.lean, tw = tr.waist, tf56 = t56.fat;
+    const fatDown = (trendOk(tf) && tf.dir === 'down' && Math.abs(tf.change) >= T.fatMeaningful28) || (trendOk(tf56) && tf56.dir === 'down' && Math.abs(tf56.change) >= T.fatMeaningful56);
+    const fatUp = (trendOk(tf) && tf.dir === 'up' && Math.abs(tf.change) >= T.fatMeaningful28) || (trendOk(tf56) && tf56.dir === 'up' && Math.abs(tf56.change) >= T.fatMeaningful56);
+    const leanLatest = lastOf(body.lean) ? lastOf(body.lean).v : null;
+    const leanLoss = trendOk(tl) && tl.dir === 'down' && -tl.change >= T.leanLossKg && leanLatest > 0 && -tl.change / leanLatest >= T.leanLossPct;
+    const waistDown = trendOk(tw) && tw.dir === 'down';
+    const waistUp = trendOk(tw) && tw.dir === 'up';
+    c.metrics = {
+      fatDays28: fatDays, waistDays28: waistDays,
+      fatChange28: trendOk(tf) ? rnd(tf.change, 1) : null, fatDir: trendOk(tf) ? tf.dir : null,
+      leanChange28: trendOk(tl) ? rnd(toMass(tl.change, u), 1) : null, leanDir: trendOk(tl) ? tl.dir : null,
+      waistDir: trendOk(tw) ? tw.dir : null, fatDown, fatUp, leanLoss, waistDown, waistUp, leanDerived: !!body.leanDerived,
+    };
+    if (fatDays) c.evidence.push(`${plural(fatDays, 'body-fat reading day')} in the last 4 weeks (scale estimate)`);
+    if (waistDays) c.evidence.push(`${plural(waistDays, 'waist measurement')} in the last 4 weeks`);
+    if (body.leanDerived && trendOk(tl)) c.evidence.push('Lean mass calculated from weight × (1 − body fat %), so it is an estimate too');
+    if (!trendOk(tf) && !trendOk(tw) && !trendOk(tf56)) {
+      return unknownCat(c, 'insufficient', `Body-fat or waist readings on at least 6 days across 2 weeks (${plural(fatDays, 'body-fat day')}${waistDays ? `, ${plural(waistDays, 'waist day')}` : ''} in the last 4 weeks so far).`);
+    }
+    c.confidence = fatDays >= T.fatDaysSufficient || (trendOk(tw) && waistDays >= 6) ? 'sufficient' : 'limited';
+    if (c.confidence === 'limited') c.need = 'Body-fat readings on 10+ days a month (or regular waist measurements) firm this up.';
+    c.metrics.leanConfidence = body.leanDerived ? 'limited' : c.confidence;
+    const mode = (snap.goal && snap.goal.mode) || 'general';
+    const parts = [];
+    if (trendOk(tf) || trendOk(tf56)) {
+      const t = trendOk(tf) && tf.dir !== 'stable' ? tf : fatDown || fatUp ? tf56 : tf || tf56;
+      const over = t === tf56 ? '8 weeks' : '4 weeks';
+      if ((fatDown || fatUp) && t && t.dir !== 'stable') parts.push(`body-fat estimate ${t.dir} ${fx(Math.abs(t.change), 1)} points over ${over}`);
+      else parts.push('body-fat estimate stable within normal scale variation (±1–2 points)');
+    }
+    if (trendOk(tl)) parts.push(leanLoss ? `lean-mass estimate down ${mass(tl.change, u)} over 4 weeks` : `lean-mass estimate ${tl.dir === 'stable' ? 'stable' : `${tl.dir} ${mass(tl.change, u)}`}`);
+    if (trendOk(tw)) parts.push(`waist ${tw.dir === 'stable' ? 'stable' : `${tw.dir} ${len(tw.change, u)} over 4 weeks`}`);
+    const sentence = parts.length ? parts.join('; ') : '';
+    const scaleNote = trendOk(tf) || trendOk(tl) ? ' (scale estimates)' : '';
+    c.text = sentence ? sentence.charAt(0).toUpperCase() + sentence.slice(1) + scaleNote + '.' : '';
+    if (leanLoss) {
+      c.status = 'attention';
+      c.text += ' A falling lean estimate is possible muscle loss, not proof of it.';
+    } else if (fatDown || waistDown) c.status = mode === 'fat-loss' ? 'positive' : 'on-track';
+    else if (fatUp || waistUp) c.status = mode === 'fat-loss' || mode === 'maintain' ? 'attention' : 'neutral';
+    else c.status = mode === 'maintain' || mode === 'general' ? 'on-track' : 'neutral';
+    return c;
+  }
+
+  /* ═════════════════════ NUTRITION ═════════════════════ */
+  function nutritionCat(snap, prevCat) {
+    const c = blank('nutrition');
+    const nut = snap.nutrition || {};
+    const tg = snap.targets || {};
+    const target = isNum(tg.p) && tg.p > 0 ? tg.p : 150;
+    const days = (nut.days || []).filter((d) => d && validDay(d.date) && d.n > 0 && d.date < snap.day);
+    if (!nut.everLogged && !days.length) return unknownCat(c, 'unavailable', 'Log food on at least 5 days to see protein and calorie patterns.');
+    const lo = Math.round((target * 0.9) / 5) * 5;
+    const from28 = addDays(snap.day, -28);
+    const in28 = days.filter((d) => d.date >= from28);
+    const incomplete = in28.filter((d) => d.n < 2 && (+d.p || 0) < target * T.incompleteShare);
+    const valid = in28.filter((d) => !incomplete.includes(d));
+    const hits = valid.filter((d) => (+d.p || 0) >= lo).length;
+    const avgP = avg(valid.map((d) => +d.p || 0));
+    c.metrics = { target, bandLo: lo, logged28: in28.length, valid28: valid.length, incomplete28: incomplete.length, hit28: hits, share: valid.length ? rnd(hits / valid.length, 2) : null, avgP: avgP != null ? Math.round(avgP) : null, proteinState: null, gPerKg: null, calTarget: isNum(tg.cal) && tg.cal > 0 ? tg.cal : null, avgCal: null, calDays: 0, calOff: null };
+    c.evidence.push(`${plural(in28.length, 'logged day')} of the last 28${incomplete.length ? ` (${plural(incomplete.length, 'day')} with very little logged left out as possibly incomplete)` : ''}`);
+    if (valid.length < T.nutLimited) {
+      return unknownCat(c, 'insufficient', `Log food on at least 5 days in 4 weeks (${plural(valid.length, 'complete day')} so far). Days you don’t log are left out, not counted as zero.`);
+    }
+    c.confidence = valid.length >= T.nutSufficient ? 'sufficient' : 'limited';
+    if (c.confidence === 'limited') c.need = `Logging food on 18+ days of 4 weeks makes nutrition patterns reliable (${valid.length} so far).`;
+    const share = hits / valid.length;
+    const prevState = prevCat && prevCat.metrics ? prevCat.metrics.proteinState : null;
+    let st = share >= T.proteinConsistent ? 'consistent' : share < T.proteinInconsistent && avgP < target * 0.9 ? 'inconsistent' : 'mixed';
+    if (st === 'mixed' && prevState === 'consistent' && share >= T.proteinInconsistent) st = 'consistent';
+    if (st === 'mixed' && prevState === 'inconsistent' && share < T.proteinConsistent && avgP < target * 0.9) st = 'inconsistent';
+    c.metrics.proteinState = st;
+    c.evidence.push(`Protein ≥ ${lo} g on ${hits} of ${valid.length} logged days; average ${Math.round(avgP)} g vs ${target} g target`);
+    let text = `Protein reached ${lo} g or more on ${hits} of ${valid.length} logged days (average ${Math.round(avgP)} g vs your ${target} g target).`;
+    c.status = st === 'consistent' ? (share >= 0.85 ? 'positive' : 'on-track') : st === 'inconsistent' ? 'attention' : 'neutral';
+    // Protein target vs bodyweight (information only; the user's target is never changed)
+    const kg = snap.body && isNum(snap.body.latestKg) ? snap.body.latestKg : null;
+    const mode = (snap.goal && snap.goal.mode) || 'general';
+    if (kg > 0) {
+      const gkg = target / kg;
+      c.metrics.gPerKg = rnd(gkg, 2);
+      const floor = T.proteinFloor[mode] || T.proteinFloor.default;
+      if (gkg < floor) c.metrics.targetLow = { gPerKg: rnd(gkg, 1), floor, suggest: Math.round((floor * kg) / 5) * 5 };
+    }
+    // Calories: only against a set target, only on days where every item had calories
+    if (c.metrics.calTarget) {
+      const cd = valid.filter((d) => !(d.missing > 0) && isNum(d.cal) && d.cal > 0);
+      c.metrics.calDays = cd.length;
+      if (cd.length >= T.calDaysMin) {
+        const a = avg(cd.map((d) => d.cal));
+        const off = (a - c.metrics.calTarget) / c.metrics.calTarget;
+        c.metrics.avgCal = Math.round(a / 10) * 10;
+        c.metrics.calOff = rnd(off, 3);
+        c.evidence.push(`Calories averaged ${c.metrics.avgCal} on ${cd.length} fully logged days vs ${c.metrics.calTarget} target`);
+        if (Math.abs(off) >= T.calOff) text += ` Calories averaged about ${c.metrics.avgCal}, ${Math.round(Math.abs(off) * 100)}% ${off > 0 ? 'above' : 'below'} your ${c.metrics.calTarget} target.`;
+      }
+    }
+    c.text = text;
+    return c;
+  }
+
+  /* ═════════════════════ TRAINING (Agent 3) ═════════════════════ */
+  const NO_FACTS = { hasTraining: false, strengthSessions28: 0, perWeek: null, consistent: null, strengthDir: null, strengthLifts: 0, trainedEnough: false, neglected: [], recoverySignals: 0, rhrElevated: false, lastSessionDay: null, newSessionToday: false };
+  function trainingCats(snap) {
+    const out = { balance: blank('balance'), strength: blank('strength'), recovery: blank('recovery'), facts: Object.assign({}, NO_FACTS), recommendations: [] };
+    const need = 'Log workouts in Forge to see training balance, strength and recovery.';
+    ['balance', 'strength', 'recovery'].forEach((k) => unknownCat(out[k], 'unavailable', need));
+    if (typeof I.assessTraining !== 'function' || !snap.training) return out;
+    let r;
+    try {
+      r = I.assessTraining(snap.training, { goal: snap.goal, plan: snap.plan, now: snap.now, day: snap.day });
+    } catch (e) {
+      return out;
+    }
+    if (!r || typeof r !== 'object') return out;
+    ['balance', 'strength', 'recovery'].forEach((k) => {
+      const x = r[k];
+      if (!x || typeof x !== 'object') return;
+      const c = Object.assign(blank(k), x, { id: k, label: x.label || CAT_LABEL[k] });
+      if (!['sufficient', 'limited', 'insufficient', 'unavailable'].includes(c.confidence)) c.confidence = 'unavailable';
+      if (!OK_CONF(c.confidence)) Object.assign(c, { status: 'unknown', text: '' });
+      c.evidence = Array.isArray(c.evidence) ? c.evidence.filter((e) => typeof e === 'string') : [];
+      c.metrics = c.metrics && typeof c.metrics === 'object' ? c.metrics : {};
+      c.stale = false;
+      out[k] = c;
+    });
+    if (r.facts && typeof r.facts === 'object') {
+      Object.keys(NO_FACTS).forEach((k) => { if (r.facts[k] !== undefined) out.facts[k] = r.facts[k]; });
+      if (!Array.isArray(out.facts.neglected)) out.facts.neglected = [];
+    }
+    out.recommendations = Array.isArray(r.recommendations) ? r.recommendations.filter((x) => x && typeof x.id === 'string' && x.text) : [];
+    return out;
+  }
+
+  /* ═════════════════════ CROSS-CATEGORY RULES ═════════════════════ */
+  const ACTION_CAT = { 'protein-consistency': 'nutrition', 'ease-deficit': 'weight', 'calorie-check': 'nutrition', 'eat-more': 'nutrition', 'log-food': 'nutrition', 'recovery-week': 'recovery', consistency: 'balance', 'upper-lower': 'balance', 'push-pull': 'balance' };
+  const actionCat = (id) => ACTION_CAT[id] || (id.startsWith('focus-') ? 'balance' : 'balance');
+  const ACTION_ACT = { 'protein-consistency': 'homeFood', 'log-food': 'homeFood', 'calorie-check': 'homeFood', 'eat-more': 'homeFood', 'log-weight': 'logWeight', 'focus-': 'quickGen', 'upper-lower': 'quickGen', 'push-pull': 'quickGen' };
+  const actOf = (id) => ACTION_ACT[id] || (id.startsWith('focus-') ? 'quickGen' : null);
+  function relevance(id, mode) {
+    const hi = {
+      'protein-consistency': ['fat-loss', 'muscle-gain'], 'ease-deficit': ['fat-loss'], 'calorie-check': ['fat-loss', 'muscle-gain'],
+      'eat-more': ['muscle-gain'], 'recovery-week': ['strength'], consistency: ['strength', 'muscle-gain'], 'log-food': ['fat-loss', 'muscle-gain'],
+    };
+    const lo = { 'eat-more': ['fat-loss', 'maintain'], 'ease-deficit': ['muscle-gain'] };
+    if (id.startsWith('focus-')) return mode === 'muscle-gain' ? 1.5 : 1;
+    if ((hi[id] || []).includes(mode)) return 1.5;
+    if ((lo[id] || []).includes(mode)) return 0.5;
+    return 1;
+  }
+  const minConf = (...cs) => (cs.some((c) => !OK_CONF(c)) ? null : cs.includes('limited') ? 'limited' : 'sufficient');
+
+  function crossRules(snap, cats, tr) {
+    const mode = (snap.goal && snap.goal.mode) || 'general';
+    const secondary = (snap.goal && snap.goal.secondary) || [];
+    const f = tr.facts;
+    const W = cats.weight, Bd = cats.body, N = cats.nutrition, S = cats.strength;
+    const wm = W.metrics || {}, bm = Bd.metrics || {}, nm = N.metrics || {};
+    const findings = [];
+    const cands = [];
+    const find = (rule, sev, conf, text, evidence) => findings.push({ id: `f-${rule.toLowerCase()}`, rule, severity: sev, confidence: conf, text, evidence: uniq(evidence || []) });
+    const cand = (rule, id, sev, conf, text, why, evidence) => cands.push({ rule, id, sev, conf, text, why, evidence: uniq(evidence || []) });
+    const wOk = OK_CONF(W.confidence), bOk = OK_CONF(Bd.confidence), nOk = OK_CONF(N.confidence), sOk = OK_CONF(S.confidence) && f.strengthDir != null;
+    const wDown = wOk && wm.dir === 'down', wUp = wOk && wm.dir === 'up', wStable = wOk && wm.dir === 'stable';
+    const leanLoss = bOk && bm.leanLoss;
+    const leanConf = bm.leanConfidence || Bd.confidence;
+    const protIncons = nOk && nm.proteinState === 'inconsistent';
+    const protCons = nOk && nm.proteinState === 'consistent';
+    const fatOrWaistDown = bOk && (bm.fatDown || bm.waistDown);
+    const strDown = sOk && f.strengthDir === 'down';
+    const strHold = sOk && (f.strengthDir === 'up' || f.strengthDir === 'stable');
+    const proteinEv = nOk ? N.evidence.slice(-1) : [];
+    const u = snap.unit;
+    const rateTxt = isNum(wm.perWeekPct) ? `about ${pctTxt(wm.perWeekPct)}% of bodyweight a week` : '';
+
+    // X1 / X1b / X1c — weight down + lean estimate down
+    if (wDown && leanLoss) {
+      if (strHold) {
+        find('X1b', 1, minConf(W.confidence, leanConf, S.confidence), `Weight and the lean-mass estimate are both falling, but strength is ${f.strengthDir === 'up' ? 'improving' : 'holding'} across ${plural(f.strengthLifts, 'lift')}. Bioimpedance lean estimates move with hydration and glycogen, so this is more likely measurement variability than muscle loss.`, [W.text, Bd.text]);
+      } else if (protIncons) {
+        const conf = minConf(W.confidence, leanConf, N.confidence);
+        find('X1', 3, conf, 'Weight and the lean-mass estimate are both falling while protein is below target on most logged days. Protein is the first thing to fix to protect muscle.', [W.text, Bd.text].concat(proteinEv));
+        cand('X1', 'protein-consistency', 3, conf, `Reach about ${nm.bandLo} g of protein on most days`, 'Weight and the lean-mass estimate are falling together; consistent protein is the first lever for keeping muscle.', [Bd.text].concat(proteinEv));
+      } else if (strDown && protCons) {
+        const conf = minConf(W.confidence, leanConf, S.confidence, N.confidence);
+        find('X1c', 3, conf, 'Weight, the lean-mass estimate and strength are all falling even though protein is on target.', [W.text, Bd.text, S.text]);
+        if (f.consistent === false) cand('X1c', 'consistency', 3, conf, `Get back to ${planTxt(snap)} strength sessions a week`, 'Strength and the lean estimate are falling with fewer logged sessions than planned; regular resistance training is what preserves muscle in a deficit.', [S.text]);
+        else cand('X1c', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little', 'Weight, lean estimate and strength are falling together with protein on target, which points to the size of the deficit.', [W.text, S.text]);
+      }
+    }
+    // X2 — recomposition
+    if (wStable && fatOrWaistDown) {
+      find('X2', 1, minConf(W.confidence, Bd.confidence), `Weight is stable while ${bm.fatDown ? 'the body-fat estimate' : 'your waist'} is going down. That is consistent with recomposition, not a plateau.`, [W.text, Bd.text]);
+    }
+    // X3 — training consistent, protein inconsistent
+    if (f.consistent === true && protIncons) {
+      const conf = minConf(N.confidence, cats.balance.confidence);
+      if (conf) {
+        find('X3', 2, conf, `Training is consistent (${isNum(f.perWeek) ? `${fx(f.perWeek, 1)} strength sessions a week` : 'on plan'}), but protein is below target on most logged days. Nutrition is the bigger gap right now.`, proteinEv);
+        cand('X3', 'protein-consistency', 2, conf, `Reach about ${nm.bandLo} g of protein on most days`, 'Your training is consistent; protein is the part of the routine that is falling short.', proteinEv);
+      }
+    }
+    // X4 / X4b — strength declining
+    if (strDown && f.trainedEnough) {
+      let id, why;
+      const deep = (isNum(wm.perWeekPct) && wDown && wm.perWeekPct <= T.fatLoss.fast) || (isNum(nm.calOff) && nm.calOff <= T.calDeficitDeep);
+      if (protIncons) { id = 'protein-consistency'; why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
+      else if (deep) { id = 'ease-deficit'; why = `Strength is dipping across lifts while ${wDown && wm.perWeekPct <= T.fatLoss.fast ? `weight is falling ${rateTxt}` : `calories are ${Math.round(Math.abs(nm.calOff) * 100)}% below target`}.`; }
+      else { id = 'recovery-week'; why = 'Strength is dipping across lifts with regular training and no clear nutrition cause, which fits accumulated fatigue.'; }
+      const conf = id === 'recovery-week' ? S.confidence : minConf(S.confidence, id === 'protein-consistency' ? N.confidence : nOk && !(wDown && wm.perWeekPct <= T.fatLoss.fast) ? N.confidence : W.confidence);
+      const ev = [S.text].concat(id === 'protein-consistency' ? proteinEv : id === 'ease-deficit' ? [W.text] : []);
+      if (f.rhrElevated && id === 'recovery-week') ev.push('Resting heart rate is above your baseline (information only)');
+      find('X4', 3, conf, `Strength is declining across ${plural(f.strengthLifts, 'lift')} despite regular training. ${id === 'protein-consistency' ? 'Protein is the first thing to check.' : id === 'ease-deficit' ? 'The size of the deficit is the likely cause.' : 'Recovery is the likely cause.'}`, ev);
+      cand('X4', id, 3, conf, id === 'protein-consistency' ? `Reach about ${nm.bandLo} g of protein on most days` : id === 'ease-deficit' ? 'Slow the rate of weight loss a little' : 'Take a lighter week: fewer hard sets, same exercises', why, ev);
+    } else if (strDown && !f.trainedEnough) {
+      const conf = S.confidence;
+      find('X4b', 2, conf, `Strength has dipped, but fewer strength sessions were logged recently${isNum(f.perWeek) ? ` (${fx(f.perWeek, 1)} a week vs ${planTxt(snap)} planned)` : ''}. That points to less training rather than fatigue.`, [S.text]);
+      cand('X4b', 'consistency', 2, conf, `Get back to ${planTxt(snap)} strength sessions a week`, 'Strength dipped after fewer logged sessions; regular training brings it back.', [S.text]);
+    }
+    // X5 — fat loss too fast with lean or strength falling
+    if (mode === 'fat-loss' && wDown && isNum(wm.perWeekPct) && wm.perWeekPct <= T.fatLoss.fast && (strDown || leanLoss)) {
+      const conf = minConf(W.confidence, strDown ? S.confidence : leanConf);
+      find('X5', 3, conf, `Weight is falling ${rateTxt} and ${strDown ? 'strength is dipping' : 'the lean-mass estimate is falling'}. A slightly slower rate usually keeps more muscle.`, [W.text, strDown ? S.text : Bd.text]);
+      cand('X5', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little', `Aim for about 0.5–1% of bodyweight a week; you are losing ${rateTxt}.`, [W.text, strDown ? S.text : Bd.text]);
+    }
+    // X6 — fat loss stalled with calories at/above target
+    if (mode === 'fat-loss' && wStable && W.confidence === 'sufficient' && !fatOrWaistDown && nOk && isNum(nm.calOff) && nm.calOff >= -0.05) {
+      const conf = minConf(W.confidence, N.confidence);
+      find('X6', 2, conf, `Weight has been stable for 4 weeks with no drop in body fat or waist, and logged calories average ${nm.avgCal} against your ${nm.calTarget} target.`, [W.text].concat(N.evidence.slice(-1)));
+      cand('X6', 'calorie-check', 2, conf, 'Check portions on your most frequent foods, or lower your calorie target slightly', 'Weight is steady for 4 weeks at your current intake, so that intake is about maintenance.', [W.text].concat(N.evidence.slice(-1)));
+    }
+    // X7 — fat loss goal but weight and fat rising
+    if (mode === 'fat-loss' && wUp && bOk && bm.fatUp) {
+      const conf = minConf(W.confidence, Bd.confidence);
+      find('X7', 3, conf, 'Weight and the body-fat estimate are both rising while your goal is fat loss.', [W.text, Bd.text]);
+      if (nOk && isNum(nm.calOff)) cand('X7', 'calorie-check', 3, minConf(conf, N.confidence), 'Check portions on your most frequent foods, or lower your calorie target slightly', `Weight and body fat are rising; logged calories average ${nm.avgCal} vs your ${nm.calTarget} target.`, [W.text, Bd.text]);
+    }
+    // X8 — muscle gain not progressing
+    if (mode === 'muscle-gain' && wOk && (wStable || wm.dir === 'down') && sOk && f.strengthDir !== 'up') {
+      const conf = minConf(W.confidence, S.confidence);
+      find('X8', 2, conf, `Weight is ${wStable ? 'stable' : 'falling'} and strength is ${f.strengthDir === 'down' ? 'dipping' : 'flat'} while your goal is building muscle.`, [W.text, S.text]);
+      cand('X8', 'eat-more', 2, conf, 'Eat a little more: about 200–300 kcal a day', 'Building muscle usually needs weight rising slowly (0.1–0.5% a week); yours is not.', [W.text, S.text]);
+    }
+    // X9 — training recommendations from Agent 3
+    const SEV9 = { 'recovery-week': 2, consistency: 2 };
+    tr.recommendations.forEach((r) => {
+      const cid = actionCat(r.id);
+      const conf = minConf(cats[cid] ? cats[cid].confidence : 'unavailable');
+      if (!conf) return;
+      if (r.id === 'recovery-week' && !(f.recoverySignals >= 1)) return; // RHR may never be the only cause
+      cand('X9', r.id, SEV9[r.id] || 1, conf, r.text, r.why || '', Array.isArray(r.evidence) ? r.evidence.filter((e) => typeof e === 'string') : []);
+    });
+    // X10 — moving against the goal with too little food logged
+    const offGoal = (W.status === 'attention' && wOk) || (Bd.status === 'attention' && bOk && (bm.fatUp || bm.waistUp));
+    if (offGoal && (mode === 'fat-loss' || mode === 'muscle-gain' || mode === 'maintain') && !nOk) {
+      const conf = minConf(wOk ? W.confidence : Bd.confidence);
+      find('X10', 1, conf, 'Your body trend is moving away from your goal, and there is too little food logged to tell why.', [W.text || Bd.text]);
+      cand('X10', 'log-food', 1, conf, 'Log food on 5 or more days this week', 'Your body trend is off your goal; a few logged days show whether intake is the cause.', [W.text || Bd.text].concat(N.need ? [N.need] : []));
+    }
+    // X11 — positive overall
+    if (f.consistent === true && sOk && f.strengthDir === 'up' && (fatOrWaistDown || (W.status === 'on-track' && mode === 'fat-loss'))) {
+      find('X11', 1, minConf(S.confidence, fatOrWaistDown ? Bd.confidence : W.confidence), `Training is consistent, strength is improving across ${plural(f.strengthLifts, 'lift')}, and ${fatOrWaistDown ? (bm.fatDown ? 'the body-fat estimate is falling' : 'your waist is shrinking') : 'weight is falling at a steady pace'}. Your current approach appears effective.`, [S.text, fatOrWaistDown ? Bd.text : W.text]);
+    }
+    // X12 — resting HR + strain (information only)
+    if (f.rhrElevated && f.recoverySignals >= 1 && snap.bio && snap.bio.rhr && isNum(snap.bio.rhr.diff)) {
+      const r = snap.bio.rhr;
+      find('X12', 1, OK_CONF(cats.recovery.confidence) ? cats.recovery.confidence : 'limited', `Your 7-day average resting heart rate is ${Math.round(r.diff)} bpm above your baseline${isNum(r.avg7) && isNum(r.baseline) ? ` (${Math.round(r.avg7)} vs ${Math.round(r.baseline)} bpm)` : ''}, alongside ${plural(f.recoverySignals, 'training strain signal')}. Information only.`, []);
+    }
+    // Protein target vs bodyweight (information)
+    if (nOk && nm.targetLow) {
+      find('N1', 1, N.confidence, `Your ${nm.target} g protein target is about ${fx(nm.targetLow.gPerKg, 1)} g per kg of bodyweight; ${nm.targetLow.floor} g/kg (about ${nm.targetLow.suggest} g) is a common minimum for ${GOAL_NAME[mode] || 'your goal'}. Your target is unchanged.`, []);
+    }
+    findings.forEach((x) => (x.evidence = uniq(x.evidence)));
+    return { findings: findings.filter((x) => x.confidence), cands: cands.filter((x) => x.conf), mode, secondary };
+  }
+  const planTxt = (snap) => String((snap.plan && snap.plan.strengthPerWeek) || 3);
+
+  /** Merge candidates with the same id (max score, merged evidence), score and rank. */
+  function rankActions(cands, mode) {
+    const by = {};
+    cands.forEach((c) => {
+      const score = rnd(c.sev * CONF_W[c.conf] * relevance(c.id, mode), 2);
+      const order = RULE_ORDER.indexOf(c.rule);
+      const cur = by[c.id];
+      if (!cur) by[c.id] = { id: c.id, text: c.text, why: c.why, evidence: c.evidence.slice(), category: actionCat(c.id), score, order, rules: [c.rule] };
+      else {
+        cur.evidence = uniq(cur.evidence.concat(c.evidence));
+        cur.rules = uniq(cur.rules.concat(c.rule));
+        if (score > cur.score || (score === cur.score && order < cur.order)) Object.assign(cur, { text: c.text, why: c.why, score, order });
+      }
+    });
+    return Object.values(by).sort((a, b) => b.score - a.score || a.order - b.order || (a.id < b.id ? -1 : 1));
+  }
+
+  /* ═════════════════════ RECONCILE WITH PREV ═════════════════════ */
+  /**
+   * Applies persistence through `prev`: stale categories, `since` carry-over, action resolution and `changed`.
+   * Pure. Exposed for tests and for js/intel-data.js.
+   */
+  I.reconcile = function (cur, prev, snap) {
+    const day = snap.day;
+    const prevOk = prev && typeof prev === 'object' && prev.categories && validDay(prev.day);
+    const pSig = (prevOk && prev.sig) || {};
+    const sig = snap.sig || {};
+    const goalSame = prevOk && pSig.goal === sig.goal;
+    cur.changed = CAT_IDS.filter((id) => !prevOk || !goalSame || pSig[CAT_SIG[id]] !== sig[CAT_SIG[id]]);
+    CAT_IDS.forEach((id) => {
+      const c = cur.categories[id];
+      const p = prevOk ? prev.categories[id] : null;
+      if (p && goalSame && !OK_CONF(c.confidence) && c.confidence !== 'unavailable' && OK_CONF(p.confidence) && pSig[CAT_SIG[id]] === sig[CAT_SIG[id]] && daysBetween(prev.day, day) <= T.staleCategoryDays) {
+        cur.categories[id] = Object.assign({}, p, { stale: true, need: c.need || p.need });
+        return;
+      }
+      c.since = p && p.status === c.status && validDay(p.since) ? p.since : day;
+    });
+    // Actions
+    const fired = cur.actions;
+    const firedIds = new Set(fired.map((a) => a.id));
+    const prevActs = prevOk && Array.isArray(prev.actions) ? prev.actions : [];
+    const pById = Object.fromEntries(prevActs.map((a) => [a.id, a]));
+    fired.forEach((a) => {
+      const p = pById[a.id];
+      a.since = p && validDay(p.since) ? p.since : day;
+      a.seen = day;
+      a.stale = false;
+    });
+    const kept = [];
+    const resolved = [];
+    prevActs.forEach((p) => {
+      if (firedIds.has(p.id)) return;
+      const cat = cur.categories[p.category || actionCat(p.id)];
+      const fresh = cat && OK_CONF(cat.confidence) && !cat.stale;
+      if (fresh) return void resolved.push(p.id);
+      const seen = validDay(p.seen) ? p.seen : prev.day;
+      if (daysBetween(seen, day) <= T.staleActionDays) kept.push(Object.assign({}, p, { stale: true, evidence: uniq((p.evidence || []).concat('No new data since this was suggested')) }));
+    });
+    cur.actions = fired.concat(kept).slice(0, 3);
+    cur.resolved = resolved;
+    return cur;
+  };
+
+  /* ═════════════════════ HEADLINE, SUMMARY, HORIZONS ═════════════════════ */
+  function pickHeadline(cands) {
+    for (const c of cands) if (c && c.text && c.text.length <= 60) return c;
+    const c = cands.find((x) => x && x.text);
+    return c ? { text: clip(c.text, 60), tone: c.tone } : null;
+  }
+  function headlineFor(snap, cats, findings, actions, tr) {
+    const known = CAT_IDS.filter((id) => OK_CONF(cats[id].confidence));
+    const anyData = CAT_IDS.some((id) => cats[id].confidence !== 'unavailable');
+    if (!anyData) return { text: 'Start logging to see your overall progress', tone: 'neutral' };
+    const u = snap.unit;
+    const wm = cats.weight.metrics || {}, nm = cats.nutrition.metrics || {}, bm = cats.body.metrics || {};
+    const f = tr.facts;
+    const top = actions.find((a) => !a.stale);
+    const out = [];
+    if (top && top.score >= 1.2) {
+      const id = top.id;
+      if (id === 'protein-consistency' && isNum(nm.valid28)) out.push({ text: `Protein under ${nm.bandLo} g on ${nm.valid28 - nm.hit28} of ${nm.valid28} logged days`, tone: 'attention' }, { text: 'Protein is below target on most logged days', tone: 'attention' });
+      if (id === 'ease-deficit' && isNum(wm.perWeekPct)) out.push({ text: `Losing ${pctTxt(wm.perWeekPct)}% of bodyweight a week — ease off a little`, tone: 'attention' }, { text: 'Weight is dropping faster than planned', tone: 'attention' });
+      if (id === 'recovery-week') out.push({ text: `Strength dipping on ${f.strengthLifts ? `${f.strengthLifts} tracked lifts` : 'several lifts'}; recovery first`, tone: 'attention' }, { text: 'Strength is dipping; plan a lighter week', tone: 'attention' });
+      if (id === 'consistency') out.push({ text: `${isNum(f.perWeek) ? fx(f.perWeek, 1) : 'Fewer'} strength sessions a week vs ${planTxt(snap)} planned`, tone: 'attention' });
+      if (id === 'calorie-check') out.push({ text: `Weight steady for 4 weeks at ~${nm.avgCal} kcal a day`, tone: 'attention' }, { text: 'Weight is steady; check your calorie intake', tone: 'attention' });
+      if (id === 'eat-more') out.push({ text: 'Weight not rising while building muscle; eat a bit more', tone: 'attention' });
+      out.push({ text: clip(top.text, 60), tone: 'attention' });
+    }
+    if (findings.some((x) => x.rule === 'X11')) out.push({ text: `Stronger on ${f.strengthLifts ? `${f.strengthLifts} lifts` : 'your lifts'} while losing fat`, tone: 'positive' }, { text: 'Getting stronger while losing fat', tone: 'positive' });
+    if (findings.some((x) => x.rule === 'X2')) out.push({ text: isNum(bm.fatChange28) && bm.fatDown ? `Body fat down ${fx(Math.abs(bm.fatChange28), 1)} points with steady weight` : 'Waist shrinking with steady weight', tone: 'positive' });
+    if (cats.weight.status === 'on-track' && wm.dir && wm.dir !== 'stable' && isNum(wm.change28)) out.push({ text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks, on pace for ${GOAL_NAME[snap.goal && snap.goal.mode] || 'your goal'}`, tone: 'positive' }, { text: `${wm.dir === 'down' ? 'Down' : 'Up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks, on pace`, tone: 'positive' });
+    if (cats.strength.status === 'positive' || f.strengthDir === 'up') out.push({ text: `Strength improving across ${f.strengthLifts ? `${f.strengthLifts} lifts` : 'your lifts'}`, tone: 'positive' });
+    if (cats.nutrition.status === 'positive' || cats.nutrition.status === 'on-track') out.push({ text: `Protein on target ${nm.hit28} of ${nm.valid28} logged days`, tone: 'positive' });
+    if (cats.weight.status === 'on-track' && wm.dir === 'stable') out.push({ text: 'Weight stable over the last 4 weeks', tone: 'neutral' });
+    const att = known.find((id) => cats[id].status === 'attention');
+    if (att) out.push({ text: `${CAT_LABEL[att]} needs attention`, tone: 'attention' });
+    if (known.length) out.push({ text: `${plural(known.length, 'area')} assessed; no major changes needed`, tone: 'neutral' });
+    out.push({ text: 'Keep logging: trends need about 2 weeks of data', tone: 'neutral' });
+    return pickHeadline(out);
+  }
+
+  function horizons(snap, cats, tr) {
+    const daily = [], weekly = [], monthly = [];
+    const nut = snap.nutrition || {};
+    const target = (snap.targets && snap.targets.p) || 150;
+    const today = nut.today || { n: 0 };
+    const u = snap.unit;
+    if (today.n > 0) {
+      const p = Math.round(+today.p || 0);
+      daily.push(p >= target * 0.9 ? `${p} g protein logged today: around your ${target} g target.` : `${p} g protein logged so far today; about ${Math.max(5, Math.round((target - p) / 5) * 5)} g to go for ${target} g.`);
+    } else if (nut.everLogged) daily.push('No food logged yet today.');
+    const w = (snap.body && snap.body.weight) || [];
+    const lw = lastOf(w);
+    if (lw && lw.k === snap.day) daily.push(`Weigh-in recorded today: ${mass(lw.v, u)}.`);
+    if (tr.facts.newSessionToday) daily.push('A new session is logged today.');
+    // Weekly: last 7 complete days vs prior 7
+    const d1 = addDays(snap.day, -7), d2 = addDays(snap.day, -14), y = addDays(snap.day, -1);
+    const days = (nut.days || []).filter((d) => d && validDay(d.date) && d.n > 0 && d.date < snap.day);
+    const wk = days.filter((d) => d.date >= d1), pw = days.filter((d) => d.date >= d2 && d.date < d1);
+    const lo = Math.round((target * 0.9) / 5) * 5;
+    if (wk.length) {
+      const hit = wk.filter((d) => (+d.p || 0) >= lo).length;
+      weekly.push(`Protein ≥ ${lo} g on ${hit} of ${plural(wk.length, 'logged day')} this past week${wk.length < 5 ? ' (log 5+ days for a reliable week)' : ''}${pw.length >= 3 ? `; ${pw.filter((d) => (+d.p || 0) >= lo).length} of ${pw.length} the week before` : ''}.`);
+    }
+    const wa = inWin(w, d1, y), wb = inWin(w, d2, addDays(d1, -1));
+    if (wa.length >= 3 && wb.length >= 3) {
+      const a = avg(wa.map((p) => p.v)), b = avg(wb.map((p) => p.v));
+      weekly.push(`7-day average weight ${mass(a, u)} vs ${mass(b, u)} the week before (weekly averages move with water and food; the 4-week trend matters more).`);
+    }
+    if (isNum(tr.facts.perWeek)) weekly.push(`About ${fx(tr.facts.perWeek, 1)} strength sessions logged per week vs ${planTxt(snap)} planned.`);
+    // Monthly: category conclusions + findings live here
+    ['weight', 'body', 'nutrition', 'strength'].forEach((id) => { if (OK_CONF(cats[id].confidence) && cats[id].text) monthly.push(cats[id].text); });
+    const t56 = snap.body && snap.body.trends56 && snap.body.trends56.weight;
+    if (trendOk(t56) && t56.dir !== 'stable') monthly.push(`Over 8 weeks, weight is ${t56.dir} ${mass(t56.change, u)}.`);
+    return { daily, weekly, monthly: uniq(monthly) };
+  }
+
+  function trajectory(snap, cats) {
+    const W = cats.weight, B = cats.body;
+    const mode = (snap.goal && snap.goal.mode) || 'general';
+    const known = [W, B].filter((c) => OK_CONF(c.confidence));
+    if (!known.length) return { status: 'unknown', text: 'Not enough weight or body data for a trajectory yet.' };
+    const att = known.find((c) => c.status === 'attention');
+    const pos = known.find((c) => c.status === 'positive' || c.status === 'on-track');
+    // Recomposition-tolerant: fat-loss primary with muscle-gain secondary, stable weight and fat/waist down
+    const recomp = mode === 'fat-loss' && W.metrics.dir === 'stable' && (B.metrics.fatDown || B.metrics.waistDown);
+    if (att) return { status: 'attention', text: att.text };
+    if (recomp) return { status: 'on-track', text: `${W.text} ${B.text}`.trim() };
+    if (pos) return { status: 'on-track', text: pos.text };
+    return { status: 'neutral', text: known.map((c) => c.text).join(' ') };
+  }
+
+  function alignment(snap, cats) {
+    const goal = snap.goal || {};
+    const mode = goal.mode || 'general';
+    const known = CAT_IDS.filter((id) => OK_CONF(cats[id].confidence));
+    if (!known.length) return { status: 'unknown', text: 'Not enough data yet to compare with your goal.' };
+    const sup = known.filter((id) => cats[id].status === 'positive' || cats[id].status === 'on-track').map((id) => CAT_LABEL[id].toLowerCase());
+    const against = known.filter((id) => cats[id].status === 'attention').map((id) => CAT_LABEL[id].toLowerCase());
+    const goalTxt = goal.line ? `your goal (“${goal.line}”)` : `${GOAL_NAME[mode]}`;
+    const list = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    let text = '';
+    if (sup.length) text += `${cap(list(sup))} ${sup.length === 1 ? 'supports' : 'support'} ${goalTxt}.`;
+    if (against.length) text += `${text ? ' ' : ''}${cap(list(against))} ${against.length === 1 ? 'needs' : 'need'} attention.`;
+    if (!text) text = `Nothing is clearly for or against ${goalTxt} yet.`;
+    return { status: against.length ? 'attention' : sup.length ? 'on-track' : 'neutral', text };
+  }
+
+  /* ═════════════════════ ASSESS ═════════════════════ */
+  I.assess = function (snap, prev) {
+    snap = snap && typeof snap === 'object' ? snap : {};
+    if (!validDay(snap.day)) snap = Object.assign({}, snap, { day: typeof snap.now === 'string' && validDay(snap.now.slice(0, 10)) ? snap.now.slice(0, 10) : '1970-01-01' });
+    const goal = Object.assign({ mode: 'general', secondary: [], source: 'none', line: null }, snap.goal || {});
+    snap = Object.assign({}, snap, { goal, unit: snap.unit === 'kg' ? 'kg' : 'lb' });
+    const pc = prev && prev.categories ? prev.categories : {};
+    const tr = trainingCats(snap);
+    const cats = {
+      weight: weightCat(snap, pc.weight),
+      body: bodyCat(snap),
+      nutrition: nutritionCat(snap, pc.nutrition),
+      balance: tr.balance, strength: tr.strength, recovery: tr.recovery,
+    };
+    // Recomposition-tolerant goals: stable weight with fat or waist going down is on track
+    if (goal.mode === 'fat-loss' && cats.weight.metrics.dir === 'stable' && OK_CONF(cats.body.confidence) && (cats.body.metrics.fatDown || cats.body.metrics.waistDown)) cats.weight.status = 'on-track';
+    const { findings, cands, mode } = crossRules(snap, cats, tr);
+    // Strength holding explains a falling lean estimate as likely measurement variability
+    if (findings.some((x) => x.rule === 'X1b') && cats.body.status === 'attention') cats.body.status = 'neutral';
+    const ranked = rankActions(cands, mode).map((a) => {
+      const o = { id: a.id, text: a.text, why: a.why, evidence: a.evidence, category: a.category, score: a.score, since: snap.day, rules: a.rules };
+      const act = actOf(a.id);
+      if (act) o.act = act;
+      return o;
+    });
+    const res = {
+      v: 1, algo: 1, at: snap.now || null, day: snap.day, goal,
+      headline: null, summary: '', categories: cats, trajectory: null, alignment: null,
+      findings: findings.sort((a, b) => b.severity - a.severity || RULE_ORDER.indexOf(a.rule) - RULE_ORDER.indexOf(b.rule)),
+      actions: ranked.slice(0, 3), horizons: null, missing: [], sig: snap.sig || null, changed: [], resolved: [],
+    };
+    I.reconcile(res, prev, snap);
+    const c = res.categories;
+    res.headline = headlineFor(snap, c, res.findings, res.actions, tr);
+    res.trajectory = trajectory(snap, c);
+    res.alignment = alignment(snap, c);
+    res.horizons = horizons(snap, c, tr);
+    res.missing = uniq(CAT_IDS.map((id) => c[id].need));
+    // Summary: the most important finding (or the top category), plus a count of areas
+    const known = CAT_IDS.filter((id) => OK_CONF(c[id].confidence));
+    const good = known.filter((id) => c[id].status === 'positive' || c[id].status === 'on-track').length;
+    const att = known.filter((id) => c[id].status === 'attention').length;
+    const lead = res.findings.find((x) => x.severity >= 2) || res.findings[0];
+    const first = lead ? lead.text : known.length ? c[known.find((id) => c[id].status === 'attention') || known[0]].text : '';
+    res.summary = known.length
+      ? `${first}${first ? ' ' : ''}${good} of ${plural(known.length, 'assessed area')} on track${att ? `, ${att} need${att === 1 ? 's' : ''} attention` : ''}.`
+      : CAT_IDS.some((id) => c[id].confidence === 'insufficient') ? 'There is some data, but not yet enough to judge any area. Each card says what it needs.' : 'Log workouts, food and weight to see how each area is going.';
+    return res;
+  };
+})();
