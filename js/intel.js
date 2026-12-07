@@ -61,6 +61,7 @@ WT.intel = WT.intel || {};
     X10: 'Weight or body moving against the goal with too little food logged → log food to find the cause',
     X11: 'Consistent training, strength rising and fat falling → positive',
     X12: 'Resting heart rate above baseline together with training strain signals → information only',
+    N2: 'Protein below target on most logged days (sufficient or limited data) → protein action on its own',
     N1: 'Protein target below a common g/kg minimum for the goal → information only (target never changed)',
   };
   I.RULES = RULES;
@@ -323,14 +324,16 @@ WT.intel = WT.intel || {};
   }
 
   /* ═════════════════════ CROSS-CATEGORY RULES ═════════════════════ */
-  const ACTION_CAT = { 'protein-consistency': 'nutrition', 'ease-deficit': 'weight', 'calorie-check': 'nutrition', 'eat-more': 'nutrition', 'log-food': 'nutrition', 'recovery-week': 'recovery', consistency: 'balance', 'upper-lower': 'balance', 'push-pull': 'balance' };
+  const ACTION_CAT = { 'calorie-gap': 'nutrition', 'protein-consistency': 'nutrition', 'ease-deficit': 'weight', 'calorie-check': 'nutrition', 'eat-more': 'nutrition', 'log-food': 'nutrition', 'recovery-week': 'recovery', consistency: 'balance', 'upper-lower': 'balance', 'push-pull': 'balance' };
+  // Categories whose fresh evidence can settle an action (beyond its own category)
+  const ACTION_DEPS = { 'log-food': ['weight', 'body', 'nutrition'], 'ease-deficit': ['weight', 'strength'], 'calorie-check': ['weight', 'body'], 'eat-more': ['weight', 'strength'], 'calorie-gap': ['strength'] };
   const actionCat = (id) => ACTION_CAT[id] || (id.startsWith('focus-') ? 'balance' : 'balance');
-  const ACTION_ACT = { 'protein-consistency': 'homeFood', 'log-food': 'homeFood', 'calorie-check': 'homeFood', 'eat-more': 'homeFood', 'log-weight': 'logWeight', 'focus-': 'quickGen', 'upper-lower': 'quickGen', 'push-pull': 'quickGen' };
+  const ACTION_ACT = { 'calorie-gap': 'homeFood', 'protein-consistency': 'homeFood', 'log-food': 'homeFood', 'calorie-check': 'homeFood', 'eat-more': 'homeFood', 'log-weight': 'logWeight', 'focus-': 'quickGen', 'upper-lower': 'quickGen', 'push-pull': 'quickGen' };
   const actOf = (id) => ACTION_ACT[id] || (id.startsWith('focus-') ? 'quickGen' : null);
   function relevance(id, mode) {
     const hi = {
       'protein-consistency': ['fat-loss', 'muscle-gain'], 'ease-deficit': ['fat-loss'], 'calorie-check': ['fat-loss', 'muscle-gain'],
-      'eat-more': ['muscle-gain'], 'recovery-week': ['strength'], consistency: ['strength', 'muscle-gain'], 'log-food': ['fat-loss', 'muscle-gain'],
+      'eat-more': ['muscle-gain'], 'calorie-gap': ['muscle-gain', 'strength'], 'recovery-week': ['strength'], consistency: ['strength', 'muscle-gain'], 'log-food': ['fat-loss', 'muscle-gain'],
     };
     const lo = { 'eat-more': ['fat-loss', 'maintain'], 'ease-deficit': ['muscle-gain'] };
     if (id.startsWith('focus-')) return mode === 'muscle-gain' ? 1.5 : 1;
@@ -374,7 +377,7 @@ WT.intel = WT.intel || {};
       } else if (strDown && protCons) {
         const conf = minConf(W.confidence, leanConf, S.confidence, N.confidence);
         find('X1c', 3, conf, 'Weight, the lean-mass estimate and strength are all falling even though protein is on target.', [W.text, Bd.text, S.text]);
-        if (f.consistent === false) cand('X1c', 'consistency', 3, conf, `Get back to ${planTxt(snap)} strength sessions a week.`, 'Strength and the lean estimate are falling with fewer logged sessions than planned; regular resistance training is what preserves muscle in a deficit.', [S.text]);
+        if (f.consistent === false) cand('X1c', 'consistency', 3, conf, ACTION_TEXT.consistency(snap), 'Strength and the lean estimate are falling with fewer logged sessions than planned; regular resistance training is what preserves muscle in a deficit.', [S.text]);
         else cand('X1c', 'ease-deficit', 3, conf, 'Slow the rate of weight loss a little.', 'Weight, lean estimate and strength are falling together with protein on target, which points to the size of the deficit.', [W.text, S.text]);
       }
     }
@@ -390,22 +393,26 @@ WT.intel = WT.intel || {};
         cand('X3', 'protein-consistency', 2, conf, `Reach about ${nm.bandLo} g of protein on most days.`, 'Your training is consistent; protein is the part of the routine that is falling short.', proteinEv);
       }
     }
-    // X4 / X4b — strength declining
+    // X4 / X4b — strength declining. "Regular training" is only said when the logs show it (facts.consistent !== false).
+    const fewerThanPlan = f.consistent === false || (isNum(f.perWeek) && f.perWeek < planNum(snap) * 0.8);
     if (strDown && f.trainedEnough) {
-      let id, why, conf;
+      let id, why, conf, cause;
+      const regular = f.consistent !== false;
       const fastLoss = wDown && isNum(wm.perWeekPct) && wm.perWeekPct <= T.fatLoss.fast;
       const deepCal = nOk && isNum(nm.calOff) && nm.calOff <= T.calDeficitDeep;
-      if (protIncons) { id = 'protein-consistency'; conf = minConf(S.confidence, N.confidence); why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
-      else if (fastLoss || deepCal) { id = 'ease-deficit'; conf = minConf(S.confidence, fastLoss ? W.confidence : N.confidence); why = `Strength is dipping across lifts while ${fastLoss ? `weight is falling ${rateTxt}` : `calories are ${Math.round(Math.abs(nm.calOff) * 100)}% below target`}.`; }
-      else { id = 'recovery-week'; conf = minConf(S.confidence); why = nOk ? 'Strength is dipping across lifts with regular training while protein and weight show no other cause, which fits accumulated fatigue.' : 'Strength is dipping across lifts with regular training, which fits accumulated fatigue (too little food is logged to rule out nutrition).'; }
-      const ev = [S.text].concat(id === 'protein-consistency' ? proteinEv : id === 'ease-deficit' ? [W.text] : []);
+      if (protIncons) { id = 'protein-consistency'; conf = minConf(S.confidence, N.confidence); cause = 'Protein is the first thing to check.'; why = 'Strength is dipping across lifts while protein is below target on most logged days.'; }
+      else if (fastLoss) { id = 'ease-deficit'; conf = minConf(S.confidence, W.confidence); cause = 'The size of the deficit is the likely cause.'; why = `Strength is dipping across lifts while weight is falling ${rateTxt}.`; }
+      else if (deepCal) { id = 'calorie-gap'; conf = minConf(S.confidence, N.confidence); cause = 'Eating well under your calorie target is the likely cause.'; why = `Strength is dipping across lifts while logged calories average ${nm.avgCal}, ${Math.round(Math.abs(nm.calOff) * 100)}% below your ${nm.calTarget} target.`; }
+      else if (!regular) { id = 'consistency'; conf = minConf(S.confidence); cause = 'Fewer logged sessions than planned is the likely cause.'; why = `Strength is dipping with fewer strength sessions logged than your plan of ${sessTxt(planNum(snap))} a week.`; }
+      else { id = 'recovery-week'; conf = minConf(S.confidence); cause = 'Recovery is the likely cause.'; why = nOk ? 'Strength is dipping across lifts with regular training while protein and weight show no other cause, which fits accumulated fatigue.' : 'Strength is dipping across lifts with regular training, which fits accumulated fatigue (too little food is logged to rule out nutrition).'; }
+      const ev = [S.text].concat(id === 'protein-consistency' ? proteinEv : id === 'ease-deficit' ? [W.text] : id === 'calorie-gap' ? N.evidence.slice(-1) : []);
       if (f.rhrElevated && id === 'recovery-week') ev.push('Resting heart rate is above your baseline (information only)');
-      find('X4', 3, conf, `Strength is declining across your comparable lifts (${f.strengthLifts} tracked) despite regular training. ${id === 'protein-consistency' ? 'Protein is the first thing to check.' : id === 'ease-deficit' ? 'The size of the deficit is the likely cause.' : 'Recovery is the likely cause.'}`, ev);
-      cand('X4', id, 3, conf, id === 'protein-consistency' ? `Reach about ${nm.bandLo} g of protein on most days.` : id === 'ease-deficit' ? 'Slow the rate of weight loss a little.' : 'Take a lighter week: fewer hard sets, same exercises.', why, ev);
-    } else if (strDown && !f.trainedEnough) {
+      find('X4', 3, conf, `Strength is declining across your comparable lifts (${f.strengthLifts} tracked)${regular ? ' despite regular training' : ''}. ${cause}`, ev);
+      cand('X4', id, 3, conf, ACTION_TEXT[id](snap, nm), why, ev);
+    } else if (strDown && !f.trainedEnough && fewerThanPlan) {
       const conf = S.confidence;
-      find('X4b', 2, conf, `Strength has dipped, but fewer strength sessions were logged recently${isNum(f.perWeek) ? ` (${fx(f.perWeek, 1)} a week vs ${planTxt(snap)} planned)` : ''}. That points to less training rather than fatigue.`, [S.text]);
-      cand('X4b', 'consistency', 2, conf, `Get back to ${planTxt(snap)} strength sessions a week.`, 'Strength dipped after fewer logged sessions; regular training brings it back.', [S.text]);
+      find('X4b', 2, conf, `Strength has dipped, but fewer strength sessions were logged recently${isNum(f.perWeek) ? ` (${fx(f.perWeek, 1)} a week vs ${planNum(snap)} planned)` : ''}. That points to less training rather than fatigue.`, [S.text]);
+      cand('X4b', 'consistency', 2, conf, ACTION_TEXT.consistency(snap), 'Strength dipped after fewer logged sessions; regular training brings it back.', [S.text]);
     }
     // X5 — fat loss too fast with lean or strength falling
     if (mode === 'fat-loss' && wDown && isNum(wm.perWeekPct) && wm.perWeekPct <= T.fatLoss.fast && (strDown || leanLoss)) {
@@ -438,6 +445,7 @@ WT.intel = WT.intel || {};
       const conf = minConf(cats[cid] ? cats[cid].confidence : 'unavailable');
       if (!conf) return;
       if (r.id === 'recovery-week' && !(f.recoverySignals >= 1)) return; // RHR may never be the only cause
+      if (r.id === 'recovery-week' && f.consistent === false) return; // "lighter week" and "train more often" never together
       cand('X9', r.id, SEV9[r.id] || 1, conf, r.text, r.why || '', Array.isArray(r.evidence) ? r.evidence.filter((e) => typeof e === 'string') : []);
     });
     // X10 — moving against the goal with too little food logged
@@ -460,10 +468,24 @@ WT.intel = WT.intel || {};
     if (nOk && nm.targetLow) {
       find('N1', 1, N.confidence, `Your ${nm.target} g protein target is about ${fx(nm.targetLow.gPerKg, 1)} g per kg of bodyweight; ${nm.targetLow.floor} g/kg (about ${nm.targetLow.suggest} g) is a common minimum for ${GOAL_NAME[mode] || 'your goal'}. Your target is unchanged.`, []);
     }
+    // N2 — protein inconsistent on its own is enough for a protein action (merges with X1/X3/X4 by id)
+    if (protIncons && N.status === 'attention') {
+      cand('N2', 'protein-consistency', 2, N.confidence, ACTION_TEXT['protein-consistency'](snap, nm), `Protein is below ${nm.bandLo} g on ${nm.valid28 - nm.hit28} of ${nm.valid28} logged days.`, proteinEv);
+    }
+    if (cands.some((c) => c.id === 'consistency')) for (let i = cands.length - 1; i >= 0; i--) if (cands[i].id === 'recovery-week') cands.splice(i, 1);
     findings.forEach((x) => (x.evidence = uniq(x.evidence)));
     return { findings: findings.filter((x) => x.confidence), cands: cands.filter((x) => x.conf), mode, secondary };
   }
-  const planTxt = (snap) => String((snap.plan && snap.plan.strengthPerWeek) || 3);
+  const planNum = (snap) => (snap.plan && +snap.plan.strengthPerWeek > 0 ? +snap.plan.strengthPerWeek : 3);
+  const planTxt = (snap) => String(planNum(snap));
+  const sessTxt = (n) => plural(n, 'strength session');
+  const ACTION_TEXT = {
+    'protein-consistency': (snap, nm) => `Reach about ${nm.bandLo} g of protein on most days.`,
+    'ease-deficit': () => 'Slow the rate of weight loss a little.',
+    'calorie-gap': (snap, nm) => `Eat closer to your ${nm.calTarget} kcal target on training days.`,
+    'recovery-week': () => 'Take a lighter week: fewer hard sets, same exercises.',
+    consistency: (snap) => `Get back to ${sessTxt(planNum(snap))} a week.`,
+  };
 
   /** Merge candidates with the same id (max score, merged evidence), score and rank. */
   function rankActions(cands, mode) {
@@ -518,8 +540,9 @@ WT.intel = WT.intel || {};
     const resolved = [];
     prevActs.forEach((p) => {
       if (firedIds.has(p.id)) return;
-      const cat = cur.categories[p.category || actionCat(p.id)];
-      const fresh = cat && OK_CONF(cat.confidence) && !cat.stale;
+      // Resolved when the goal changed, or when any category the action depends on has fresh, judgeable data
+      const deps = uniq([p.category || actionCat(p.id)].concat(ACTION_DEPS[p.id] || []));
+      const fresh = !goalSame || deps.some((id) => { const c = cur.categories[id]; return c && OK_CONF(c.confidence) && !c.stale; });
       if (fresh) return void resolved.push(p.id);
       const seen = validDay(p.seen) ? p.seen : prev.day;
       if (daysBetween(seen, day) <= T.staleActionDays) kept.push(Object.assign({}, p, { stale: true, evidence: uniq((p.evidence || []).concat('No new data since this was suggested')) }));
@@ -547,14 +570,15 @@ WT.intel = WT.intel || {};
     if (top && top.score >= 1.2) {
       const id = top.id;
       if (id === 'protein-consistency' && isNum(nm.valid28)) out.push({ text: `Protein under ${nm.bandLo} g on ${nm.valid28 - nm.hit28} of ${nm.valid28} logged days`, tone: 'attention' }, { text: 'Protein is below target on most logged days', tone: 'attention' });
-      if (id === 'ease-deficit' && isNum(wm.perWeekPct)) out.push({ text: `Losing ${pctTxt(wm.perWeekPct)}% of bodyweight a week — ease off a little`, tone: 'attention' }, { text: 'Weight is dropping faster than planned', tone: 'attention' });
+      if (id === 'ease-deficit' && wm.dir === 'down' && isNum(wm.perWeekPct) && wm.perWeekPct < 0) out.push({ text: `Losing ${pctTxt(wm.perWeekPct)}% of bodyweight a week — ease off a little`, tone: 'attention' }, { text: 'Weight is dropping faster than planned', tone: 'attention' });
       if (id === 'recovery-week') out.push({ text: 'Strength dipping with regular training; recovery first', tone: 'attention' }, { text: 'Strength is dipping; plan a lighter week', tone: 'attention' });
-      if (id === 'consistency') out.push({ text: `${isNum(f.perWeek) ? fx(f.perWeek, 1) : 'Fewer'} strength sessions a week vs ${planTxt(snap)} planned`, tone: 'attention' });
+      if (id === 'calorie-gap' && isNum(nm.calOff)) out.push({ text: `Eating ${Math.round(Math.abs(nm.calOff) * 100)}% under your calorie target as strength dips`, tone: 'attention' }, { text: 'Eating well under your calorie target', tone: 'attention' });
+      if (id === 'consistency') out.push({ text: isNum(f.perWeek) ? `${fx(f.perWeek, 1)} strength sessions a week vs ${planTxt(snap)} planned` : 'Fewer strength sessions logged than planned', tone: 'attention' });
       if (id === 'calorie-check') out.push({ text: `Weight steady for 4 weeks at ~${nm.avgCal} kcal a day`, tone: 'attention' }, { text: 'Weight is steady; check your calorie intake', tone: 'attention' });
       if (id === 'eat-more') out.push({ text: 'Weight not rising while building muscle; eat a bit more', tone: 'attention' });
       out.push({ text: clip(top.text, 60), tone: 'attention' });
     }
-    if (findings.some((x) => x.rule === 'X11')) out.push({ text: 'Getting stronger while losing fat', tone: 'positive' });
+    if (findings.some((x) => x.rule === 'X11')) out.push({ text: bm.fatDown || bm.waistDown ? 'Getting stronger while losing fat' : 'Getting stronger while losing weight', tone: 'positive' });
     if (findings.some((x) => x.rule === 'X2')) out.push({ text: isNum(bm.fatChange) && bm.fatDown ? `Body-fat estimate down ${fx(Math.abs(bm.fatChange), 1)} points with steady weight` : 'Waist shrinking with steady weight', tone: 'positive' }, { text: 'Body fat falling while weight holds steady', tone: 'positive' });
     const attW = ['weight', 'body', 'nutrition', 'strength', 'recovery', 'balance'].find((id) => OK_CONF(cats[id].confidence) && cats[id].status === 'attention' && !cats[id].stale);
     if (attW === 'weight' && isNum(wm.change28)) out.push({ text: `Weight ${wm.dir === 'down' ? 'down' : 'up'} ${fx(Math.abs(wm.change28), 1)} ${wm.unit} in 4 weeks; goal is ${GOAL_NAME[snap.goal && snap.goal.mode] || 'different'}`, tone: 'attention' }, { text: 'Weight is moving away from your goal', tone: 'attention' });
@@ -588,18 +612,21 @@ WT.intel = WT.intel || {};
     // Weekly: last 7 complete days vs prior 7
     const d1 = addDays(snap.day, -7), d2 = addDays(snap.day, -14), y = addDays(snap.day, -1);
     const days = (nut.days || []).filter((d) => d && validDay(d.date) && d.n > 0 && d.date < snap.day);
-    const wk = days.filter((d) => d.date >= d1), pw = days.filter((d) => d.date >= d2 && d.date < d1);
+    const incomplete = (d) => d.n < 2 && (+d.p || 0) < target * T.incompleteShare; // same rule as the nutrition category
+    const wkAll = days.filter((d) => d.date >= d1), pwAll = days.filter((d) => d.date >= d2 && d.date < d1);
+    const wk = wkAll.filter((d) => !incomplete(d)), pw = pwAll.filter((d) => !incomplete(d));
+    const aside = wkAll.length - wk.length;
     const lo = Math.round((target * 0.9) / 5) * 5;
     if (wk.length) {
       const hit = wk.filter((d) => (+d.p || 0) >= lo).length;
-      weekly.push(`Protein ≥ ${lo} g on ${hit} of ${plural(wk.length, 'logged day')} this past week${wk.length < 5 ? ' (log 5+ days for a reliable week)' : ''}${pw.length >= 3 ? `; ${pw.filter((d) => (+d.p || 0) >= lo).length} of ${pw.length} the week before` : ''}.`);
-    }
+      weekly.push(`Protein ≥ ${lo} g on ${hit} of ${plural(wk.length, 'logged day')} this past week${aside ? ` (${plural(aside, 'near-empty day')} set aside as possibly incomplete)` : ''}${wk.length < 5 ? ' (log 5+ days for a reliable week)' : ''}${pw.length >= 3 ? `; ${pw.filter((d) => (+d.p || 0) >= lo).length} of ${pw.length} the week before` : ''}.`);
+    } else if (aside) weekly.push(`${plural(aside, 'near-empty food day')} this past week, set aside as possibly incomplete.`);
     const wa = inWin(w, d1, y), wb = inWin(w, d2, addDays(d1, -1));
     if (wa.length >= 3 && wb.length >= 3) {
       const a = avg(wa.map((p) => p.v)), b = avg(wb.map((p) => p.v));
       weekly.push(`7-day average weight ${mass(a, u)} vs ${mass(b, u)} the week before (weekly averages move with water and food; the 4-week trend matters more).`);
     }
-    if (isNum(tr.facts.perWeek)) weekly.push(`About ${fx(tr.facts.perWeek, 1)} strength sessions logged per week vs ${planTxt(snap)} planned.`);
+    if (isNum(tr.facts.perWeek)) weekly.push(`About ${fx(tr.facts.perWeek, 1)} strength sessions logged per week vs ${planTxt(snap)} planned.`.replace(/^About 1\.0 strength sessions/, 'About 1 strength session'));
     // Monthly: category conclusions + findings live here
     ['weight', 'body', 'nutrition', 'strength'].forEach((id) => { if (OK_CONF(cats[id].confidence) && cats[id].text) monthly.push(cats[id].text); });
     const t56 = snap.body && snap.body.trends56 && snap.body.trends56.weight;
