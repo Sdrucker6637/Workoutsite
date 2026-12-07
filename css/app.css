@@ -4516,53 +4516,21 @@ button.tech-tag::after,
 }
 
 /* ───────── Exercise descriptions ("how to do it", WT.h.how) ─────────
- * Secondary to the exercise name: smaller, muted, comfortable line height for reading mid-set on a phone. */
+ * Bulleted steps in the exercise detail and demonstration sheets. */
 .ex-how {
-  display: block;
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-2);
-  text-align: left;
-  max-width: 68ch;
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
-.ex-how .how-var {
-  display: block;
-  margin-top: 4px;
+.ex-how li + li {
+  margin-top: 6px;
+}
+.ex-how li::marker {
+  color: var(--text-3);
 }
 .ex-how .how-var .strong {
-  color: var(--text);
   font-weight: 580;
-}
-/* Compact lists: two lines, tap to read the rest in place. */
-button.ex-how.clamp {
-  width: 100%;
-  padding: 0;
-  cursor: pointer;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-button.ex-how.clamp.open {
-  display: block;
-  -webkit-line-clamp: unset;
-  line-clamp: none;
-}
-button.ex-how.clamp:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.ex-how.cur-how {
-  margin-top: 10px;
-  font-size: 14px;
-}
-.ex-how.lg {
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text);
-  max-width: none;
 }

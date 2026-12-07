@@ -450,7 +450,6 @@
       <div style="min-width:0">
         <button class="nm" data-act="exDetail" data-id="${ex.id}">${it.locked ? `<span class="lock-ic" title="Locked">${I('lock', 12)}</span>` : ''}${esc(ex.name)}</button>
         <div class="meta"><span>${WT.muscleName(ex.primary)}</span><span class="rx">${H.target(it, ex)}</span>${mod ? `<button class="var-tag" data-act="pickVariation" data-ctx="draft" data-uid="${it.uid}" aria-label="Variation: ${esc(mod.name)}. Change">${esc(mod.name)}</button>` : ''}${it.trial ? `<span class="trial-tag" title="A trial for your ${esc(WT.JOINT_NAMES[it.trial.joint])}: you’ll be asked how it felt">Trial · ${esc(WT.JOINT_NAMES[it.trial.joint])}</span>` : ''}${load ? `<span>${load}</span>` : ''}${it.intensity !== 'standard' ? H.intensity(it.intensity, 'pickIntensity', it.uid, 'draft') : ''}${WT.techTagHtml(it, 'draft')}${ss ? `<button class="ss-tag" data-act="ssMenu" data-uid="${it.uid}" aria-label="Superset ${ss} options">Superset ${ss}</button>` : ''}</div>
-        ${H.how(ex, { mod, clamp: 'plan:' + it.uid })}
         ${it.why && it.why[0] && !['Swapped in', 'Added by you'].includes(it.why[0]) ? `<div class="why">${esc(it.why[0])}</div>` : ''}
       </div>
       <div class="acts">
@@ -1749,7 +1748,6 @@
           <button class="icon-btn" data-act="openSwap" data-ctx="active" data-uid="${it.uid}" title="Swap" aria-label="Swap exercise">${I('swap', 18)}</button>
           <button class="icon-btn" data-act="woMenu" data-uid="${it.uid}" aria-label="More options">${I('more', 19)}</button>
         </div></div>
-      ${H.how(ex, { mod: WT.modOf(ex, it.variation), cls: 'cur-how' })}
       ${WT.db.profile.trainDemos !== false ? `<div class="cur-demo">${H.demo(ex.id, 'md', { variation: it.variation })}${H.demoCredit(ex.id, it.variation)}</div>` : ''}
       ${advice}
       <div class="sets">${setLines}</div>

@@ -117,9 +117,10 @@
           eyebrow: `${WT.muscleName(ex.primary)}${ex.secondary.length ? ' · ' + ex.secondary.slice(0, 2).map(WT.muscleName).join(', ') : ''}`,
           title: esc(ex.name),
           headExtra: `<button class="icon-btn star ${fav ? 'on' : ''}" data-act="favToggle" data-id="${id}" aria-pressed="${fav}" aria-label="Favorite">${starSvg(fav)}</button>`,
-          body: `${H.demo(id, 'lg', { static: true })}${H.demoCredit(id)}<div class="mt16">${video}</div>
+          body: `${H.demo(id, 'lg', { static: true })}${H.demoCredit(id)}
             ${WT.exHow(ex) ? `<div class="section-title mt24"><h2>How to do it</h2></div>${H.how(ex, { cls: 'lg' })}` : ''}
             ${WT.exTip(ex) ? `<p class="footnote t2 mt8" style="line-height:1.55">${esc(WT.exTip(ex))}</p>` : ''}
+            <div class="mt24">${video}</div>
             <div class="facts mt24">
               <div><div class="k">Recommended</div><div class="v">${ex.sets} × ${ex.repMin}–${ex.repMax}${unitTxt}</div></div>
               <div><div class="k">Rest</div><div class="v">${ex.rest ? WT.fmtClock(ex.rest) : '—'}</div></div>
@@ -396,7 +397,6 @@
         return `<div class="section" style="margin-top:28px;${e.skipped ? 'opacity:.5' : ''}">
           <div class="row between base"><button class="headline" data-act="exDetail" data-id="${e.exId}" style="text-align:left">${esc(def ? WT.itemName(e) : e.name || e.exId)}</button>${prIds.has(e.exId) ? `<span class="badge-pr">PR</span>` : e.skipped ? '<span class="footnote t3">Skipped</span>' : ''}</div>
           <div class="row wrap footnote t2 mt4" style="gap:4px 12px">${e.intensity && e.intensity !== 'standard' && WT.INTENSITY_INFO[e.intensity] ? H.intensity(e.intensity) : ''}${WT.techTagHtml ? WT.techTagHtml(e, e.uid ? 'hist:' + s.id : null) : ''}<span class="tnum">Target ${WT.STAGED[e.intensity] ? `${e.targetSets || '?'} × ${e.stageCount || '?'} stages` : `${e.targetSets || '?'} × ${e.repMin}–${e.repMax}`}</span>${e.effort ? `<span>${{ easy: 'Felt easy', good: 'Felt solid', hard: 'Felt hard' }[e.effort]}</span>` : ''}</div>
-          ${def ? H.how(def, { mod: WT.modOf(def, e.variation), clamp: 'hist:' + s.id + ':' + (e.uid || e.exId) }) : ''}
           ${WT.techOf && WT.techOf(e, null) ? `<p class="footnote t3 mt4">${esc(WT.techCue(WT.techOf(e, null)))}</p>` : ''}
           ${rows ? `<table class="table mt8"><tbody>${rows}</tbody></table>` : ''}
           ${e.notes ? `<p class="footnote t2 mt8">${esc(e.notes)}</p>` : ''}</div>`;

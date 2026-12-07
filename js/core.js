@@ -549,6 +549,8 @@
   /** How to perform an exercise, in a few plain sentences: the built-in description (ex.how, js/exercises.js),
    * or, for a custom exercise saved before descriptions existed, its Instructions (cue). '' when there is none. */
   WT.exHow = (ex) => (ex ? String(ex.how || ex.cue || '').trim() : '');
+  /** The description split into short steps (one per sentence) for a bulleted list. */
+  WT.exHowSteps = (ex) => WT.exHow(ex).split(/(?<=[.!?])\s+(?=[A-Z“"(])/).map((t) => t.trim()).filter(Boolean);
   /** An extra coaching note (ex.cue) worth showing beside the description in reference views — only when it adds
    * something: cues whose words the description already mostly contains are skipped, so nothing reads twice. */
   WT.exTip = function (ex) {

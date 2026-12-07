@@ -319,15 +319,6 @@
   };
 
   /* ───────── Shared render helpers ───────── */
-  /* Exercise descriptions expanded in compact lists (see WT.h.how): kept here so a re-render doesn't collapse them. */
-  const howOpen = new Set();
-  WT.A.toggleHow = (d, el) => {
-    const open = !howOpen.has(d.k);
-    open ? howOpen.add(d.k) : howOpen.delete(d.k);
-    el.classList.toggle('open', open);
-    el.setAttribute('aria-expanded', String(open));
-    el.title = open ? 'Show less' : 'Show full instructions';
-  };
   WT.h = {
     intensity(int, act, uid, ctx) {
       const label = (WT.INTENSITY_INFO[int] || { name: int }).name;
@@ -415,20 +406,18 @@
       return Math.round((Math.max(0, +odds[k] || 0) / tot) * 100);
     },
     /**
-     * How to do an exercise (WT.exHow), shown under its name wherever it appears in a workout.
-     * opts.mod: the chosen variation (WT.modOf) — its own instruction follows the description.
-     * opts.clamp: a key (e.g. the plan item's uid). The text is cut to two lines and expands in place on tap,
-     * so a list of exercises stays compact; the open state survives re-renders. Without it, the full text shows.
+     * How to do an exercise (WT.exHow) as a bulleted list, one step per sentence. Shown only where you open an
+     * exercise (detail and demonstration sheets), never in workout cards, to keep them uncluttered.
+     * opts.mod: the chosen variation (WT.modOf) — its own instruction is added as a last bullet.
      */
     how(ex, opts) {
       opts = opts || {};
-      const t = WT.exHow(ex);
-      if (!t) return '';
+      const steps = WT.exHowSteps(ex);
+      if (!steps.length) return '';
       const m = opts.mod;
-      const body = `${esc(t)}${m && m.cue ? ` <span class="how-var"><span class="strong">${esc(m.name)}:</span> ${esc(m.cue)}</span>` : ''}`;
-      if (!opts.clamp) return `<p class="ex-how${opts.cls ? ' ' + opts.cls : ''}">${body}</p>`;
-      const open = howOpen.has(opts.clamp);
-      return `<button type="button" class="ex-how clamp${open ? ' open' : ''}" data-act="toggleHow" data-k="${esc(opts.clamp)}" aria-expanded="${open}" title="${open ? 'Show less' : 'Show full instructions'}">${body}</button>`;
+      const li = steps.map((t) => `<li>${esc(t)}</li>`);
+      if (m && m.cue) li.push(`<li class="how-var"><span class="strong">${esc(m.name)}:</span> ${esc(m.cue)}</li>`);
+      return `<ul class="ex-how${opts.cls ? ' ' + opts.cls : ''}">${li.join('')}</ul>`;
     },
     li(o) {
       // Generic list row: {tag, attrs, title, sub, lead, trail, chev, cls}

@@ -101,6 +101,7 @@ ok(WT.exHow(WT.ex('custom-old')) === 'Old instructions text.', 'a custom exercis
 ok(WT.exHow(WT.ex('custom-new')) === 'Hold a band at shoulder height and pull both ends apart.', 'a custom exercise shows its own description');
 ok(WT.exHow(WT.ex('custom-none')) === '', 'a custom exercise without one shows nothing (no placeholder)');
 ok(WT.exHow(WT.ex('pushup')) === 'My own push-up notes.', 'an edited built-in description wins');
+ok(WT.exHowSteps(WT.ex('db-curl')).length >= 2 && WT.exHowSteps(WT.ex('db-curl')).join(' ') === WT.exHow(WT.ex('db-curl')), 'description splits into bullet steps without losing text');
 ok(WT.exHow(null) === '' && WT.exTip(null) === '', 'missing exercise → empty');
 
 console.log('Extra tips are not repeats');

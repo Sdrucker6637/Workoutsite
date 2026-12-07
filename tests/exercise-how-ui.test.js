@@ -1,6 +1,6 @@
-/* Exercise descriptions in the browser (iPhone 13, plus a desktop pass): generated plan rows (two lines, tap to
- * expand, stays open across re-renders), the in-progress exercise card (full text + chosen variation), the saved
- * workout in History, the exercise detail and demonstration sheets, and custom exercises. Fits the phone width.
+/* Exercise descriptions in the browser (iPhone 13, plus a desktop pass): workout cards (plan, in-progress,
+ * history) stay clean; tapping an exercise opens its description as bullet points (detail and demonstration
+ * sheets, including custom exercises and the chosen variation). Fits the phone width.
  * Run: node tests/run-browser.js exercise-how-ui  (or serve the repo on :8765 and run node tests/exercise-how-ui.test.js) */
 const { chromium, devices } = require('playwright');
 const URL = process.env.URL || 'http://localhost:8765/';
@@ -22,101 +22,65 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await page.goto(URL); await page.evaluate(() => localStorage.clear());
   await page.goto(URL + '#/generate'); await settle();
 
-  console.log('Generated plan');
+  const detailOk = async (exId) => {
+    const r = await page.evaluate((id) => {
+      const sh = [...document.querySelectorAll('.sheet')].pop();
+      const ul = sh && sh.querySelector('ul.ex-how');
+      return { title: sh && /How to do it/.test(sh.innerText), items: ul ? [...ul.querySelectorAll('li')].map((li) => li.textContent.trim()) : [], want: WT.exHowSteps(WT.ex(id)) };
+    }, exId);
+    return r.title && r.items.length >= 2 && r.want.every((t, i) => r.items[i] === t);
+  };
+
+  console.log('Generated plan: cards stay clean, tapping opens the description');
   await page.tap('[data-act="genType"][data-k="full"]');
-  await page.tap('[data-act="generate"]'); await page.waitForSelector('.ex-row .ex-how', { timeout: 5000 });
-  const rows = await page.evaluate(() => [...document.querySelectorAll('.ex-row')].map((r) => {
-    const it = WT.db.draft.exercises.find((i) => i.uid === r.dataset.uid);
-    const how = r.querySelector('.ex-how');
-    return { exId: it.exId, text: how ? how.textContent.trim() : '', want: WT.exHow(WT.ex(it.exId)) };
-  }));
-  ok(rows.length >= 4 && rows.every((r) => r.text && r.text.startsWith(r.want)), `every plan row shows its own exercise's description (${rows.length} rows)`);
-  const sizes = await page.evaluate(() => {
-    const r = document.querySelector('.ex-row');
-    const how = r.querySelector('.ex-how'), nm = r.querySelector('.nm');
-    const cs = getComputedStyle(how);
-    return { how: parseFloat(cs.fontSize), name: parseFloat(getComputedStyle(nm).fontSize), lh: parseFloat(cs.lineHeight), h: how.getBoundingClientRect().height, color: cs.color, nameColor: getComputedStyle(nm).color };
-  });
-  ok(sizes.how < sizes.name && sizes.color !== sizes.nameColor, `visually secondary to the name (${sizes.how}px muted vs ${sizes.name}px)`);
-  ok(sizes.h <= sizes.lh * 2 + 2, `compact: clamped to two lines in the list (${Math.round(sizes.h)}px)`);
-  ok(await noOverflow(), 'plan fits the phone width');
-  await page.locator('.plan-list').first().screenshot({ path: `${SHOTS}/how-plan-phone.png` }).catch(() => {});
-
-  const first = page.locator('.ex-row .ex-how').first();
-  await first.tap(); await settle(100);
-  const opened = await page.evaluate(() => { const b = document.querySelector('.ex-row .ex-how'); return { h: b.getBoundingClientRect().height, exp: b.getAttribute('aria-expanded') }; });
-  ok(opened.exp === 'true' && opened.h > sizes.h, `tap expands the full description in place (${Math.round(sizes.h)} → ${Math.round(opened.h)}px)`);
-  ok(page.url().includes('#/generate') && !(await page.locator('.sheet').count()), 'expanding does not navigate away or open a sheet');
-  await page.evaluate(() => WT.rerender()); await settle(100);
-  ok((await page.locator('.ex-row .ex-how').first().getAttribute('aria-expanded')) === 'true', 'stays open after a re-render');
-  await page.locator('.ex-row .ex-how').first().tap(); await settle(100);
-  ok((await page.locator('.ex-row .ex-how').first().getAttribute('aria-expanded')) === 'false', 'tap again collapses it');
-
-  console.log('Swap keeps descriptions in step');
-  const before = await page.evaluate(() => WT.db.draft.exercises[0].exId);
-  await page.locator('.ex-row [data-act="openSwap"]').first().tap();
-  await page.locator('[data-act="doSwap"]').first().tap(); await settle();
-  const after = await page.evaluate(() => { const it = WT.db.draft.exercises[0]; return { id: it.exId, text: document.querySelector(`.ex-row[data-uid="${it.uid}"] .ex-how`).textContent.trim(), want: WT.exHow(WT.ex(it.exId)) }; });
-  ok(after.id !== before && after.text.startsWith(after.want), 'a swapped-in exercise shows its own description');
+  await page.tap('[data-act="generate"]'); await page.waitForSelector('.ex-row', { timeout: 5000 });
+  ok((await page.locator('.ex-row').count()) >= 4 && (await page.locator('.ex-row .ex-how').count()) === 0, 'no description inside the exercise cards');
+  const planEx = await page.evaluate(() => WT.db.draft.exercises[0].exId);
+  await page.locator('.ex-row [data-act="exDetail"]').first().tap(); await settle();
+  ok(await detailOk(planEx), 'tapping the exercise opens its description as bullet points');
+  ok(await noOverflow(), 'fits the phone width');
+  await page.locator('.sheet ul.ex-how').last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/how-detail-phone.png` }).catch(() => {});
+  await page.evaluate(() => WT.closeSheet(true)); await settle();
 
   console.log('In-progress workout');
   await page.evaluate(() => { WT.db.draft.exercises.forEach((i) => { if (WT.STAGED[i.intensity]) { delete i.stageCount; delete i.stageRest; Object.assign(i, WT.prescribe(WT.ex(i.exId), 'regular')); } }); WT.save(true); });
   await page.tap('.sticky-cta [data-act="startDraft"]'); await page.waitForSelector('.cur');
-  const cur = await page.evaluate(() => { const it = WT.currentItem(WT.db.active); const el = document.querySelector('.cur .ex-how'); return { text: el && el.textContent.trim(), want: WT.exHow(WT.ex(it.exId)), clamp: el && el.classList.contains('clamp') }; });
-  ok(cur.text && cur.text.startsWith(cur.want) && !cur.clamp, 'the current exercise shows its full description on the workout screen');
-  const box = await page.locator('.cur .ex-how').boundingBox();
-  const vw = await page.evaluate(() => innerWidth);
-  ok(box && box.x >= 0 && box.x + box.width <= vw + 1, `description stays inside the viewport (${box && Math.round(box.width)} / ${vw})`);
-  ok(await noOverflow(), 'workout screen fits the phone width');
-  await page.locator('.cur').screenshot({ path: `${SHOTS}/how-workout-phone.png` }).catch(() => {});
-  const otherUid = await page.evaluate(() => WT.db.active.exercises[2].uid);
-  await page.evaluate((u) => document.querySelector(`[data-act="woFocus"][data-uid="${u}"]`).click(), otherUid); await settle();
-  const cur2 = await page.evaluate((u) => { const it = WT.db.active.exercises.find((e) => e.uid === u); return { text: document.querySelector('.cur .ex-how').textContent.trim(), want: WT.exHow(WT.ex(it.exId)) }; }, otherUid);
-  ok(cur2.text.startsWith(cur2.want), 'switching exercise switches the description');
-  // A variation's own instruction follows the description
-  const varRes = await page.evaluate(() => {
-    const it = WT.currentItem(WT.db.active);
-    it.exId = 'pushup'; it.variation = 'knees'; WT.save(true); WT.rerender();
-    const m = WT.modOf(WT.ex('pushup'), 'knees');
-    return { text: document.querySelector('.cur .ex-how').textContent, name: m.name, cue: m.cue };
-  });
-  ok(varRes.text.includes(varRes.name) && varRes.text.includes(varRes.cue), 'the chosen variation’s instruction is shown with the description');
-  await page.locator('.cur').screenshot({ path: `${SHOTS}/how-workout-variation-phone.png` }).catch(() => {});
+  ok((await page.locator('.cur .ex-how').count()) === 0, 'no description on the workout card');
+  const curEx = await page.evaluate(() => WT.currentItem(WT.db.active).exId);
+  await page.tap('.cur h2 [data-act="exDetail"]'); await settle();
+  ok(await detailOk(curEx), 'tapping the exercise name mid-workout shows the bullet-point description');
+  ok(!!(await page.locator('.cur').count()) && (await page.evaluate(() => !!WT.db.active)), 'the workout stays in progress behind the sheet');
+  await page.evaluate(() => WT.closeSheet(true)); await settle();
 
   console.log('Saved workout (History)');
   await page.evaluate(() => { const a = WT.db.active; a.exercises.forEach((e) => e.sets.forEach((s) => { s.done = true; s.r = s.r || 8; s.w = s.w || 20; })); WT.save(true); });
   await page.evaluate(() => (document.querySelector('.mtop [data-act="woFinish"]') || document.querySelector('[data-act="woFinish"]')).click()); await settle();
   await page.click('[data-act="woSave"]'); await settle(400);
   await page.evaluate(() => WT.closeSheet && WT.closeSheet(true)); await settle();
-  const hist = await page.evaluate(() => {
-    const s = WT.db.history[0];
-    const shown = [...document.querySelectorAll('.page .ex-how')].map((el) => el.textContent.trim());
-    return { url: location.hash, n: s.exercises.length, shown, want: s.exercises.map((e) => WT.exHow(WT.ex(e.exId))) };
-  });
-  ok(hist.url.startsWith('#/history/') && hist.shown.length === hist.n && hist.want.every((w, i) => hist.shown[i].startsWith(w)), `the saved workout lists each exercise's description (${hist.shown.length}/${hist.n})`);
-  ok(await noOverflow(), 'history entry fits the phone width');
-  await page.screenshot({ path: `${SHOTS}/how-history-phone.png` }).catch(() => {});
-
-  console.log('Exercise details and demonstration');
-  await page.evaluate(() => WT.A.exDetail({ id: 'alt-db-curl' })); await settle();
-  const det = await page.locator('.sheet').last().innerText();
-  ok(/How to do it/.test(det) && det.includes('Curl one dumbbell up to the shoulder and lower it, then curl the other'), 'detail sheet: “How to do it” with the alternating instruction');
-  await page.locator('.sheet').last().screenshot({ path: `${SHOTS}/how-detail-phone.png` }).catch(() => {});
+  ok((await page.evaluate(() => location.hash.startsWith('#/history/') && !document.querySelector('.page .ex-how'))), 'history entry lists exercises without descriptions');
+  const hEx = await page.evaluate(() => WT.db.history[0].exercises[0].exId);
+  await page.locator('.page [data-act="exDetail"]').first().tap(); await settle();
+  ok(await detailOk(hEx), 'tapping an exercise in history shows its description');
   await page.evaluate(() => WT.closeSheet(true)); await settle();
-  await page.evaluate(() => WT.A.openDemo({ id: 'hammer-curl' })); await settle();
-  const demo = await page.locator('.sheet').last().innerText();
-  ok(demo.includes('palms facing each other (like holding hammers)') && /brachialis/.test(demo), 'demonstration sheet: description plus the extra tip');
+
+  console.log('Detail, demonstration, alternating wording');
+  await page.evaluate(() => WT.A.exDetail({ id: 'alt-db-curl' })); await settle();
+  ok(await detailOk('alt-db-curl') && (await page.locator('.sheet').last().innerText()).includes('Curl one dumbbell up to the shoulder and lower it, then curl the other'), 'alternating curl: its own steps');
+  await page.evaluate(() => WT.closeSheet(true)); await settle();
+  await page.evaluate(() => WT.A.openDemo({ id: 'pushup', v: 'knees' })); await settle();
+  const demo = await page.evaluate(() => { const sh = [...document.querySelectorAll('.sheet')].pop(); return { n: sh.querySelectorAll('ul.ex-how li').length, t: sh.innerText }; });
+  ok(demo.n >= 3 && demo.t.includes('From the knees:'), 'demonstration sheet: bullets plus the chosen variation');
   await page.evaluate(() => WT.closeSheet(true)); await settle();
 
   console.log('Custom exercise');
   await page.evaluate(() => WT.A.exEdit({})); await settle();
   await page.fill('.sheet [data-k="name"]', 'Band Pull-Apart');
-  await page.fill('.sheet textarea[data-k="how"]', 'Hold a band at shoulder height with both hands and pull the ends apart until it touches your chest.');
+  await page.fill('.sheet textarea[data-k="how"]', 'Hold a band at shoulder height with both hands. Pull the ends apart until it touches your chest.');
   await page.click('.sheet [data-act="exfSave"]'); await settle();
-  const cust = await page.evaluate(() => { const e = WT.exercises.find((x) => x.name === 'Band Pull-Apart'); return e && WT.exHow(e); });
-  ok(/pull the ends apart/.test(cust || ''), 'a new custom exercise saves and shows its own description');
-  const builtinEdit = await page.evaluate(() => { WT.closeSheet(true); WT.A.exEdit({ id: 'db-curl' }); return document.querySelector('.sheet textarea[data-k="how"]').value === WT.ex('db-curl').how; });
-  ok(builtinEdit, 'editing a built-in exercise shows its description in “How to do it”');
+  const cid = await page.evaluate(() => (WT.exercises.find((x) => x.name === 'Band Pull-Apart') || {}).id);
+  await page.evaluate((id) => { WT.closeSheet(true); WT.A.exDetail({ id }); }, cid); await settle();
+  ok(cid && (await detailOk(cid)), 'a custom exercise’s description shows as bullets');
   await page.evaluate(() => WT.closeSheet(true));
 
   console.log('Desktop');
@@ -125,8 +89,10 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   dp.on('pageerror', (e) => errors.push(e.message));
   await dp.goto(URL); await dp.evaluate(() => localStorage.clear());
   await dp.goto(URL + '#/generate'); await dp.waitForTimeout(250);
-  await dp.click('[data-act="genType"][data-k="push"]'); await dp.click('[data-act="generate"]'); await dp.waitForSelector('.ex-row .ex-how');
-  ok((await dp.locator('.ex-row .ex-how').count()) === (await dp.locator('.ex-row').count()), 'desktop plan rows show descriptions too');
+  await dp.click('[data-act="genType"][data-k="push"]'); await dp.click('[data-act="generate"]'); await dp.waitForSelector('.ex-row');
+  ok((await dp.locator('.ex-row .ex-how').count()) === 0, 'desktop plan rows have no descriptions');
+  await dp.locator('.ex-row [data-act="exDetail"]').first().click(); await dp.waitForTimeout(250);
+  ok((await dp.locator('.sheet ul.ex-how li').count()) >= 2, 'desktop detail shows bullets');
   await dp.locator('.plan-list').first().screenshot({ path: `${SHOTS}/how-plan-desktop.png` }).catch(() => {});
   await desk.close();
 
