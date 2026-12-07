@@ -1020,17 +1020,70 @@ section('Performance with a year of data');
   WT.load(); IN.invalidate();
   const r3 = run();
   ok(WT.db.intel.assessedAt === at2 && JSON.stringify(r3) === JSON.stringify(stored.last), 'S26c: after reload the stored assessment is served and assessedAt kept');
-  // A change persisted with an immediate flush BEFORE the render (imports, removals): the assessment lives in memory
-  // until the next save; a reload without one re-assesses from the stored `last` and stamps a new time.
+  // A change persisted with an immediate flush BEFORE the render (imports, removals): current() schedules its own
+  // debounced save (an earlier assessment exists), so after the debounce a reload keeps the assessment time.
+  let saveCalls = 0;
+  const counted = function () { saveCalls++; return realSave.apply(this, arguments); };
   const backup = WT.exportData();
   clock.set(Date.now() + 5 * 60e3);
   WT.importData(backup.replace(/"proteinTarget": 160/, '"proteinTarget": 170'), 'replace');
+  WT.save = counted; saveCalls = 0;
   const r4 = run();
   const at4 = WT.db.intel.assessedAt;
+  WT.save = realSave;
+  ok(saveCalls >= 1, `S26d(i): the render after an immediate-flush change schedules a save (${saveCalls})`);
+  await tick(400);
+  ok(JSON.parse(mem['wt.data.v1']).intel.assessedAt === at4, 'S26d(i): that save wrote the new assessment to storage');
   clock.set(Date.now() + 5 * 60e3);
   WT.load(); IN.invalidate();
   run();
-  ok(r4 && WT.db.intel.assessedAt === at4, `S26d: an assessment made after an immediate-flush change keeps its time across a reload (${at4} → ${WT.db.intel.assessedAt}) — needs the next save (unload/hidden flush in the app)`);
+  ok(r4 && WT.db.intel.assessedAt === at4, `S26d: an assessment made after an immediate-flush change keeps its time across a reload (${at4} → ${WT.db.intel.assessedAt})`);
+  // (ii) unchanged data: repeated renders (cached and uncached) never save or write
+  WT.save = counted; saveCalls = 0;
+  let snapStr = mem['wt.data.v1'];
+  for (let i = 0; i < 3; i++) { run(); IN.invalidate(); run(); }
+  WT.save = realSave;
+  await tick(400);
+  ok(saveCalls === 0 && mem['wt.data.v1'] === snapStr, `S26e(ii): unchanged-data renders never save (${saveCalls})`);
+  // (ii) first-ever assessment over existing data (upgrade / fresh install with a restore) never saves
+  delete WT.db.intel; WT.flush(); await tick(250);
+  WT.load(); IN.invalidate();
+  snapStr = mem['wt.data.v1'];
+  WT.save = counted; saveCalls = 0;
+  ok(!!run(), 'S26f: first-ever assessment produced');
+  WT.save = realSave;
+  await tick(400);
+  ok(saveCalls === 0 && mem['wt.data.v1'] === snapStr, `S26f(ii): a first-ever assessment (no stored signature) never saves (${saveCalls})`);
+  // persist it through an ordinary save so later checks start from a stored assessment
+  WT.flush(); await tick(250);
+  // (iii) a new day with no new data re-assesses but never saves
+  clock.set(Date.now() + 86400e3);
+  WT.load(); IN.invalidate();
+  snapStr = mem['wt.data.v1'];
+  WT.save = counted; saveCalls = 0;
+  const r5 = run();
+  WT.save = realSave;
+  await tick(400);
+  ok(r5 && saveCalls === 0 && mem['wt.data.v1'] === snapStr, `S26g(iii): a day change without new data does not save (${saveCalls})`);
+  clock.set(Date.now() - 86400e3);
+  // (iv) a stale second tab: its WT.db comes from older storage whose sig matches its stored intel.lastSig;
+  // another tab then writes newer data. Rendering Home in the stale tab must never save over it.
+  WT.load(); IN.invalidate(); run(); WT.flush(); await tick(250);
+  const oldStr = mem['wt.data.v1'];
+  const staleDb = JSON.parse(oldStr);
+  N.addItems([{ name: 'Other tab', qty: 1, unit: 'serving', per: { p: 30, cal: 150 } }], today());
+  run(); WT.flush(); await tick(400);
+  const newStr = mem['wt.data.v1'];
+  ok(newStr !== oldStr, 'S26h: the other tab wrote newer data');
+  mem['wt.data.v1'] = oldStr; WT.load(); mem['wt.data.v1'] = newStr; IN.invalidate();
+  ok(JSON.stringify(WT.db) === JSON.stringify(staleDb) && IN.sameSig(WT.db.intel.lastSig, IN.signature()), 'S26h: stale tab holds the old data with a matching stored signature');
+  WT.save = counted; saveCalls = 0;
+  run(); IN.invalidate(); run();
+  clock.set(Date.now() + 86400e3); IN.invalidate(); run(); clock.set(Date.now() - 86400e3);
+  WT.save = realSave;
+  await tick(400);
+  ok(saveCalls === 0 && mem['wt.data.v1'] === newStr, `S26h(iv): rendering in a stale tab never saves over newer data (${saveCalls})`);
+  WT.load(); IN.invalidate();
   clock.set(Date.now() - 10 * 60e3);
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
