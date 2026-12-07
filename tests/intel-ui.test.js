@@ -152,7 +152,39 @@ function seed(kind) {
     ok(s3.assessedAt !== s1.assessedAt, 'a logged weight re-assesses (assessedAt moves)');
     ok(s3.history.length === 1, 'still one history entry today');
     ok(s3.last.changed.includes('weight'), 'weight marked changed: ' + s3.last.changed);
+    // The save the weigh-in scheduled carries the assessment: reload → same assessedAt, no re-stamp
+    await page.waitForTimeout(400);
+    const disk = await page.evaluate(() => JSON.parse(localStorage.getItem('wt.data.v1')).intel);
+    ok(disk.assessedAt === s3.assessedAt && disk.last && disk.last.at === s3.last.at, 'the weigh-in’s own save persisted the new assessment (before any reload)');
+    await page.reload(); await home(); await page.waitForTimeout(300);
+    const s4 = await page.evaluate(() => JSON.parse(JSON.stringify(WT.db.intel)));
+    ok(s4.assessedAt === s3.assessedAt && JSON.stringify(s4.last) === JSON.stringify(s3.last), 'after reload: assessedAt preserved, no re-assessment stamp');
   } else ok(false, 'log weight sheet opens');
+
+  console.log('Fresh install: rendering never writes storage');
+  {
+    const fctx = await browser.newContext({ ...devices['iPhone 13'] });
+    await serve(fctx);
+    await fctx.addInitScript(() => {
+      window.__writes = 0; window.__saves = [];
+      const orig = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k) { if (k === 'wt.data.v1') window.__writes++; return orig.apply(this, arguments); };
+      document.addEventListener('DOMContentLoaded', () => { const f = WT.save; WT.save = function () { window.__saves.push((new Error().stack || '').split('\n').slice(2, 8).join(' / ')); return f.apply(this, arguments); }; });
+    });
+    const fp = await fctx.newPage();
+    fp.on('pageerror', (e) => errors.push('fresh: ' + e.message));
+    await fp.goto(URL + '#/dashboard');
+    await fp.waitForTimeout(1200);
+    ok((await fp.locator('.ov-prog').count()) === 1, 'fresh install shows the panel');
+    const f = await fp.evaluate(() => ({ writes: window.__writes, saves: window.__saves }));
+    ok(!f.saves.some((x) => /intel|views-overall|overallHomeCard/.test(x)), 'no save is requested by the Overall Progress code on a fresh install: ' + f.saves.join(' | ').slice(0, 300));
+    ok(f.saves.every((x) => /achievements\.js/.test(x)) && f.writes <= 1, `the only fresh-install write is the existing first-run achievements save (as on dd71f09): ${f.writes} writes; ${f.saves.join(' | ').slice(0, 200)}`);
+    const n0 = f.writes;
+    await fp.evaluate(() => { for (let i = 0; i < 5; i++) WT.rerender(); });
+    await fp.waitForTimeout(500);
+    ok((await fp.evaluate(() => window.__writes)) === n0, 'further Home renders on a fresh install write nothing');
+    await fctx.close();
+  }
 
   console.log('Desktop and dark theme');
   await page.evaluate(() => { WT.db.profile.theme = 'dark'; WT.flush(); });

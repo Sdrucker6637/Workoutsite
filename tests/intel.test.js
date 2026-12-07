@@ -857,6 +857,72 @@ section('23. Trajectory agrees with the areas; eat-more needs food data');
   [md, md2].forEach((r, i) => ok(/^(On course|Off course|Mixed so far|Not enough)[^]*\.$/.test(r.trajectory.text) && !/: \.|, \.|and \./.test(r.trajectory.text), `S23e#${i}: well-formed trajectory ("${r.trajectory.text}")`));
 }
 
+/* ═════════ 24. lb ↔ kg unit switch in logged weights (pre-merge) ═════════ */
+section('24. Unit switch guard');
+{
+  const LBKG = 2.2046;
+  const noUnitArtefacts = (r, label) => {
+    const c = cats(r);
+    ok(c.strength.status !== 'attention' && c.strength.status !== 'positive', `${label}: a unit switch is neither a decline nor an improvement (${c.strength.status}: ${c.strength.text || c.strength.need})`);
+    ok(!findRules(r).some((x) => ['X4', 'X4b', 'X11', 'X1c', 'X8'].includes(x)), `${label}: no strength-based finding from it (${findRules(r)})`);
+    ok(!actionIds(r).includes('recovery-week') && !/Strength (improving|dipping)/.test(r.headline.text), `${label}: no lighter week, no strength headline (${actionIds(r)}; "${r.headline.text}")`);
+    ok(/other unit \(lb\/kg\)/.test([c.strength.need || ''].concat(c.strength.evidence || []).join(' ')), `${label}: the card says older weights look like the other unit (${c.strength.need || c.strength.evidence.slice(-1)})`);
+  };
+  // 24a: lb → kg 12 days ago (numbers ÷ 2.2)
+  reset(['Get stronger']);
+  training(56, (d) => (d <= 12 ? 1 / LBKG : 1));
+  food(28, () => 170);
+  const a = run();
+  dump('lb → kg', a);
+  invariants(a, 'S24a');
+  noUnitArtefacts(a, 'S24a');
+  ok(IN.gather().training.strength.unitStep != null, 'S24a: unit step detected');
+  // 24b: kg → lb 12 days ago (numbers × 2.2)
+  reset(['Get stronger']);
+  training(56, (d) => (d <= 12 ? LBKG : 1));
+  const b = run();
+  dump('kg → lb', b);
+  invariants(b, 'S24b');
+  noUnitArtefacts(b, 'S24b');
+  // 24c: kg → lb 30 days ago, then a genuine 10% drop over the last 3 weeks → still detected
+  reset(['Get stronger']);
+  training(56, (d) => (d > 30 ? 1 : LBKG * (d > 21 ? 1 : 0.9)));
+  food(28, () => 170);
+  const c = run();
+  dump('kg → lb, then a real dip', c);
+  invariants(c, 'S24c');
+  ok(cats(c).strength.status === 'attention' && cats(c).strength.metrics.down >= 2, `S24c: a real 10% dip after the switch is still found (${cats(c).strength.status}: ${cats(c).strength.text || cats(c).strength.need})`);
+  // 24d: a genuine 10% dip with no switch: no unit step
+  reset(['Get stronger']);
+  training(56, (d) => (d > 21 ? 1 : 0.9));
+  ok(IN.gather().training.strength.unitStep == null && cats(run()).strength.status === 'attention', 'S24d: a plain 10% dip is not a unit switch');
+  // 24e: one lift jumps ×2.25 (new dumbbells) while the others hold → not a unit switch
+  reset(['Get stronger']);
+  training(56, (d) => 1, { lifts: [['db-bench-press', 50], ['db-row', 55]] });
+  training(56, (d) => (d <= 20 ? 2.25 : 1), { lifts: [['db-curl', 20]] });
+  const e = run();
+  dump('one lift ×2.25', e);
+  invariants(e, 'S24e');
+  ok(IN.gather().training.strength.unitStep == null, `S24e: a single lift's jump among steady lifts is not a unit switch (${IN.gather().training.strength.unitStep})`);
+  ok(cats(e).strength.metrics && (cats(e).strength.metrics.lifts || []).some((l) => l.id === 'db-curl' && l.dir === 'up'), 'S24e: that lift still counts as improved');
+}
+
+/* ═════════ 25. Measured long-range figures (pre-merge) ═════════ */
+section('25. 8-week figures are measured, not extrapolated');
+{
+  reset(['Lose fat']);
+  weighIns(60, (i) => ({ w: 200 - i * 0.1, fat: 25 - i * 0.03 }), { noise: 0.2 });
+  const r = run();
+  dump('60 days of weigh-ins', r);
+  invariants(r, 'S25');
+  const m = r.horizons.monthly.join(' ');
+  const w = m.match(/Over (\d+) weeks, weight is down ([\d.]+) lb/);
+  ok(w && +w[1] >= 7 && +w[1] <= 8, `S25: a long-range weight line with its real span (${m})`);
+  const actual = IN.gather().body.trends56.weight.span * 0.1;
+  ok(w && Math.abs(+w[2] - actual) <= 1.2, `S25: the stated loss (${w && w[2]} lb) matches what was measured (~${actual.toFixed(1)} lb)`);
+  ok(r.summary.length <= 160 && (r.summary.match(/[.!?](\s|$)/g) || []).length <= 2, `S25: summary ≤ 160 chars, ≤ 2 sentences ("${r.summary}")`);
+}
+
 /* ═════════ Invariant sweep over random data ═════════ */
 section('Invariants over 60 random histories');
 {
@@ -925,5 +991,47 @@ section('Performance with a year of data');
   ok(stored < 60, `a stored-result call after a reload takes < 60 ms (${stored.toFixed(1)} ms)`);
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+/* ═════════ 26. Persistence without render-time saves (pre-merge, async) ═════════ */
+(async () => {
+  section('26. current() never saves; the data change’s own save persists the assessment');
+  const tick = (ms) => new Promise((res) => require('timers').setTimeout(res, ms));
+  reset(['Lose fat']);
+  weighIns(30, (i) => ({ w: 190 - i * 0.1, fat: 24 - i * 0.06 }), { noise: 0.2 });
+  training(42, () => 1);
+  food(28, () => 165);
+  WT.flush();
+  await tick(250);
+  const realSave = WT.save;
+  let saves = 0;
+  WT.save = function () { saves++; return realSave.apply(this, arguments); };
+  const before = mem['wt.data.v1'];
+  IN.invalidate();
+  const r1 = run();
+  ok(r1 && saves === 0 && mem['wt.data.v1'] === before, `S26a: assessing (a render) never saves or writes storage (${saves} saves)`);
+  WT.save = realSave;
+  // A data change schedules its own debounced save; rendering right after puts the assessment into that save
+  N.addItems([{ name: 'Shake', qty: 1, unit: 'serving', per: { p: 40, cal: 200 } }], today());
+  const r2 = run();
+  const at2 = WT.db.intel.assessedAt;
+  await tick(400);
+  const stored = JSON.parse(mem['wt.data.v1']).intel;
+  ok(stored.assessedAt === at2 && stored.last && stored.last.at === r2.at && IN.sameSig(stored.lastSig, IN.signature()), 'S26b: the debounced save of the food entry carries the new assessment');
+  // Reload: no re-assessment stamp
+  WT.load(); IN.invalidate();
+  const r3 = run();
+  ok(WT.db.intel.assessedAt === at2 && JSON.stringify(r3) === JSON.stringify(stored.last), 'S26c: after reload the stored assessment is served and assessedAt kept');
+  // A change persisted with an immediate flush BEFORE the render (imports, removals): the assessment lives in memory
+  // until the next save; a reload without one re-assesses from the stored `last` and stamps a new time.
+  const backup = WT.exportData();
+  clock.set(Date.now() + 5 * 60e3);
+  WT.importData(backup.replace(/"proteinTarget": 160/, '"proteinTarget": 170'), 'replace');
+  const r4 = run();
+  const at4 = WT.db.intel.assessedAt;
+  clock.set(Date.now() + 5 * 60e3);
+  WT.load(); IN.invalidate();
+  run();
+  ok(r4 && WT.db.intel.assessedAt === at4, `S26d: an assessment made after an immediate-flush change keeps its time across a reload (${at4} → ${WT.db.intel.assessedAt}) — needs the next save (unload/hidden flush in the app)`);
+  clock.set(Date.now() - 10 * 60e3);
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

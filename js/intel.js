@@ -407,7 +407,8 @@ WT.intel = WT.intel || {};
       }
     }
     // X4 / X4b — strength declining. "Regular training" is only said when the logs show it (facts.consistent !== false).
-    const fewerThanPlan = f.consistent === false || (isNum(f.perWeek) && f.perWeek < planNum(snap) * 0.8);
+    // Same tolerance as facts.consistent (intel-training.js): plan − max(0.25, 0.2 × plan).
+    const fewerThanPlan = f.consistent === false || (isNum(f.perWeek) && f.perWeek < planNum(snap) - Math.max(0.25, 0.2 * planNum(snap)));
     if (strDown && f.trainedEnough) {
       let id, why, conf, cause;
       const regular = f.consistent !== false;
