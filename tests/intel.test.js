@@ -781,6 +781,16 @@ section('22. Fix round: calorie gap, resolution, day windows');
   training(27, () => 1, { every: 27, until: 27 });
   const g = IN.gather().training.frequency;
   ok(g.strength28 === 1, `S22f: the 28-day window holds days 0…27 (got ${g.strength28} of the sessions 27 and 28 days ago)`);
+  // 22h: 100% upper-body training ranks the lower-body suggestion above the push/pull tweak
+  reset(['Lose fat']);
+  WT.db.profile.strengthPerWeek = 2;
+  training(28, () => 1, { lifts: UPPER, every: 4, type: 'upper' }); // 7 sessions: below the 8-session gate for "neglected"
+  food(28, (i) => (i % 2 ? 165 : 90));
+  const ub = run();
+  dump('upper only, 7 sessions', ub);
+  invariants(ub, 'S22h');
+  const iu = actionIds(ub).indexOf('upper-lower'), ip = actionIds(ub).indexOf('push-pull');
+  ok(iu >= 0 && (ip < 0 || iu < ip), `S22h: with ${Math.round(IN.gather().training.balance.upperShare * 100)}% upper-body sets, "fit a lower-body session" outranks "add a row" (${actionIds(ub)}; training scores ${JSON.stringify(IN.assessTraining(IN.gather().training, { goal: ub.goal, plan: { strengthPerWeek: 2 }, day: ub.day }).recommendations.map((x) => [x.id, x.score]))})`);
   // 22g: "regular training" wording only when the plan is met
   reset(['Get stronger']);
   training(56, (d) => (d > 21 ? 1 : 0.9), { every: 3, until: 8 });
