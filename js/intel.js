@@ -268,7 +268,9 @@ WT.intel = WT.intel || {};
       const gkg = target / kg;
       c.metrics.gPerKg = rnd(gkg, 2);
       const floor = T.proteinFloor[mode] || T.proteinFloor.default;
-      if (gkg < floor) c.metrics.targetLow = { gPerKg: rnd(gkg, 1), floor, suggest: Math.round((floor * kg) / 5) * 5 };
+      // Only clearly below the floor (≥ 5 %): bodyweight moves daily, and a note that rounds to the floor itself
+      // ("about 1.8 g/kg … 1.8 g/kg is a common minimum") would contradict itself.
+      if (gkg < floor * 0.95) c.metrics.targetLow = { gPerKg: rnd(gkg, 1), floor, suggest: Math.ceil((floor * kg) / 5) * 5 };
     }
     // Calories: only against a set target, only on days where every item had calories
     if (c.metrics.calTarget) {
