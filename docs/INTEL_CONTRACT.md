@@ -126,7 +126,26 @@ At minimum it holds:
   stale: bool }             // true when no new data arrived and the prior conclusion is kept
 ```
 
-`WT.intel.assessTraining(snap.training, { goal, plan, now, day })` (Agent 3) returns `{ balance, strength, recovery }` as Category objects. It also returns `facts`: the booleans and numbers that the cross rules in `intel.js` need, such as `consistent`, `strengthDir`, `declining`, `trainedEnough`, `neglected:[groups]`, `recoverySignals:n`. Agent 3 documents `facts`, and Agent 2 consumes only what is documented.
+`WT.intel.assessTraining(snap.training, { goal, plan, now, day })` (Agent 3) returns `{ balance, strength, recovery, facts }`. The first three are Category objects. `facts` is fixed as follows, and Agent 2 uses nothing else from it:
+
+```js
+facts: {
+  hasTraining: bool,             // any completed session in the last 90 days
+  strengthSessions28: number,
+  perWeek: number|null,          // strength sessions per tracked week (prorated for new users)
+  consistent: bool|null,         // perWeek ≥ 0.8 × plan.strengthPerWeek with ≥ 3 tracked weeks; null = can't tell
+  strengthDir: 'up'|'down'|'stable'|null,   // null = insufficient comparable lifts
+  strengthLifts: number,         // comparable lifts behind strengthDir
+  trainedEnough: bool,           // enough recent training for a decline to mean anything (≥ 4 strength sessions in 21 days)
+  neglected: [groupId],          // only when the balance data gate passes; otherwise []
+  recoverySignals: number,       // count of recovery strain signals that fired (RHR excluded)
+  rhrElevated: bool,             // informational; never the only cause of an action
+  lastSessionDay: 'YYYY-MM-DD'|null,
+  newSessionToday: bool,
+}
+```
+
+The category ids are fixed as `balance`, `strength` and `recovery`, each with the full Category shape. Agent 3 also returns `recommendations: [{ id, text, why, evidence, score }]` with training-only action candidates (ids `focus-<group>`, `recovery-week`, `consistency`, `upper-lower`, `push-pull`). Agent 2 merges these candidates into the action ranking.
 
 ### Actions
 
