@@ -12,7 +12,7 @@
  * Data integrity: every number comes from the assessment result or the snapshot it was computed from
  * (WT.intel.snapshot). Unlogged days are drawn as "not logged", never as zero or a miss. Charts only render when the
  * same minimum the trend rules use is met (6 days across 2 weeks); otherwise a compact "what's needed" row shows
- * progress toward that minimum. Scale body-fat and lean values are drawn hollow and labelled estimates; a lean series
+ * progress toward that minimum. Body-fat and lean values are drawn hollow and labelled estimates; a lean series
  * calculated from weight × body fat is dashed and labelled calculated. Forge has no numeric weight or body-fat goal,
  * so those charts have no goal line; protein and sessions do have targets, and those are drawn.
  *
@@ -96,8 +96,12 @@ WT.intel = WT.intel || {};
     // Nutrition: the last 7 COMPLETE days (today excluded, as in the assessment) + today so far
     const nut = snap.nutrition || {};
     const tg = snap.targets || {};
-    const target = isNum(tg.p) && tg.p > 0 ? tg.p : 150;
-    const lo = Math.round((target * 0.9) / 5) * 5; // same band as the nutrition category
+    // Protein target: the profile target (WT.nut.targets().p, the same value the Food screen shows), read from the
+    // assessment's nutrition metrics when present so every display uses the numbers the assessment judged with.
+    // The "at target" band is WT.nut.band(target).lo (±10%), the rule the Food trends and the assessment both use.
+    const nmx = (r && r.categories && r.categories.nutrition && r.categories.nutrition.metrics) || {};
+    const target = isNum(nmx.target) && nmx.target > 0 ? nmx.target : isNum(tg.p) && tg.p > 0 ? tg.p : 150;
+    const lo = isNum(nmx.bandLo) ? nmx.bandLo : WT.nut && WT.nut.band ? WT.nut.band(target).lo : Math.round((target * 0.9) / 5) * 5;
     const byDay = {};
     (nut.days || []).forEach((d) => d && d.n > 0 && (byDay[d.date] = d));
     const week = [];
@@ -142,7 +146,7 @@ WT.intel = WT.intel || {};
   /** Tiny line of daily values (tiles). Needs the same minimum as the charts. */
   function spark(s, cls) {
     if (!s || !s.enough) return '';
-    const W = 52, H = 18, P = 2;
+    const W = 52, H = 16, P = 2;
     const pts = s.pts.filter((x) => x.k >= addDays(s.to, -27));
     if (pts.length < 4) return '';
     const vs = pts.map((x) => x.v);
@@ -306,7 +310,7 @@ WT.intel = WT.intel || {};
     if (id === 'protein-consistency' && isNum(nm.avgP) && nm.target) {
       return {
         h: `<b class="tnum">${nm.avgP} g</b> avg <span class="t3">· target ${nm.target} g</span>`,
-        r: n7 ? `${n7.hit7}/${n7.valid7} days this wk` : `${nm.hit28}/${nm.valid28} days`,
+        r: n7 ? `${n7.hit7}/${n7.valid7} days ≥ ${nm.bandLo} g` : `${nm.hit28}/${nm.valid28} days ≥ ${nm.bandLo} g`,
         bar: meter(nm.avgP, nm.target, { mark: nm.bandLo, tone: 'attention', aria: `Average ${nm.avgP} g of ${nm.target} g` }),
         f: (v ? weekDots(v.nutrition, true) : '') + foot(n7 ? `${n7.hit7} of ${n7.valid7} logged days ≥ ${nm.bandLo} g this week` : `${nm.hit28} of ${nm.valid28} logged days ≥ ${nm.bandLo} g`),
         c: `${nm.avgP}/${nm.target} g avg`,
@@ -391,7 +395,7 @@ WT.intel = WT.intel || {};
   /* ═════════════════════ EXPANDED SECTIONS ═════════════════════ */
   const secHead = (icon, title, chips) => `<div class="ov-sh"><span class="ov-sh-t">${I(icon, 15)}${esc(title)}</span>${chips || ''}</div>`;
   const chip = (c) => (c ? `<span class="ov-chip ${st(c)}">${STATUS[st(c)]}</span>` : '');
-  const kind = (k) => `<span class="ov-kind ${k}">${k === 'measured' ? 'Measured' : k === 'calculated' ? 'Calculated' : 'Scale estimate'}</span>`;
+  const kind = (k) => `<span class="ov-kind ${k}">${k === 'measured' ? 'Measured' : k === 'calculated' ? 'Calculated' : 'Estimate'}</span>`;
 
   function bodySection(r, v) {
     const c = r.categories || {};
@@ -426,7 +430,7 @@ WT.intel = WT.intel || {};
     if (v && v.lean.enough) cards.push(card('Lean mass', v.lean.kind, v.lean, dchip(known(B) ? bm.leanChange28 : null, u, bm.leanLoss ? 'attention' : 'neutral', known(B) ? bm.leanDir : null), B, 'Lean mass', (x) => `${num(x, 1)} ${u}`, u === 'kg' ? 1 : 2, bm.leanLoss ? 'A falling lean estimate is possible muscle loss, not proof of it.' : v.lean.kind === 'calculated' ? 'Calculated from weight × (1 − body fat %).' : ''));
     if (!cards.length && !needs.length) return '';
     return `<section class="ov-sec-b">${secHead('scale', 'Weight & body composition', '')}
-      ${cards.length ? `<div class="ov-ccs">${cards.join('')}</div><p class="ov-legend footnote t3"><span><i class="ov-lg dot"></i>Measured</span><span><i class="ov-lg ring"></i>Scale estimate</span><span><i class="ov-lg trend"></i>4-week trend</span><span>No numeric weight goal is set in Forge, so no goal line.</span></p>` : ''}
+      ${cards.length ? `<div class="ov-ccs">${cards.join('')}</div><p class="ov-legend footnote t3"><span><i class="ov-lg dot"></i>Measured</span><span><i class="ov-lg ring"></i>Estimate</span><span><i class="ov-lg trend"></i>4-week trend</span><span>No numeric weight goal is set in Forge, so no goal line.</span></p>` : ''}
       ${needs.join('')}
     </section>`;
   }
@@ -508,7 +512,7 @@ WT.intel = WT.intel || {};
     if (isNum(src.daysSinceStrength)) tiles.push(`<div class="ov-mini"><span class="ov-mini-l">Since strength</span><b class="tnum">${src.daysSinceStrength}</b><small class="t3">${src.daysSinceStrength === 1 ? 'day' : 'days'}</small></div>`);
     const inferred = tiles.length ? `<div class="ov-src"><span class="ov-kind inferred">From your training logs</span></div><div class="ov-minis">${tiles.join('')}</div>` : '';
     const hr = rhr
-      ? `<div class="ov-src"><span class="ov-kind measured">Measured · Apple Watch</span><span class="footnote t3">information only</span></div><div class="ov-minis"><div class="ov-mini"><span class="ov-mini-l">Resting HR, 7-day avg</span><b class="tnum">${rhr.avg7}</b><small class="t3">bpm${rhr.baseline != null ? ` · baseline ${rhr.baseline}` : ''}</small>${rhr.baseline != null && isNum(rhr.diff) ? `<span class="ov-delta ${rhr.diff >= 5 ? 'attention' : 'neutral'}">${arrow(rhr.diff > 0.5 ? 'up' : rhr.diff < -0.5 ? 'down' : 'stable')}${signed(rhr.diff, 0)} bpm</span>` : ''}</div></div>`
+      ? `<div class="ov-src"><span class="ov-kind imported">Imported resting HR</span><span class="footnote t3">from your heart &amp; activity paste · information only</span></div><div class="ov-minis"><div class="ov-mini"><span class="ov-mini-l">Resting HR, 7-day avg</span><b class="tnum">${rhr.avg7}</b><small class="t3">bpm${rhr.baseline != null ? ` · baseline ${rhr.baseline}` : ''}</small>${rhr.baseline != null && isNum(rhr.diff) ? `<span class="ov-delta ${rhr.diff >= 5 ? 'attention' : 'neutral'}">${arrow(rhr.diff > 0.5 ? 'up' : rhr.diff < -0.5 ? 'down' : 'stable')}${signed(rhr.diff, 0)} bpm</span>` : ''}</div></div>`
       : '';
     return `<section class="ov-sec-b">${secHead('moon', 'Recovery', chip(R))}${inferred}${hr}<p class="ov-legend footnote t3">Sleep and HRV are not available in Forge.</p></section>`;
   }
@@ -592,23 +596,22 @@ WT.intel = WT.intel || {};
     return `<details class="panel ov-prog tone-${tone}" ${WT.h.keepOpen('overall')}>
       <summary class="ov-sum">
         <div class="ov-hero">${ring(ids, cats, tone)}<div class="ov-hero-t">
-          <span class="ov-k">Overall progress</span>
+          <div class="ov-kr"><span class="ov-k">Overall progress</span><span class="ov-more"><span class="o">Details</span><span class="c">Hide</span>${I('chevD', 14)}</span></div>
           <div class="ov-head">${esc((r.headline && r.headline.text) || 'Your overall progress')}</div>
           ${summary ? `<p class="ov-sumtxt" title="${esc(summary)}">${esc(summary)}</p>` : ''}
         </div></div>
         <ul class="ov-inds" aria-label="Status by area">${tiles}</ul>
         ${next}
-        <div class="ov-foot"><span class="footnote t3 tnum">${date ? esc(date) : ''}</span><span class="ov-more"><span class="o">Charts &amp; details</span><span class="c">Hide details</span>${I('chevD', 14)}</span></div>
       </summary>
       <div class="ov-body">
-        ${goal ? `<p class="ov-goal">${goal}</p>` : ''}
+        ${goal || date ? `<p class="ov-goal">${goal}${date ? `<span class="ov-at tnum">${esc(date)}</span>` : ''}</p>` : ''}
         ${plan}
         ${bodySection(r, v)}
         ${nutritionSection(r, v)}
         ${trainingSection(r, v)}
         ${recoverySection(r, v)}
         ${analysisHtml(r)}
-        <p class="ov-basis">Calculated on this device from your logged data. Scale body-fat and lean mass are estimates; days you don’t log are left out, never counted as zero.</p>
+        <p class="ov-basis">Calculated on this device from your logged data. Body-fat and lean-mass figures are estimates; days you don’t log are left out, never counted as zero.</p>
       </div>
     </details>`;
   }

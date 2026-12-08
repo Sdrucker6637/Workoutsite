@@ -10,7 +10,8 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
 
 /** Runs in the page. Mock data through the app's own import / logging functions.
- *  kind: 'empty' | 'partial' (a few days of everything) | 'full' (8+ weeks, gaps in food logging, RHR) | 'long' (a year) */
+ *  kind: 'empty' | 'partial' (a few days of everything) | 'full' (8+ weeks, gaps in food logging, RHR) | 'long' (a year)
+ *        | 'two' (as full, with protein under target on most logged days: two actions, protein + training balance) */
 function seed(kind) {
   const DAY = 864e5;
   const at = (daysAgo, h) => { const d = new Date(Date.now() - daysAgo * DAY); d.setHours(h, 5, 0, 0); return d > Date.now() - 6e5 ? new Date(Date.now() - 6e5 - (24 - h) * 6e4) : d; };
@@ -20,7 +21,7 @@ function seed(kind) {
   WT.db.profile.proteinTarget = 150;
   WT.db.profile.strengthPerWeek = 3;
   if (kind === 'empty') { WT.flush(); return; }
-  const days = kind === 'long' ? 365 : kind === 'full' ? 70 : 4;
+  const days = kind === 'long' ? 365 : kind === 'full' || kind === 'two' ? 70 : 4;
   const lines = ['forge-health|1|' + new Date().toISOString()];
   for (let i = days; i >= 1; i--) {
     if (kind !== 'partial' && i % 5 === 3) continue; // some days without a weigh-in
@@ -51,7 +52,7 @@ function seed(kind) {
   const foodDays = kind === 'partial' ? 3 : Math.min(days, 56);
   for (let i = 1; i <= foodDays; i++) {
     if (kind !== 'partial' && (i === 2 || i % 9 === 4)) continue; // unlogged days — must show as "not logged", not zero
-    const p = i % 3 === 0 ? 155 : i % 3 === 1 ? 120 : 100;
+    const p = kind === 'two' ? (i % 4 === 0 ? 150 : i % 4 === 1 ? 110 : 95) : i % 3 === 0 ? 155 : i % 3 === 1 ? 120 : 100;
     N.addItems([{ name: 'Meal', qty: 1, unit: 'serving', per: { p, cal: 2100, c: 200, f: 60 } }, { name: 'Snack', qty: 1, unit: 'serving', per: { p: 10, cal: 200 } }], N.addDays(N.dayKey(new Date()), -i));
   }
   N.addItems([{ name: 'Breakfast', qty: 1, unit: 'serving', per: { p: 42, cal: 500 } }], N.dayKey(new Date()));
@@ -154,7 +155,7 @@ async function run() {
   ok((await page.locator('.ov-wb-pl').count()) === 4, 'plan line across the weekly bars');
   ok((await page.locator('.ov-gbars li').count()) === 6, 'six muscle-group bars');
   ok((await page.locator('.ov-lifts li').count()) >= 2, 'comparable-lift bars');
-  ok((await page.locator('.ov-kind.inferred').count()) === 1 && (await page.locator('.ov-kind.measured', { hasText: 'Apple Watch' }).count()) === 1, 'recovery separates training-log signals from measured resting HR');
+  ok((await page.locator('.ov-kind.inferred').count()) === 1 && (await page.locator('.ov-kind.imported', { hasText: 'Imported resting HR' }).count()) === 1, 'recovery separates training-log signals from imported resting HR');
   ok(!(await page.locator('details.ov-full').evaluate((d) => d.open)), 'full written analysis closed by default');
   await page.tap('.ov-full > summary'); await page.waitForTimeout(200);
   ok((await page.locator('.ov-full .ov-row').count()) >= 6, 'full analysis has the written assessment');
@@ -182,6 +183,45 @@ async function run() {
   ok((await page.locator('.ov-cc').nth(0).locator('.ov-cc-v b').innerText()).startsWith('190'), 'latest weight updates to 190');
   ok(/72\s*\/\s*150 g/.test(await page.locator('.ov-stat', { hasText: 'Today so far' }).innerText()), 'today’s protein updates (42 → 72 g); was ' + todayBefore.replace(/\s+/g, ' ') + ` (${hadToday})`);
 
+  console.log('Protein target: one source for every display');
+  await load('two');
+  for (const tgt of [150, 160]) {
+    await page.evaluate((t) => { WT.db.profile.proteinTarget = t; WT.flush(); WT.intel.invalidate(); }, tgt);
+    await page.reload(); await home(); await open();
+    const P = await page.evaluate(() => {
+      const r = WT.intel.current();
+      const m = r.categories.nutrition.metrics;
+      const t = WT.nut.targets().p;
+      const q = (sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+      return {
+        t, band: WT.nut.band(t).lo, mt: m.target, mlo: m.bandLo,
+        food: q('.food-mini'), tile: q('.ov-tile.ov-ind')[2], card: q('.ov-plan .ov-act').find((x) => /protein/i.test(x)) || '',
+        compact: q('.ov-next .ov-am-c'), stats: q('.ov-sec-b .ov-stat'), action: (r.actions.find((a) => a.id === 'protein-consistency') || {}).text || '',
+      };
+    });
+    ok(P.t === tgt && P.mt === tgt && P.mlo === P.band, `target ${tgt}: assessment uses the profile target (${P.mt}) and the Food band (≥ ${P.mlo} g = WT.nut.band ${P.band})`);
+    ok(P.food.some((x) => x.includes(`/ ${tgt} g`)), `target ${tgt}: Home food summary shows / ${tgt} g`);
+    ok(P.tile.includes(`/ ${tgt} g`), `target ${tgt}: nutrition tile shows / ${tgt} g: ` + P.tile);
+    ok(P.card.includes(`target ${tgt} g`) && P.card.includes(`≥ ${P.band} g`), `target ${tgt}: action card shows target ${tgt} g and the ≥ ${P.band} g band: ` + P.card.slice(0, 160));
+    ok(!P.action || P.action.includes(`${P.band} g`), `target ${tgt}: the action text names the same band (${P.action})`);
+    ok(P.compact.some((x) => x.includes(`/${tgt} g`)), `target ${tgt}: collapsed action card shows /${tgt} g: ` + P.compact.join(' | '));
+    const today = P.stats.find((x) => /^Today so far/.test(x)) || '', avg = P.stats.find((x) => /^Average/.test(x)) || '', week = P.stats.find((x) => /^Protein, last 7 days/.test(x)) || '';
+    ok(today.includes(`/ ${tgt} g`) && avg.includes(`/ ${tgt} g`), `target ${tgt}: today and average show / ${tgt} g`);
+    ok(week.includes(`≥ ${P.band} g`), `target ${tgt}: 7-day row uses the ≥ ${P.band} g band`);
+    const states = await page.evaluate(() => [...document.querySelectorAll('.ov-body .ov-week:not(.sm) li')].map((e) => [e.className.replace('ov-wk ', ''), e.querySelector('.ov-wv').textContent]));
+    const band = P.band;
+    ok(states.every(([c, v]) => c === 'none' ? v === '–' : c === 'partial' || (c === 'hit') === (+v >= band)), `target ${tgt}: each day's colour matches its grams vs ${band} g: ` + states.map((x) => x.join(':')).join(' '));
+  }
+  await page.evaluate(() => { WT.db.profile.proteinTarget = 150; WT.flush(); WT.intel.invalidate(); });
+
+  console.log('Resting heart rate: no device attribution');
+  await page.reload(); await home(); await open();
+  const hrSrc = await page.evaluate(() => WT.bio.rhrSummary().latest.src);
+  const body = await txt('.ov-prog');
+  ok(hrSrc === 'Apple Watch' && !/Apple Watch/i.test(body), 'the import says “Apple Watch” (free text), the panel does not repeat it');
+  ok((await page.locator('.ov-kind.imported', { hasText: 'Imported resting HR' }).count()) === 1, 'resting HR labelled “Imported resting HR”');
+  ok(!/Measured · /.test(body) && !/Scale estimate/.test(body), 'no device or scale attribution the data cannot confirm');
+
   console.log('Long history');
   await load('long');
   await open();
@@ -207,6 +247,39 @@ async function run() {
   ok(dark.head >= 4.5, `headline contrast in dark (${dark.head.toFixed(1)})`);
   ok(dark.minStatus >= 3, `tile status colours readable in dark (min ${dark.minStatus.toFixed(1)})`);
   ok(!(await overflow()), 'no overflow (dark)');
+
+  console.log('Two actions on small phones');
+  for (const vp of [{ width: 390, height: 664 }, { width: 375, height: 667 }]) {
+    const c = await browser.newContext({ viewport: vp, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+    await serve(c);
+    const pg = await c.newPage();
+    pg.on('pageerror', (e) => errors.push(`${vp.width}: ` + e.message));
+    await pg.goto(URL); await pg.evaluate(seed, 'two'); await pg.reload(); await pg.goto(URL + '#/dashboard'); await pg.waitForTimeout(400);
+    const M = await pg.evaluate(() => {
+      const box = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; };
+      const p = box('.ov-prog'), top = box('.mtop'), tab = box('.tabs');
+      const r = WT.intel.current();
+      return {
+        actions: r.actions.length, ids: r.actions.map((a) => a.id), h: Math.round(p.height), top: Math.round(p.top),
+        topBar: top ? Math.round(top.bottom) : 0, tabTop: tab ? Math.round(tab.top) : innerHeight, vh: innerHeight,
+        cards: document.querySelectorAll('.ov-next li').length, inds: document.querySelectorAll('.ov-ind').length,
+        metrics: [...document.querySelectorAll('.ov-next .ov-am-c')].map((e) => e.textContent.trim()),
+        over: document.documentElement.scrollWidth > innerWidth + 1,
+        clipped: [...document.querySelectorAll('.ov-prog .ov-tv, .ov-prog .ov-is, .ov-next .ov-at')].some((e) => e.scrollWidth > e.clientWidth + 1),
+        collide: [...document.querySelectorAll('.ov-ind')].filter((t) => { const a = t.querySelector('.ov-is'), b = t.querySelector('.ov-tvis > *'); return a && b && b.offsetWidth && a.getBoundingClientRect().right > b.getBoundingClientRect().left + 0.5; }).map((t) => t.textContent.trim().slice(0, 12)),
+      };
+    });
+    ok(M.actions >= 2 && M.cards === 2, `${vp.width}×${vp.height}: two action cards (${M.ids.join(', ')})`);
+    ok(M.inds === 6, `${vp.width}×${vp.height}: all six indicators`);
+    ok(M.metrics.length === 2 && M.metrics.every((x) => /\d/.test(x)), `${vp.width}×${vp.height}: each card keeps its number: ` + M.metrics.join(' | '));
+    ok(M.h <= 520, `${vp.width}×${vp.height}: collapsed panel ${M.h}px ≤ 520`);
+    const room = M.tabTop - M.topBar;
+    ok(M.h <= room, `${vp.width}×${vp.height}: whole collapsed panel fits between top bar and tab bar (${M.h} ≤ ${room})`);
+    ok(!M.over && !M.clipped, `${vp.width}×${vp.height}: no overflow or clipped tile text`);
+    ok(M.collide.length === 0, `${vp.width}×${vp.height}: tile status words clear of their visuals` + (M.collide.length ? ': ' + M.collide.join(', ') : ''));
+    console.log(`    panel ${M.h}px, starts at y=${M.top} on load; visible on load ${Math.max(0, Math.min(M.top + M.h, M.tabTop) - M.top)}px; space between bars ${room}px`);
+    await c.close();
+  }
 
   const desk = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await serve(desk);

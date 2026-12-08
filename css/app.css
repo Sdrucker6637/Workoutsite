@@ -4589,12 +4589,19 @@ button.tech-tag::after,
 /* Header: status ring + headline */
 .ov-hero {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 12px;
 }
-.ov-hero .ov-k {
-  display: block;
-  margin-bottom: 1px;
+.ov-kr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 18px;
+}
+.ov-kr .ov-more {
+  margin: -12px -8px -12px 0; /* 44 px tall tap area without adding height */
+  padding: 12px 8px;
 }
 .ov-hero-t {
   min-width: 0;
@@ -4605,6 +4612,7 @@ button.tech-tag::after,
   flex: none;
   width: 52px;
   height: 52px;
+  margin-top: 4px;
 }
 .ov-ring svg {
   display: block;
@@ -4644,10 +4652,11 @@ button.tech-tag::after,
   background: color-mix(in srgb, var(--ov-att) 13%, transparent);
 }
 .ov-head {
-  font-size: var(--fs-headline);
+  font-size: 16.5px;
   font-weight: 620;
   letter-spacing: -0.014em;
-  line-height: 1.28;
+  line-height: 1.25;
+  margin-top: 1px;
 }
 .ov-sumtxt {
   color: var(--text-2);
@@ -4657,6 +4666,9 @@ button.tech-tag::after,
   max-width: 44em;
 }
 .ov-hero .ov-sumtxt {
+  font-size: 13px;
+  line-height: 1.35;
+  margin-top: 2px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -4688,7 +4700,7 @@ button.tech-tag::after,
 /* Six area tiles */
 .ov-inds {
   list-style: none;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4700,8 +4712,8 @@ button.tech-tag::after,
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: 't t' 'v v' 's vis';
   align-items: center;
-  gap: 2px 8px;
-  padding: 8px 10px;
+  gap: 1px 8px;
+  padding: 7px 10px;
   border-radius: var(--r-md);
   background: var(--bg);
   font-size: 13px;
@@ -4764,7 +4776,8 @@ button.tech-tag::after,
   overflow: hidden;
 }
 .ov-tv b {
-  font-size: 16px;
+  font-size: 15.5px;
+  line-height: 1.2;
   font-weight: 640;
   letter-spacing: -0.01em;
 }
@@ -4826,7 +4839,7 @@ button.tech-tag::after,
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  height: 20px;
+  height: 16px;
 }
 .ov-mbars i {
   width: 5px;
@@ -4972,6 +4985,17 @@ button.tech-tag::after,
   outline-width: 1px;
   outline-offset: -1px;
 }
+/* Narrow phones: the status word is written and coloured, so its dot can go;
+   smaller week dots leave room for "Needs focus" beside them. */
+@media (max-width: 400px) {
+  .ov-tile .ov-is .ov-dot {
+    display: none;
+  }
+  .ov-tile .ov-week.sm i {
+    width: 5px;
+    height: 5px;
+  }
+}
 
 /* Top actions (collapsed) and action plan (expanded) */
 .ov-next,
@@ -4983,7 +5007,8 @@ button.tech-tag::after,
   gap: 8px;
 }
 .ov-next {
-  margin-top: 10px;
+  margin-top: 8px;
+  gap: 6px;
 }
 .ov-prog[open] .ov-next {
   display: none; /* the expanded action plan shows the same cards with their reasons */
@@ -4991,7 +5016,7 @@ button.tech-tag::after,
 .ov-act {
   display: flex;
   gap: 10px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-radius: var(--r-md);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -5006,7 +5031,7 @@ button.tech-tag::after,
   gap: 6px;
   font-size: 13.5px;
   font-weight: 560;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .ov-act-i {
   flex: none;
@@ -5030,8 +5055,9 @@ button.tech-tag::after,
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 5px;
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
@@ -5090,14 +5116,7 @@ button.tech-tag::after,
   font-weight: 580;
 }
 
-/* Footer toggle */
-.ov-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-top: 10px;
-}
+/* Details toggle (in the header row) */
 .ov-more {
   flex: none;
   display: inline-flex;
@@ -5142,6 +5161,11 @@ button.tech-tag::after,
   color: var(--text-3);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.ov-at {
+  margin-left: auto;
+  padding-left: 8px;
+  white-space: nowrap;
 }
 .ov-goal b {
   font-weight: 600;
@@ -5210,6 +5234,10 @@ button.tech-tag::after,
   color: var(--text-2);
   box-shadow: inset 0 0 0 1px var(--line-2);
   white-space: nowrap;
+}
+.ov-kind.imported {
+  color: var(--ov-neu);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ov-neu) 40%, transparent);
 }
 .ov-kind.measured {
   color: var(--ov-pos);
@@ -5783,7 +5811,7 @@ button.tech-tag::after,
 }
 @media (max-width: 860px) {
   .ov-prog > summary {
-    padding: var(--sp-4) var(--sp-4);
+    padding: 14px var(--sp-4);
   }
   .ov-body {
     padding: var(--sp-1) var(--sp-4) var(--sp-4);
