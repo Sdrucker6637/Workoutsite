@@ -531,7 +531,11 @@ Adjustments only reshape what the existing generator already does — templates,
 
 ## Overall progress (fitness intelligence)
 
-A compact panel on Home, directly below the workout recommendation, that reads all of your logged data together: food, weight, body composition, workouts, muscle balance, strength and recovery signals. It shows a headline, one or two sentences, a status for each of six areas, and the top suggestions. **Details** opens the evidence: overall trajectory, goal alignment, each area with the numbers behind it, an action plan of at most three steps, and short notes for today, this week and this month.
+A compact panel on Home, directly below the workout recommendation, that reads all of your logged data together: food, weight, body composition, workouts, muscle balance, strength and recovery signals. It is visual first, with text for context.
+
+- **At a glance:** a status ring (one segment per area: green improving / on track, amber needs focus, blue steady, grey needs data), a headline and one sentence; six area tiles, each with its status, one key number and a micro-visual (weight and body-fat sparklines, a 7-day protein row, muscle-group bars, lift direction dots, sets this week vs a typical week); and the top two suggestions as cards with one bar and one number each (for example average protein against the target).
+- **Charts & details:** the action plan (each step with its metric, a one-line reason and a shortcut); weight, body-fat and lean-mass charts for the last 8 weeks with the 4-week trend (measured points solid, estimates hollow, calculated lean dashed); protein for each of the last 7 days (at target / under / not logged / possibly incomplete), today so far, and the 4-week average against the target; strength sessions per week against your plan, sets per muscle group against their targets, and comparable lifts; recovery stats from your training logs, kept apart from imported resting heart rate (labelled *Imported resting HR*: the source column of a paste is free text, so Forge doesn't name a device). The protein target is the one in Settings, shown the same everywhere; “at target” means within 10% of it (e.g. ≥ 135 g for 150 g), the same band the Food screen uses. The full written analysis (trajectory, goal alignment, each area's evidence, notes by horizon) sits behind **Full analysis**.
+- **When there isn't enough data** a chart is replaced by a small bar showing progress toward what it needs (for example *4/6 days*), never an empty chart or a zero. Forge has no numeric weight or body-fat goal, so those charts have no goal line; protein and sessions show their targets.
 
 **How it decides.** The rules are fixed and every number comes from your own data. There is no AI model or network call, and it runs on your device. The rules are in `js/intel.js` (`WT.intel.RULES`, `WT.intel.THRESHOLDS`), `js/intel-training.js` and the contract in [`docs/INTEL_CONTRACT.md`](docs/INTEL_CONTRACT.md). Some examples:
 - Weight down and lean mass down with inconsistent protein leads to *hit your protein target*. If strength is holding at the same time, the lean-mass dip is treated as scale variability.
@@ -554,7 +558,7 @@ A compact panel on Home, directly below the workout recommendation, that reads a
 
 **When it updates.** The assessment is stored on this device in `intel` inside your data. It is included in backups, and nothing about it changes generated workouts. It is recalculated only when relevant data changes (food, weigh-ins, workouts, heart data, goals or targets). Overall progress never saves just because Home was viewed: a new assessment is saved together with the data change that caused it. "Assessed …" shows when that last happened. On a new day without new data, the earlier conclusions stay, and only the daily notes refresh. Suggestions keep their start date while they still apply, and drop off when your data shows they're resolved. A history of up to 180 daily snapshots is kept.
 
-Tests: `node tests/intel.test.js` (scenarios, invariants, persistence, migration, import, performance; also run with `FORGE_TEST_TIME=00:10` / `23:50`) and `node tests/intel-ui.test.js` (browser).
+Tests: `node tests/intel.test.js` (scenarios, invariants, persistence, migration, import, performance; also run with `FORGE_TEST_TIME=00:10` / `23:50`) and `node tests/intel-ui.test.js` / `node tests/intel-visual-ui.test.js` (browser).
 
 ## Run locally
 
@@ -601,6 +605,7 @@ node tests/training.test.js                         # Upper / Lower types, autom
                                                     #   simulations (rotation, no Full Body / Cardio bias), reasons tied to data, body data used honestly
 node tests/intel.test.js                            # Overall progress: 6 areas, cross-category rules, confidence, persistence, migration, import, perf
 node tests/intel-ui.test.js                         # Overall progress panel in the browser: placement, expand/collapse, phone layout, reload
+node tests/intel-visual-ui.test.js                  # Overall progress visuals: charts, tiles, metric cards, missing data, updates, phone/desktop, dark
 node tests/meals.test.js                            # ingredients, estimates, recipe integrity sweep, nutrition, diets, migration + achievements
 node tests/planner.test.js                          # weekly plan: recipe library integrity, generation + constraints, ingredient reuse, quantity maths,
                                                     #   list consolidation, single-meal regeneration, persistence / migration / import, logging
