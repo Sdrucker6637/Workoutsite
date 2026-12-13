@@ -988,9 +988,17 @@
    * purpose, so a few muscles that compounds mostly train indirectly also track their DIRECT work: sets of
    * exercises whose primary muscle it is, or that are tagged `direct-<muscle>` because the muscle does much of the
    * work even though another one is listed first (farmer's carries and upright rows for the traps).
-   * DIRECT_MIN is the direct work a week should include before those muscles are left to compounds alone.
+   * DIRECT_MIN is the direct work a week should include before those muscles are left to compounds alone: about two
+   * exercises (3 sets each) on separate days. Traps were 4 (one exercise a week, which in practice landed at ~3 sets);
+   * with no deadlifts in the plan they get little indirect work, so 6 is the floor for actually developing them.
+   * DIRECT_OVERDUE_DAYS: a muscle with no direct work for this long is due wherever it has a slot, and in a short
+   * session (< 45 min) whose set budget is full it may claim one 2-set slot — so a 30-minute upper / lower rotation
+   * still trains it every week or two.
    */
-  const DIRECT_MIN = { biceps: 6, triceps: 6, traps: 4 };
+  const DIRECT_MIN = { biceps: 6, triceps: 6, traps: 6 };
+  const DIRECT_OVERDUE_DAYS = 7;
+  /** Direct work for a muscle again only after this long (small muscles recover in about two days). */
+  const DIRECT_REST_H = 44;
   WT.DIRECT_MIN = DIRECT_MIN;
   WT.trainsDirectly = (ex, m) => !!ex && (ex.primary === m || ex.tags.includes('direct-' + m));
   /** Direct sets in the last 7 days and when each muscle was last trained directly, plus whether the most recent
@@ -1022,8 +1030,11 @@
   };
   /** Which arm a full-body session trains directly first: the one with less direct work this week, then the one
    *  trained directly longest ago — so biceps and triceps take turns. */
-  WT.armRotation = function (direct, rnd) {
+  WT.armRotation = function (direct, rnd, now) {
     const b = direct.biceps, t = direct.triceps;
+    // An arm trained directly in the last ~2 days steps aside for the other one
+    const fresh = (x) => !x.last || (now || Date.now()) - x.last >= DIRECT_REST_H * 3600e3;
+    if (fresh(b) !== fresh(t)) return fresh(b) ? 'biceps' : 'triceps';
     if (b.sets !== t.sets) return b.sets < t.sets ? 'biceps' : 'triceps';
     if ((b.last || 0) !== (t.last || 0)) return (b.last || 0) < (t.last || 0) ? 'biceps' : 'triceps';
     return (rnd || Math.random)() < 0.5 ? 'biceps' : 'triceps';
@@ -1137,8 +1148,8 @@
           W(S('Row', ['lats', 'upper-back'], ['h-pull'], { heavy: true }), 10, true),
           W(S('Vertical pull', ['lats'], ['v-pull']), 9, true),
           W(SLOTS.shoulders[0], 8),
-          W(S('Biceps', ['biceps'], ['curl', 'hammer-curl', 'stretch-curl', 'peak-curl']), 7),
-          W(S('Triceps', ['triceps'], ['tri-overhead', 'pushdown', 'tri-ext', 'tri-press']), 7),
+          W(S('Biceps', ['biceps'], ARM_P.biceps, { direct: 'biceps' }), 7),
+          W(S('Triceps', ['triceps'], ARM_P.triceps, { direct: 'triceps' }), 7),
           W(SLOTS.shoulders[1], 6),
           W(S('Rear delts', ['rear-delts'], ['rear-fly']), 4.5),
           W(S('Incline / lower-chest', ['chest'], ['incline-push', 'decline-push', 'dip', 'fly'], { tag: 'lower-chest' }), 4),
@@ -2191,6 +2202,12 @@
     ranked
       .filter((s) => s.due && !picked.includes(s) && live(s))
       .forEach((s) => picked.length < maxN && (picked.length < minN || sets + slotSets(s) <= budget + 3) && add(s));
+    // One overdue muscle (a week without direct work) still gets in as a 2-set exercise — the one waiting longest, so
+    // biceps, triceps and traps take turns in short sessions; the others wait for the next session.
+    const late = ranked.filter((s) => s.due && s.overdue && !picked.includes(s) && live(s)).sort((a, b) => b.overdueDays - a.overdueDays)[0];
+    // Only where the time is short: longer sessions already fit due work within their budget, and their spare time
+    // belongs to what the session is for (e.g. a conditioning finisher).
+    if (late && +settings.duration < 45 && picked.length < maxN && sets + 2 <= budget + 6) add(Object.assign(late, { short: true }));
     for (const s of ranked) {
       if (picked.length >= maxN) break;
       if (picked.includes(s) || !live(s)) continue;
@@ -2234,7 +2251,7 @@
     const direct = WT.directWork(ctx.now);
     let armFirst = null;
     if (type === 'full') {
-      armFirst = WT.armRotation(direct, settings.rnd);
+      armFirst = WT.armRotation(direct, settings.rnd, ctx.now);
       // The arm whose turn it is must have something you can do (bodyweight-only: no curl without a bar)
       const doable = (m) => WT.exercises.some((ex) => ex.primary === m && ARM_P[m].includes(ex.pattern) && eligible(ex, ctx));
       const other = armFirst === 'biceps' ? 'triceps' : 'biceps';
@@ -2246,24 +2263,39 @@
         base[i] = Object.assign({}, s, { label: WT.muscleName(m), m: [m], p: ARM_P[m], direct: m });
         // Due when the last full-body session trained no arm directly and this arm is short of direct work: arms
         // then appear at least every other full-body day, alternating biceps and triceps.
-        if (s.arm === 1 && direct.lastFullArms !== true && direct[m].sets < DIRECT_MIN[m]) base[i].due = true;
+        const rested = !direct[m].last || ctx.now - direct[m].last >= DIRECT_REST_H * 3600e3;
+        if (s.arm === 1 && rested && direct.lastFullArms !== true && direct[m].sets < DIRECT_MIN[m]) base[i].due = true;
+        // The optional second arm slot steps back for an arm trained directly in the last ~2 days
+        if (!rested) base[i].weight -= 3;
       });
     }
-    // Traps: short of direct work this week → the trap slot ranks higher. It becomes due (like a coverage area) on
-    // pull, back and shoulder days, where it belongs, and on any other day once nothing has trained the traps
-    // directly for 5 days — about one direct trap exercise every few sessions, never one in every session.
     // A direct-work slot with nothing you can do for it (no shrug without weights) is left out before planning
     for (let i = base.length - 1; i >= 0; i--) if (base[i].direct && !WT.exercises.some((ex) => eligible(ex, ctx) && slotMatch(ex, base[i], 0, type))) base.splice(i, 1);
+    // Traps: short of direct work this week → the trap slot ranks higher. It becomes due (like a coverage area) on
+    // pull, back and shoulder days, where it belongs, and on any other day once nothing has trained the traps
+    // directly for 3 days — about two trap exercises a week, at least two days apart, never one in every session.
     base.forEach((s, i) => {
       if (s.direct !== 'traps') return;
       const d = direct.traps;
       const days = d.last ? (ctx.now - d.last) / 864e5 : Infinity;
-      if (d.sets < DIRECT_MIN.traps && days >= 2) {
-        const due = ctx.hasHistory && (['pull', 'back', 'shoulders'].includes(type) || days >= 5);
+      if (d.sets < DIRECT_MIN.traps && days >= DIRECT_REST_H / 24) {
+        const due = ctx.hasHistory && (['pull', 'back', 'shoulders'].includes(type) || days >= 3);
         // (Shoulder and back days already rank their trap slot by position; the extra weight is for multi-area days.)
         base[i] = Object.assign({}, s, { weight: s.weight + (focused ? 0 : 2.5), due: due || undefined });
       } else if (d.sets >= DIRECT_MIN.traps && !focused) base[i] = Object.assign({}, s, { weight: s.weight - 1.5 });
     });
+    // Overdue: no direct work for a week. Due, and allowed past a full set budget as one
+    // short exercise (see planSlots) — the weekly safety net for short sessions, not extra volume on long ones.
+    // Only the muscle waiting longest is due, so a history with no direct work at all adds one exercise, not three.
+    if (ctx.hasHistory) {
+      let late = -1, lateDays = 0;
+      base.forEach((s, i) => {
+        const d = s.direct && direct[s.direct];
+        const days = d ? (d.last ? (ctx.now - d.last) / 864e5 : 99) : 0;
+        if (days >= DIRECT_OVERDUE_DAYS && days > lateDays) (late = i), (lateDays = days);
+      });
+      if (late >= 0) base[late] = Object.assign({}, base[late], { due: true, overdue: true, overdueDays: lateDays });
+    }
     // A sustained rise in weight and body fat adds ONE conditioning finisher to session types where it fits
     // (full body, legs). It replaces the lowest-ranked optional slot — never adds a workout.
     if (adj && adj.conditioning && (type === 'full' || type === 'legs' || type === 'lower') && (countMode === 'auto' || n >= 4))
@@ -2377,6 +2409,7 @@
     items.forEach((i) => {
       if (i.locked && i.sets) return;
       Object.assign(i, WT.prescribe(WT.ex(i.exId), i.intensity));
+      if (i.slot && i.slot.short && i.sets > 2) i.sets = 2; // overdue direct work squeezed into a full session
     });
     // Variations and volume, shaped by history and notes
     items.forEach((i) => {
@@ -2513,7 +2546,7 @@
     items.forEach((i) => (t[i.intensity] = (t[i.intensity] || 0) + 1));
     return t;
   };
-  const stripSlot = (s) => ({ label: s.label, m: s.m, p: s.p, tag: s.tag, cardio: s.cardio, core: s.core, heavy: s.heavy, direct: s.direct });
+  const stripSlot = (s) => ({ label: s.label, m: s.m, p: s.p, tag: s.tag, cardio: s.cardio, core: s.core, heavy: s.heavy, direct: s.direct, short: s.short });
 
   function assignIntensities(items, plan) {
     const fresh = items.filter((i) => !i.locked || !i.intensity);
