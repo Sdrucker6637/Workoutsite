@@ -348,6 +348,40 @@ section('Weekly direct volume and recovery');
   }
   ok(shortOk === shortN, `an overdue exercise squeezed into a short session is capped at 2 sets unless a superset partner sets the count (${shortOk}/${shortN})`);
   ok(maxDirect <= 2, `a 30-minute upper session with everything overdue adds at most two direct exercises (${maxDirect})`);
+  // 45 minutes: overdue traps (and only traps) may be squeezed in, as 2 straight sets, after the main lifts and
+  // within the session's time
+  const upperMain = (w) => { const g = w.exercises.map((i) => WT.MUSCLES[exOf(i).primary].group); return g.includes('chest') && g.includes('back'); };
+  let sq45 = 0, sqTraps = 0, sqSets = 0, sqTime = 0, sqMain = 0, sqSolo = 0;
+  for (let k = 0; k < 80; k++) {
+    const w = gen('upper', { duration: 45 });
+    const s = w.exercises.filter((i) => i.slot && i.slot.short);
+    if (!s.length) continue;
+    sq45++;
+    sqTraps += s.every((i) => WT.trainsDirectly(exOf(i), 'traps'));
+    sqSets += s.every((i) => i.sets === 2);
+    sqSolo += s.every((i) => !i.superset);
+    sqTime += WT.estimateMinutes(w.exercises) <= 48;
+    sqMain += upperMain(w);
+  }
+  console.log(`  45-minute upper day with traps a week overdue: trap exercise squeezed in ${sq45}/80`);
+  ok(sq45 >= 40, `45-minute upper day: overdue traps usually get in (${sq45}/80)`);
+  ok(sqTraps === sq45, `45-minute squeeze is for the traps only (${sqTraps}/${sq45})`);
+  ok(sqSets === sq45 && sqSolo === sq45, `45-minute squeeze: one 2-set exercise, not padded by a superset (${sqSets}, ${sqSolo} / ${sq45})`);
+  ok(sqTime === sq45, `45-minute squeeze never runs the session more than 3 minutes over (${sqTime}/${sq45})`);
+  ok(sqMain === sq45, `45-minute squeeze keeps the horizontal press and pull (${sqMain}/${sq45})`);
+  // Traps trained directly yesterday → nothing squeezed in (recovery spacing), even with arms a week overdue
+  const shr = WT.sessionFromWorkout({ type: 'pull', title: 'Pull', exercises: [Object.assign({ exId: 'db-shrug' }, WT.prescribe(WT.ex('db-shrug'), 'regular'))] });
+  shr.startedAt = new Date(NOW - DAY - 3600e3).toISOString(); shr.endedAt = new Date(NOW - DAY).toISOString();
+  shr.exercises.forEach((e) => (e.sets = [0, 1, 2].map(() => ({ w: '40', r: '12', done: true }))));
+  WT.db.history.push(shr);
+  let sqAfter = 0, trapAfter = 0;
+  for (let k = 0; k < 60; k++) {
+    const w = gen('upper', { duration: 45 });
+    sqAfter += w.exercises.some((i) => i.slot && i.slot.short);
+    trapAfter += directTraps(w) > 0;
+  }
+  ok(sqAfter === 0 && trapAfter === 0, `45 minutes after a trap day: nothing squeezed in, no direct trap work (${sqAfter}, ${trapAfter})`);
+  WT.db.history = WT.db.history.filter((x) => x !== shr);
   let long3 = 0;
   for (let k = 0; k < 60; k++) long3 += gen('full').exercises.filter((i) => i.slot && i.slot.short).length;
   ok(long3 === 0, `60-minute sessions never squeeze in extra short slots (${long3})`);

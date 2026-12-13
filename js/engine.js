@@ -992,8 +992,8 @@
    * exercises (3 sets each) on separate days. Traps were 4 (one exercise a week, which in practice landed at ~3 sets);
    * with no deadlifts in the plan they get little indirect work, so 6 is the floor for actually developing them.
    * DIRECT_OVERDUE_DAYS: a muscle with no direct work for this long is due wherever it has a slot, and in a short
-   * session (< 45 min) whose set budget is full it may claim one 2-set slot — so a 30-minute upper / lower rotation
-   * still trains it every week or two.
+   * session (< 45 min; at 45 min the traps only) whose set budget is full it may claim one 2-set slot — so a 30- or
+   * 45-minute upper / lower rotation still trains it every week or two.
    */
   const DIRECT_MIN = { biceps: 6, triceps: 6, traps: 6 };
   const DIRECT_OVERDUE_DAYS = 7;
@@ -1872,7 +1872,7 @@
     const sorted = items.map((it, idx) => ({ it, idx })).sort((a, b) => rank(a.it) - rank(b.it) || a.idx - b.idx).map((x) => x.it);
     let blocks = sorted.map((i) => [i]);
     if (supersets && type !== 'cardio') {
-      const pool = sorted.filter((i) => i.intensity !== 'heavy' && !WT.STAGED[i.intensity] && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio' && !(i.slot && i.slot.cardio && type !== 'cardio'));
+      const pool = sorted.filter((i) => i.intensity !== 'heavy' && !WT.STAGED[i.intensity] && WT.trackType(WT.ex(i.exId) || {}) !== 'cardio' && !(i.slot && i.slot.cardio && type !== 'cardio') && !(i.slot && i.slot.solo));
       const paired = new Set();
       const pairs = [];
       pool.forEach((a, ai) => {
@@ -2204,10 +2204,16 @@
       .forEach((s) => picked.length < maxN && (picked.length < minN || sets + slotSets(s) <= budget + 3) && add(s));
     // One overdue muscle (a week without direct work) still gets in as a 2-set exercise — the one waiting longest, so
     // biceps, triceps and traps take turns in short sessions; the others wait for the next session.
-    const late = ranked.filter((s) => s.due && s.overdue && !picked.includes(s) && live(s)).sort((a, b) => b.overdueDays - a.overdueDays)[0];
+    const dur = +settings.duration;
+    const late = ranked
+      .filter((s) => s.overdue && !picked.includes(s) && live(s) && (dur < 45 ? s.due : dur === 45 && s.direct === 'traps'))
+      .sort((a, b) => b.overdueDays - a.overdueDays)[0];
     // Only where the time is short: longer sessions already fit due work within their budget, and their spare time
-    // belongs to what the session is for (e.g. a conditioning finisher).
-    if (late && +settings.duration < 45 && picked.length < maxN && sets + 2 <= budget + 6) add(Object.assign(late, { short: true }));
+    // belongs to what the session is for (e.g. a conditioning finisher). At exactly 45 minutes only the traps qualify:
+    // that budget fits the arm slots of an upper day but never its trap slot, so upper / lower would otherwise go
+    // without direct trap work for good. It comes after the main lifts (never instead of one), as 2 straight sets,
+    // and WT.generate drops it again if the session would then run over or a compound would lose a set to fit it.
+    if (late && picked.length < maxN && sets + 2 <= budget + 6) add(Object.assign(late, { short: true, solo: dur >= 45 || undefined }));
     for (const s of ranked) {
       if (picked.length >= maxN) break;
       if (picked.includes(s) || !live(s)) continue;
@@ -2284,17 +2290,20 @@
         base[i] = Object.assign({}, s, { weight: s.weight + (focused ? 0 : 2.5), due: due || undefined });
       } else if (d.sets >= DIRECT_MIN.traps && !focused) base[i] = Object.assign({}, s, { weight: s.weight - 1.5 });
     });
-    // Overdue: no direct work for a week. Due, and allowed past a full set budget as one
-    // short exercise (see planSlots) — the weekly safety net for short sessions, not extra volume on long ones.
-    // Only the muscle waiting longest is due, so a history with no direct work at all adds one exercise, not three.
+    // Overdue: no direct work for a week. Due, and allowed past a full set budget as one 2-set exercise in sessions
+    // up to 45 minutes (see planSlots) — the weekly safety net for short sessions, not extra volume on long ones.
+    // Only the muscle waiting longest is due, so a history with no direct work at all adds one exercise, not three .
+    // (All overdue slots are flagged: a 45-minute session may squeeze in overdue traps even when an arm waited longer.)
     if (ctx.hasHistory) {
       let late = -1, lateDays = 0;
       base.forEach((s, i) => {
         const d = s.direct && direct[s.direct];
         const days = d ? (d.last ? (ctx.now - d.last) / 864e5 : 99) : 0;
-        if (days >= DIRECT_OVERDUE_DAYS && days > lateDays) (late = i), (lateDays = days);
+        if (days < DIRECT_OVERDUE_DAYS) return;
+        base[i] = Object.assign({}, s, { overdue: true, overdueDays: days });
+        if (days > lateDays) (late = i), (lateDays = days);
       });
-      if (late >= 0) base[late] = Object.assign({}, base[late], { due: true, overdue: true, overdueDays: lateDays });
+      if (late >= 0) base[late].due = true;
     }
     // A sustained rise in weight and body fat adds ONE conditioning finisher to session types where it fits
     // (full body, legs). It replaces the lowest-ranked optional slot — never adds a workout.
@@ -2442,6 +2451,23 @@
     if (WT.assignTechniques) WT.assignTechniques(arranged, ctx, settings.rnd, { duration: settings.duration, load: settings.load, type });
     // The conditioning finisher is extra work, never a replacement for resistance sets: when the session
     // already fills the time, it is left out instead of trimming lifting sets to make room for it.
+    // An overdue exercise squeezed into a full session (planSlots) is extra too. Time fitting is tried with and
+    // without it: it stays only if the session still fits its time and no compound loses a set to make room.
+    // (Under 45 minutes the squeeze may still cost a later set or two: there it's the only direct work the week gets.)
+    const sq = arranged.find((i) => i.slot && i.slot.short && i.slot.solo);
+    if (sq && settings.duration) {
+      const trial = (list) => {
+        const c = list.filter((i) => !(i.slot && i.slot.cardio)).map((i) => Object.assign({}, i));
+        fitDuration(c, settings.duration, true, null);
+        return c;
+      };
+      const compSets = (c) => c.filter((i) => (WT.ex(i.exId) || {}).category === 'compound').reduce((a, i) => a + i.sets, 0);
+      const withIt = trial(arranged), without = trial(arranged.filter((i) => i !== sq));
+      if (WT.estimateMinutes(withIt) > +settings.duration + 3 || compSets(withIt) < compSets(without)) {
+        arranged = arranged.filter((i) => i !== sq);
+        WT.relabelSupersets(arranged);
+      }
+    }
     const fin = type !== 'cardio' ? arranged.find((i) => i.slot && i.slot.cardio) : null;
     if (fin && settings.duration && WT.estimateMinutes(arranged) > +settings.duration + 3) {
       arranged = arranged.filter((i) => i !== fin);
@@ -2546,7 +2572,7 @@
     items.forEach((i) => (t[i.intensity] = (t[i.intensity] || 0) + 1));
     return t;
   };
-  const stripSlot = (s) => ({ label: s.label, m: s.m, p: s.p, tag: s.tag, cardio: s.cardio, core: s.core, heavy: s.heavy, direct: s.direct, short: s.short });
+  const stripSlot = (s) => ({ label: s.label, m: s.m, p: s.p, tag: s.tag, cardio: s.cardio, core: s.core, heavy: s.heavy, direct: s.direct, short: s.short, solo: s.solo });
 
   function assignIntensities(items, plan) {
     const fresh = items.filter((i) => !i.locked || !i.intensity);
