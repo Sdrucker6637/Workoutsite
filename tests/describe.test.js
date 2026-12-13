@@ -190,7 +190,9 @@ const item = (exId, intensity, extra) => Object.assign({ uid: exId + intensity, 
   // Full body explains how the work is distributed
   seedRandom(77);
   const w = WT.generate(Object.assign(WT.defaultSettings('full'), { supersets: false }));
-  const d = checkOne(w, 'full distribution');
+  // The plan may carry an advanced technique (the seed only fixes the draw sequence, which generator changes shift)
+  const tech = w.exercises.map((i) => WT.techOf(i, null)).find(Boolean);
+  const d = checkOne(w, 'full distribution', tech ? tech.id : null);
   ok(/sets spread across/.test(d.purpose) && /\(\d+\)/.test(d.purpose), 'full body names the set distribution: ' + d.purpose);
   ok(/lower body, a press and a pull|cover/.test(d.selection), 'full body explains pattern coverage: ' + d.selection);
   Math.random = realRandom;

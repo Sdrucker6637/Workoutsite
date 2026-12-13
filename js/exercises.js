@@ -106,6 +106,8 @@
   X('inverted-row', 'Inverted Row', 'upper-back', 'lats biceps rear-delts', 'rings', 'c', 'h-pull', 1, 'rb', '8-15', 60, 'bw', '');
   X('db-shrug', 'Dumbbell Shrug', 'traps', 'forearms', 'db', 'i', 'shrug', 1, 'hrb', '10-15', 60, 'db', '');
   X('cable-shrug', 'Cable Shrug', 'traps', 'forearms', 'cable', 'i', 'shrug', 1, 'rb', '12-15', 60, 'cable', '');
+  X('bb-shrug', 'Barbell Shrug', 'traps', 'forearms', 'bb', 'i', 'shrug', 1, 'hrb', '8-12', 75, 'bb', '');
+  X('incline-db-shrug', 'Chest-Supported Dumbbell Shrug', 'traps', 'upper-back rear-delts', 'db bench', 'i', 'shrug', 1, 'rb', '10-15', 60, 'db', '', { cue: 'Face-down on an incline bench, the shrug pulls up and back — more mid traps and no leg drive.' });
   X('bb-row', 'Barbell Row', 'upper-back', 'lats biceps lower-back', 'bb', 'c', 'h-pull', 2, 'hr', '6-10', 120, 'bb', 'spinal-load');
   X('deadlift', 'Conventional Deadlift', 'hamstrings', 'glutes lower-back upper-back forearms', 'bb', 'c', 'hinge', 2, 'hr', '3-6', 180, 'bb', 'deadlift spinal-load');
   X('romanian-deadlift', 'Barbell Romanian Deadlift', 'hamstrings', 'glutes lower-back', 'bb', 'c', 'hinge', 2, 'hr', '6-10', 150, 'bb', 'rdl spinal-load');
@@ -127,8 +129,8 @@
   X('cable-lateral-raise', 'Cable Lateral Raise', 'side-delts', 'traps', 'cable', 'i', 'lateral', 1, 'rb', '12-15', 60, 'cable', '');
   X('lean-away-lateral', 'Lean-Away Lateral Raise', 'side-delts', '', 'db', 'i', 'lateral', 2, 'rb', '10-15', 60, 'db', '');
   X('seated-lateral-raise', 'Seated Dumbbell Lateral Raise', 'side-delts', 'traps', 'db bench', 'i', 'lateral', 1, 'rb', '12-15', 60, 'db', '');
-  X('db-upright-row', 'Dumbbell Upright Row', 'side-delts', 'traps front-delts', 'db', 'c', 'upright', 2, 'r', '10-12', 75, 'db', '');
-  X('cable-upright-row', 'Cable Upright Row', 'side-delts', 'traps', 'cable', 'c', 'upright', 2, 'rb', '10-15', 60, 'cable', '');
+  X('db-upright-row', 'Dumbbell Upright Row', 'side-delts', 'traps front-delts', 'db', 'c', 'upright', 2, 'r', '10-12', 75, 'db', 'direct-traps');
+  X('cable-upright-row', 'Cable Upright Row', 'side-delts', 'traps', 'cable', 'c', 'upright', 2, 'rb', '10-15', 60, 'cable', 'direct-traps');
   X('db-front-raise', 'Dumbbell Front Raise', 'front-delts', 'side-delts', 'db', 'i', 'front-raise', 1, 'rb', '10-15', 60, 'db', '');
   X('cable-front-raise', 'Cable Front Raise', 'front-delts', '', 'cable', 'i', 'front-raise', 1, 'rb', '12-15', 60, 'cable', '');
   X('mb-front-raise', 'Medicine Ball Front Raise', 'front-delts', 'side-delts', 'mb', 'i', 'front-raise', 1, 'b', '15-20', 45, 'mb', '');
@@ -177,7 +179,7 @@
   X('db-wrist-curl', 'Dumbbell Wrist Curl', 'forearms', '', 'db bench', 'i', 'wrist', 1, 'rb', '12-20', 45, 'db', '');
   X('reverse-wrist-curl', 'Reverse Wrist Curl', 'forearms', '', 'db bench', 'i', 'wrist', 1, 'rb', '12-20', 45, 'db', '');
   X('db-reverse-curl', 'Dumbbell Reverse Curl', 'forearms', 'biceps', 'db', 'i', 'wrist', 1, 'rb', '10-15', 45, 'db', '');
-  X('farmers-carry', "Farmer's Carry", 'forearms', 'traps abs glutes', 'db', 'c', 'carry', 1, 'rh', '30-45', 75, 'db', '', { unit: 'sec' });
+  X('farmers-carry', "Farmer's Carry", 'forearms', 'traps abs glutes', 'db', 'c', 'carry', 1, 'rh', '30-45', 75, 'db', 'direct-traps', { unit: 'sec' });
   X('dead-hang', 'Dead Hang', 'forearms', 'lats', 'bar', 'i', 'carry', 1, 'rb', '30-60', 60, 'time', 'pullup-carryover');
 
   /* ───────────── LEGS ───────────── */
@@ -562,6 +564,8 @@
     'renegade-row': 'Get into a high plank with hands on two dumbbells (handles parallel), feet wider than hip-width. Row one dumbbell to your hip while bracing on the other, put it down, then row with the other arm. Alternate arms; one row with each arm = one rep. Keep the hips square to the floor.',
     'inverted-row': 'Set rings or a suspension trainer about waist height, hang underneath holding one handle in each hand, arms straight and the body straight from head to heels, heels on the floor. Pull with both arms until your chest reaches the hands, squeeze the shoulder blades, then lower to straight arms. Walk the feet forward to make it easier.',
     'db-shrug': 'Stand tall holding a dumbbell in each hand at your sides, palms facing in, arms straight. Shrug both shoulders straight up toward your ears, pause for a second, then lower slowly. Don’t roll the shoulders or bend the elbows.',
+    'bb-shrug': 'Stand tall holding a barbell at your thighs with an overhand grip just outside the hips, arms straight. Shrug both shoulders straight up toward your ears, pause for a second, then lower slowly. Keep the arms straight and don’t roll the shoulders.',
+    'incline-db-shrug': 'Set a bench to about 30–45° and lie face-down on it, a dumbbell in each hand hanging straight down. Shrug both shoulders up and back toward your ears, squeeze for a second, then lower slowly. Keep the arms straight — the elbows don’t bend.',
     'cable-shrug': 'Stand between two low pulleys with a D-handle in each hand (or face one low pulley holding a straight bar), arms straight. Shrug the shoulders straight up toward your ears, pause, then lower slowly. Keep the arms straight and the head still.',
     'bb-row': 'Stand with feet hip-width, hold a barbell with an overhand grip just outside the knees, then hinge forward until the torso is at about 45°, back flat. Pull the bar to your lower ribs, then lower until the arms are straight. Keep the torso angle fixed — no jerking the weight up.',
     'deadlift': 'Stand with feet hip-width, mid-foot under the bar, and grip the bar just outside the legs. Brace, push the floor away and stand up with the bar close to your legs until the hips and knees lock out, then lower it back to the floor along the same path. Keep the back flat from start to finish.',

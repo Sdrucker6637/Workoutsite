@@ -348,9 +348,19 @@
   /* ═════════════════════ GENERATE ═════════════════════ */
   const GEN_TYPES = ['full', 'upper', 'lower', 'push', 'pull', 'legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'cardio', 'custom'];
   function gen() {
-    if (!WT.ui.gen) WT.ui.gen = WT.db.draft && WT.db.draft.settings ? Object.assign(WT.defaultSettings(), WT.db.draft.settings) : WT.defaultSettings();
+    if (!WT.ui.gen) WT.ui.gen = WT.db.draft && WT.db.draft.settings ? Object.assign(WT.defaultSettings(), WT.db.draft.settings, randomLoad(WT.db.draft.settings)) : WT.defaultSettings();
     if (WT.ui.gen.intensityMode === 'auto') WT.ui.gen.intensityMode = 'random';
     return WT.ui.gen;
+  }
+  /** A plan drawn with Session → Random keeps "Random" as the choice (its settings.load holds the drawn level). */
+  const randomLoad = (st) => (st && st.loadChoice === 'random' ? { load: 'random' } : {});
+  /** Session demand shown on the plan: the drawn level for Random, otherwise only when it isn't Standard. */
+  function loadLabel(d) {
+    const st = d.settings || {};
+    if (d.type === 'cardio' || !st.load) return '';
+    const name = (WT.LOAD_NAMES[st.load] || '').toLowerCase();
+    if (st.loadChoice === 'random') return ` · <span class="load-pick" title="Session demand drawn at random — Regenerate draws again">random: ${name}</span>`;
+    return st.load !== 'normal' ? ` · ${name}` : '';
   }
   V.generate = function () {
     const g = gen();
@@ -391,7 +401,7 @@
     else if (d) {
       const sets = d.exercises.reduce((a, i) => a + (i.sets || 0), 0);
       plan = `<section class="section" id="planCol" style="scroll-margin-top:72px">
-        <div class="plan-head"><div><h2 class="title2">${esc(d.title)}</h2><div class="plan-meta">${plural(d.exercises.length, 'exercise')} · ${sets} sets · about ${d.estimatedMin} min${d.settings && d.settings.load && d.settings.load !== 'normal' && d.type !== 'cardio' ? ` · ${d.settings.load === 'light' ? 'lighter' : 'demanding'}` : ''}</div></div>
+        <div class="plan-head"><div><h2 class="title2">${esc(d.title)}</h2><div class="plan-meta">${plural(d.exercises.length, 'exercise')} · ${sets} sets · about ${d.estimatedMin} min${loadLabel(d)}</div></div>
           <div class="row" style="gap:2px"><button class="icon-btn" data-act="rerollIntensity" title="Re-roll intensities" aria-label="Re-roll intensities">${I('zap', 17)}</button><button class="icon-btn" data-act="regenerate" title="Regenerate" aria-label="Regenerate">${I('refresh', 17)}</button><button class="icon-btn" data-act="clearDraft" title="Discard" aria-label="Discard plan">${I('x', 18)}</button></div></div>
         ${(d.notes || []).length ? `<ul class="plan-why">${d.notes.slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         ${planAbout(d)}
@@ -411,7 +421,7 @@
       ${g.type === 'custom' ? `<div class="mt16"><div class="label" style="margin-bottom:10px">Muscle groups</div>${H.chipGroup(WT.CUSTOM_TARGETS, g.targets, 'genTarget', 'sm')}</div>` : ''}
       <div class="opts mt32">
         <span class="opt-label">Exercises</span><div>${g.autoCount ? `<span class="t2">Fit to duration</span>` : `<div class="row wrap" style="gap:10px">${H.seg([['auto', 'Auto'], ['fixed', 'Fixed']], g.countMode === 'fixed' ? 'fixed' : 'auto', 'genSet', 'countMode')}${g.countMode === 'fixed' ? H.stepper(g.count, 'genStep', 'count', 1, 12) : `<span class="footnote t3">As many as a complete ${esc(WT.typeName(g.type).toLowerCase())} session needs</span>`}</div>`}</div>
-        ${g.type !== 'cardio' ? `<span class="opt-label">Session</span><div>${H.seg([['light', 'Lighter'], ['normal', 'Standard'], ['hard', 'Demanding']], g.load || 'normal', 'genSet', 'load')}</div>` : ''}
+        ${g.type !== 'cardio' ? `<span class="opt-label">Session</span><div>${H.seg([['light', 'Lighter'], ['normal', 'Standard'], ['hard', 'Demanding'], ['random', 'Random']], g.load || 'normal', 'genSet', 'load')}${g.load === 'random' ? `<div class="footnote t3 mt8">Each generation draws lighter, standard or demanding; the plan shows which.</div>` : ''}</div>` : ''}
         <span class="opt-label">Duration</span><div>${H.seg([[30, '30'], [45, '45'], [60, '60'], [75, '75'], [90, '90 min']], g.duration, 'genSet', 'duration')}</div>
         <span class="opt-label">Equipment</span><div>${H.seg([['mine', 'My equipment'], ['none', 'None']], bwOnly(g) ? 'none' : 'mine', 'genEquipMode', '')}</div>
       </div>
@@ -632,7 +642,8 @@
     const d = WT.db.draft;
     if (!d) return A.generate();
     const keep = d.exercises.filter((i) => i.locked);
-    compose(() => WT.generate(Object.assign({}, d.settings, gen().type === d.type ? gen() : {}), keep), keep.length ? `Kept ${plural(keep.length, 'locked exercise')}` : null);
+    // Random session demand is drawn again on every regeneration
+    compose(() => WT.generate(Object.assign({}, d.settings, randomLoad(d.settings), gen().type === d.type ? gen() : {}), keep), keep.length ? `Kept ${plural(keep.length, 'locked exercise')}` : null);
   };
   A.rerollIntensity = () => {
     const d = WT.db.draft;
