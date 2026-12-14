@@ -170,7 +170,63 @@
         R('bagel', 'Plain Bagel', ['bagel', 'plain bagel'], [280, 10, 57, 1.5], { role: 'entree' }),
       ],
     },
+    {
+      // Starbucks: sizes are Tall / Grande / Venti (small / medium / large). Grande values are listed below; Tall and
+      // Venti are scaled from Grande (×0.75 / ×1.25 hot, ×1.4 for a 24 oz iced Venti) unless listed separately.
+      // Starbucks' own nutrition pages couldn't be fetched from the environment these were written in, so every
+      // value here is 'estimated': transcribed from widely reproduced third-party listings of Starbucks' US
+      // nutrition (fastfoodnutrition.org, FatSecret, CSPI's 2025 protein-drink review) and labelled as such.
+      id: 'starbucks', name: 'Starbucks', a: ['starbucks', 'sbux', 'starbs'], status: 'estimated',
+      src: 'Third-party listings of Starbucks US nutrition (standard recipe: 2% milk, Grande); Starbucks recipes are handcrafted and vary',
+      items: [
+        R('latte', 'Caffè Latte', ['latte', 'caffe latte', 'cafe latte', 'hot latte'], null, sb([190, 13, 19, 7], { small: [150, 10, 15, 6], large: [240, 16, 24, 9] })),
+        R('iced-latte', 'Iced Caffè Latte', ['iced latte', 'iced caffe latte', 'iced cafe latte'], null, sb([130, 8, 13, 4.5], null, true)),
+        R('sf-vanilla-latte', 'Sugar-Free Vanilla Latte', ['sugar free vanilla latte', 'skinny vanilla latte', 'vanilla sugar free latte'], null, sb([190, 13, 19, 7], { small: [150, 10, 15, 6], large: [240, 16, 24, 9] }, false, 'Sugar-free vanilla syrup counted as 0 cal')),
+        R('iced-sf-vanilla-latte', 'Iced Sugar-Free Vanilla Latte', ['iced sugar free vanilla latte', 'iced skinny vanilla latte'], null, sb([130, 8, 13, 4.5], null, true, 'Sugar-free vanilla syrup counted as 0 cal')),
+        R('vanilla-latte', 'Vanilla Latte', ['vanilla latte'], null, sb([250, 12, 37, 6])),
+        R('iced-vanilla-latte', 'Iced Vanilla Latte', ['iced vanilla latte'], null, sb([190, 8, 30, 4.5], null, true)),
+        R('protein-latte', 'Protein Latte', ['protein latte'], null, sb([230, 29, 17, 6], null, false, 'Protein-boosted 2% milk; derived from the vanilla protein latte without its 4 pumps of syrup')),
+        R('vanilla-protein-latte', 'Vanilla Protein Latte', ['vanilla protein latte'], null, sb([310, 29, 35, 6], null, false, 'Calories per CSPI; carbs and fat estimated from the recipe')),
+        R('sf-vanilla-protein-latte', 'Sugar-Free Vanilla Protein Latte', ['sugar free vanilla protein latte', 'vanilla sugar free protein latte', 'skinny vanilla protein latte'], null, sb([230, 29, 17, 6], null, false, 'Derived: the vanilla protein latte minus 4 pumps of classic vanilla syrup (≈20 cal each); CSPI lists the sugar-free versions at 200–250 cal')),
+        R('iced-protein-latte', 'Iced Protein Latte', ['iced protein latte'], null, sb([200, 29, 12, 4], null, true, 'Protein-boosted 2% milk')),
+        R('iced-vanilla-protein-latte', 'Iced Vanilla Protein Latte', ['iced vanilla protein latte'], null, sb([270, 29, 30, 4], null, true, 'Calories and protein per published listings; carbs estimated from 29 g sugars')),
+        R('iced-sf-vanilla-protein-latte', 'Iced Sugar-Free Vanilla Protein Latte', ['iced sugar free vanilla protein latte', 'iced skinny vanilla protein latte'], null, sb([200, 29, 12, 4], null, true, 'Grande per FatSecret listing (user-contributed)')),
+        R('cappuccino', 'Cappuccino', ['cappuccino'], null, sb([140, 9, 14, 5])),
+        R('flat-white', 'Flat White', ['flat white'], null, sb([220, 12, 18, 11], null, false, 'Made with whole milk')),
+        R('caramel-macchiato', 'Caramel Macchiato', ['caramel macchiato'], null, sb([250, 10, 35, 7])),
+        R('iced-caramel-macchiato', 'Iced Caramel Macchiato', ['iced caramel macchiato'], null, sb([250, 10, 37, 7], null, true)),
+        R('mocha', 'Caffè Mocha', ['mocha', 'caffe mocha', 'cafe mocha'], null, sb([370, 14, 43, 15], null, false, 'With whipped cream')),
+        R('white-mocha', 'White Chocolate Mocha', ['white mocha', 'white chocolate mocha'], null, sb([430, 15, 53, 18], null, false, 'With whipped cream')),
+        R('americano', 'Caffè Americano', ['americano', 'caffe americano'], null, sb([15, 1, 2, 0])),
+        R('cold-brew', 'Cold Brew', ['cold brew', 'cold brew coffee'], null, sb([5, 0, 0, 0], null, true)),
+        R('vscb', 'Vanilla Sweet Cream Cold Brew', ['vanilla sweet cream cold brew', 'sweet cream cold brew'], null, sb([110, 1, 14, 5], null, true)),
+        R('brewed', 'Brewed Coffee (black)', ['coffee', 'brewed coffee', 'drip coffee', 'pike place', 'black coffee'], null, sb([5, 1, 0, 0])),
+        R('bsoase', 'Iced Brown Sugar Oatmilk Shaken Espresso', ['brown sugar oatmilk shaken espresso', 'brown sugar shaken espresso', 'brown sugar oat milk shaken espresso', 'shaken espresso'], null, sb([120, 2, 20, 3], null, true)),
+        R('chai', 'Chai Tea Latte', ['chai', 'chai latte', 'chai tea latte'], null, sb([240, 8, 45, 4.5])),
+        R('matcha', 'Matcha Tea Latte', ['matcha', 'matcha latte', 'matcha tea latte'], null, sb([240, 12, 34, 7])),
+        R('pink-drink', 'Pink Drink', ['pink drink'], null, sb([140, 1, 27, 2.5], null, true)),
+        R('caramel-frap', 'Caramel Frappuccino', ['caramel frappuccino', 'caramel frap'], null, sb([380, 4, 54, 16], null, true, 'With whipped cream')),
+        R('mocha-frap', 'Mocha Frappuccino', ['mocha frappuccino', 'mocha frap', 'frappuccino', 'frap'], null, sb([370, 5, 54, 15], null, true, 'With whipped cream')),
+        R('egg-bites-bacon', 'Bacon & Gruyère Egg Bites', ['bacon gruyere egg bites', 'bacon and gruyere egg bites', 'bacon egg bites', 'egg bites'], [300, 19, 9, 20], { role: 'entree', serv: '2 egg bites', own: ['bacon gruyere egg bites'] }),
+        R('egg-bites-white', 'Egg White & Roasted Red Pepper Egg Bites', ['egg white egg bites', 'egg white and roasted red pepper egg bites', 'roasted red pepper egg bites', 'egg white bites'], [170, 12, 11, 8], { role: 'entree', serv: '2 egg bites' }),
+        R('turkey-bacon-sandwich', 'Turkey Bacon, Cheddar & Egg White Sandwich', ['turkey bacon sandwich', 'turkey bacon egg white sandwich', 'turkey bacon cheddar egg white sandwich', 'turkey bacon cheddar and egg white sandwich'], [230, 17, 28, 5], { role: 'entree' }),
+        R('spinach-feta-wrap', 'Spinach, Feta & Egg White Wrap', ['spinach feta wrap', 'spinach and feta wrap', 'spinach feta egg white wrap'], [290, 20, 34, 8], { role: 'entree' }),
+        R('bacon-gouda', 'Bacon, Gouda & Egg Sandwich', ['bacon gouda sandwich', 'bacon gouda and egg sandwich', 'bacon gouda egg sandwich'], [360, 18, 34, 18], { role: 'entree' }),
+        R('impossible', 'Impossible Breakfast Sandwich', ['impossible breakfast sandwich', 'impossible sandwich'], [420, 22, 34, 22], { role: 'entree' }),
+        R('croissant', 'Butter Croissant', ['croissant', 'butter croissant'], [260, 5, 31, 14], { role: 'side' }),
+        R('oatmeal', 'Rolled & Steel-Cut Oatmeal', ['oatmeal', 'steel cut oatmeal'], [160, 5, 28, 2.5], { role: 'entree', serv: 'plain, no toppings' }),
+        R('protein-box', 'Eggs & Cheddar Protein Box', ['eggs and cheddar protein box', 'egg and cheddar protein box', 'protein box'], [460, 22, 40, 24], { role: 'entree' }),
+        R('cake-pop', 'Birthday Cake Pop', ['cake pop', 'birthday cake pop'], [160, 2, 24, 7], { role: 'side' }),
+      ],
+    },
   ];
+
+  /** Starbucks drink sizes from a Grande value: Tall ×0.75, Venti ×1.25 (hot) or ×1.4 (24 oz iced). */
+  function sb(grande, over, iced, note) {
+    const sc = (k) => grande.map((v, i) => (i === 0 ? Math.round((v * k) / 5) * 5 : Math.round(v * k * 2) / 2));
+    const sizes = Object.assign({ small: sc(0.75), medium: grande, large: sc(iced ? 1.4 : 1.25) }, over || {});
+    return { role: 'drink', sizes, def: 'medium', sizeNames: { small: 'Tall', medium: 'Grande', large: 'Venti' }, sizeWords: { tall: 'small', grande: 'medium', venti: 'large', short: 'small' }, serv: note ? `2% milk unless noted · ${note}` : '2% milk unless noted' };
+  }
 
   /** Words that change a restaurant portion. */
   WT.PORTION_MODS = { extra: 1.5, double: 2, light: 0.5, half: 0.5, triple: 3, side: 1 };

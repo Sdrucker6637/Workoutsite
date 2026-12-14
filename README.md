@@ -157,9 +157,13 @@ Naming a brand or a restaurant lists its products first: “Oikos” shows Oikos
 | [USDA FoodData Central](https://fdc.nal.usda.gov) API (`/fdc/v1/foods/search`) | Generic reference foods (Foundation, SR Legacy, FNDDS) and USDA Branded label data | api.data.gov key. Forge ships none; it uses the public `DEMO_KEY` (about 30 requests an hour) unless you paste your own free key in Settings → Nutrition. Your key stays in this browser and is stripped from exported backups. | **Reference data** |
 | [Open Food Facts](https://world.openfoodfacts.org) (`/api/v2/product/{barcode}`, Search-a-licious text search with the classic `/cgi/search.pl` as fallback) | Branded grocery products and barcodes | None | **Estimate** (community data; check it against your label) |
 
-- Search goes online by itself only when this device has little to offer; otherwise you tap the button. That saves the free quotas.
-- **Results are cached** on the device (`wt.foodcache.v1`, up to 600 foods, separate from your data and backups), so a search or barcode that worked once works offline.
-- **Failures never break logging.** Offline, rate limits (HTTP 429), a rejected key, a busy service or a timeout each produce a one-line message, and local results stay on screen. If Search-a-licious fails, the classic search endpoint is tried.
+- Search goes online by itself only when this device has little to offer; otherwise you tap the button. That saves the free quotas. While the shared `DEMO_KEY` is nearly used up (24 calls in the hour or 44 in the day, counted on this device), or for 15 minutes after USDA answers “rate limited”, automatic searches leave USDA out and say so; a search you start yourself still asks it.
+- **Results are cached** on the device (`wt.foodcache.v1`, up to 600 foods, separate from your data and backups), so a search or barcode that worked once works offline. The cache key ignores word order and hyphens, so “Starbucks protein latte sugar-free vanilla” reuses the answer for “Starbucks sugar free vanilla protein latte”.
+- **Each source is asked separately and reported separately.** If one fails, the other's results are still shown, with a quiet note about the one that didn't answer. *Nothing found* (every source answered) is not shown as an error; *the databases didn't respond* is shown only when no source answered. Offline and invalid queries have their own messages. If Search-a-licious fails, the classic search endpoint is tried.
+- **Relaxed retry.** A search that finds nothing with every word is retried once without order and flavor modifiers (“starbucks sugar free vanilla protein latte” → “starbucks protein latte”). Those results say so and are never treated as an exact match.
+- **Estimates from ingredients** (`js/estimate.js`). Café drinks that aren't on a bundled menu (“Dunkin sugar-free vanilla oat latte”, “large iced protein latte with almond milk”) are built from milk (USDA values per 100 g), espresso shots, syrup pumps, added protein and whipped cream, at typical café amounts for the size. They are always labelled *Estimate*, list every assumption, rank below exact menu items, and can be edited before logging.
+- **Manual entry** (*Enter calories & macros*) is offered below every result list, during outages and when nothing is found. It saves the food to *My foods* and logs it like any other result.
+- Full design and provider evaluation: [`docs/FOOD_SEARCH.md`](docs/FOOD_SEARCH.md).
 - **Missing values stay missing.** The only conversion is kJ → kcal.
 - A branded product you log is saved to *My foods* with its barcode and source. Generic USDA foods stay in the cache instead.
 - Online lookup can be turned off in Settings.
@@ -184,7 +188,7 @@ Naming a brand or a restaurant lists its products first: “Oikos” shows Oikos
 |---|---|---|---|
 | USDA FoodData Central (SR Legacy / FNDDS) | `js/fooddb.js` | ≈90 generic foods, entered per 100 g with typical portions and named sizes. They cover distinct preparations: chicken breast/thigh/drumstick (raw, cooked, with or without skin, rotisserie), ground beef 80/85/90/93/95 (cooked and raw), white/brown rice (cooked and dry), pasta (cooked, dry, whole wheat), russet/red/sweet/mashed/roasted potatoes, black/pinto/kidney/white/refried/baked beans, eggs (boiled, scrambled, fried), milk by fat level, fruit, vegetables, oils, sauces | Reference data |
 | Homemade recipes | `js/fooddb.js` | 21 dishes (Caesar wrap/salad/sandwich, stir-fries, spaghetti with meat sauce, burrito bowl, smoothie…) as component breakdowns | Estimate |
-| Restaurant menus | `js/restaurants.js` | Chipotle (every component, plus bowl/burrito/tacos/salad builds), McDonald's, Chick-fil-A, Taco Bell, Subway, Shake Shack, Panera. Sizes, nugget counts, 6-inch vs footlong, Panera cup vs bowl; `extra`, `double` and `light` portions | Chipotle, McDonald's, Chick-fil-A and Taco Bell core items: Reference data. Subway, Panera and Shake Shack: Estimate |
+| Restaurant menus | `js/restaurants.js` | Chipotle (every component, plus bowl/burrito/tacos/salad builds), McDonald's, Chick-fil-A, Taco Bell, Subway, Shake Shack, Panera, Starbucks (38 drinks and foods, including the protein lattes, Tall / Grande / Venti, hot and iced). Sizes, nugget counts, 6-inch vs footlong, Panera cup vs bowl; `extra`, `double` and `light` portions | Chipotle, McDonald's, Chick-fil-A and Taco Bell core items: Reference data. Subway, Panera, Shake Shack and Starbucks: Estimate |
 | Branded products | `js/products.js` | 75 labels: 14 verified against manufacturer pages, 34 reference (agreeing retailer labels), 27 estimates (sources disagree, or a single source). Checked 2026-11-02 and 2026-11-22 | Verified, Reference data or Estimate |
 | The original generic table | `js/foods.js` | ≈100 everyday foods, sandwiches and drinks | Estimate |
 | Open Food Facts (optional, online) | `js/nutrition.js` | Label lookup from *My foods → Find product* | Estimate until you confirm it |
@@ -595,6 +599,8 @@ node tests/food.test.js                             # food tracker in the browse
 node tests/overhaul.test.js                         # food DB integrity, brief examples, preparations, restaurants, recipes, units, learning, meals, migration v6, analytics, insights
 node tests/diary.test.js                            # diary in the browser: review/edit/replace/add, saved meals, copy, targets, trends, run & weight, progress filters, layout
 node tests/lookup.test.js                           # USDA / Open Food Facts normalizing, caching, failures, barcodes, offline USDA build (mocked network)
+node tests/food-search.test.js                      # Starbucks / word order, provider outage vs. empty, fallback, relaxed retry, demo-key budget, estimates, manual entry
+node tests/search-ui.test.js                        # browser: search sheet never moves (load / error / empty / estimate), focus, keyboard, iPhone 13 / SE / 320 px / desktop
 node tests/scan.test.js                             # browser: ZXing decoding, fake camera, permission denied, manual entry, not-found → label, online search (mocked)
 node tests/accuracy.test.js [--report]              # recognition accuracy audit → docs/FOOD_ACCURACY_REPORT.md
 node tests/brands.test.js                           # brand → line → variant → flavor → size matching, generated from the catalog
@@ -663,7 +669,8 @@ js/views-data.js      Exercises, History, Progress, Settings
 js/foods.js           original generic food table (typical values per serving)
 js/fooddb.js          USDA-based foods with preparations and sizes; homemade recipes
 js/restaurants.js     restaurant menus (Chipotle, McDonald's, Chick-fil-A, Taco Bell, Subway, Shake Shack, Panera)
-js/lookup.js          online lookup (USDA FoodData Central, Open Food Facts), cache, barcodes
+js/lookup.js          online lookup (USDA FoodData Central, Open Food Facts), per-source outcomes, relaxed retry, demo-key budget, cache, barcodes
+js/estimate.js        café drinks estimated from their ingredients, with the assumptions listed
 js/scan.js            barcode scanner (BarcodeDetector or bundled ZXing), manual entry
 js/vendor/            ZXing barcode decoder (Apache-2.0)
 js/data/usda.json     optional offline USDA database (built by tools/build-usda.js)

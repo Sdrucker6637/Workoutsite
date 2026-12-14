@@ -1,11 +1,11 @@
 /* Service worker: caches the app shell so Forge works fully offline. Bump VERSION on each deploy. */
-const VERSION = 'forge-v30';
+const VERSION = 'forge-v31';
 // Exercise illustrations live in their own cache: it survives app updates, so a demo is
 // downloaded once and then always served locally. Bump only if the media files change.
 const MEDIA = 'forge-media-v1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/exercises.js', './js/core.js', './js/techniques.js', './js/foods.js', './js/fooddb.js', './js/products.js', './js/restaurants.js', './js/brands.js', './js/nutrition.js', './js/lookup.js', './js/feedback.js',
+  './js/exercises.js', './js/core.js', './js/techniques.js', './js/foods.js', './js/fooddb.js', './js/products.js', './js/restaurants.js', './js/estimate.js', './js/brands.js', './js/nutrition.js', './js/lookup.js', './js/feedback.js',
   './js/engine.js', './js/analytics.js', './js/describe.js', './js/ingredients.js', './js/recipes.js', './js/meals.js', './js/planner.js', './js/achievements.js', './js/health.js', './js/biometrics.js', './js/intel-training.js', './js/intel.js', './js/intel-data.js', './js/media.js', './js/icons.js', './js/charts.js',
   './js/ui.js', './js/views-train.js', './js/views-data.js', './js/views-food.js', './js/views-meals.js', './js/views-plan.js', './js/views-progress.js', './js/views-health.js', './js/views-overall.js', './js/scan.js', './js/vendor/zxing.min.js', './js/data/usda.json',
   './fonts/inter-latin-opsz-normal.woff2',

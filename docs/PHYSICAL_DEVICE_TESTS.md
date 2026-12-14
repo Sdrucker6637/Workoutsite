@@ -45,3 +45,15 @@ clipboard, and Forge's *Paste* button. Nothing is uploaded anywhere. The existin
     mini-sets reappear with the same reps.
 15. **Progress → Body:** the 90d / 1y / All range buttons (30 px tall) and the set-type picker on Progress →
     Strength (32 px) are smaller than Apple's 44 px guideline. Check they are usable.
+
+## Food search (December 2026)
+16. **Keyboard:** on an iPhone, open Food → *Search foods* and type “Starbucks sugar free vanilla protein latte”. The
+    field should stay at the top while results appear, and the keyboard should stay up. Tap *Search online*: the
+    keyboard should stay up, nothing should jump, and the results area should scroll under the field. Do the same
+    on an iPhone SE.
+17. **Rotate** the phone with the search sheet open and the keyboard up, then back. The sheet should refit, and the
+    footer (*Enter from a label* / *Cancel*) should come back once the keyboard closes.
+18. **Live USDA:** with the shared demo key, search online a few times. If USDA hits its limit, the sheet should
+    show Open Food Facts results with a quiet note, not “Couldn’t reach USDA FoodData Central”.
+19. **Starbucks values:** compare a few Starbucks items (Grande caffè latte, sugar-free vanilla protein latte, egg
+    bites) with the Starbucks app and correct any that differ. A correction is saved as yours.

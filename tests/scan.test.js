@@ -136,7 +136,7 @@ const SAL = { hits: [{ code: '0036632037008', product_name: 'Triple Zero Blended
   await page.waitForSelector('#srQ');
   await page.fill('#srQ', 'skyr cup'); await page.dispatchEvent('#srQ', 'input'); await page.waitForTimeout(200);
   await page.click('.sheet [data-act="srOnline"]'); await page.waitForTimeout(400);
-  ok(/hourly limit/.test(await page.textContent('#srOnlineBar')) && /Local Farm Skyr Cup/.test(await page.textContent('#srList')), 'USDA rate-limited: clear message, your foods still listed');
+  ok(/hourly limit/.test(await page.textContent('#srList')) && /Local Farm Skyr Cup/.test(await page.textContent('#srList')), 'USDA rate-limited: clear message, your foods still listed');
   net.fdc = 'ok';
   // offline: online foods found before are still searchable
   await ctx.setOffline(true);
@@ -180,7 +180,7 @@ const SAL = { hits: [{ code: '0036632037008', product_name: 'Triple Zero Blended
   await page.waitForSelector('#srQ'); await page.waitForTimeout(600);
   ok((await page.inputValue('#srQ')) === 'Oikos Triple Zero Black Cherry' && /Triple Zero Blended Mixed Berry/.test(await page.textContent('#srList')), 'search prefilled and run online automatically');
   ok(/Different flavor/.test(await page.textContent('#srList')) && /Brand matches/.test(await page.textContent('#srList')), 'online result flagged: same brand, different flavor');
-  ok((await page.locator('#srList .sr-manual [data-act="productAdd"]').count()) === 1, 'manual label entry offered under the online results');
+  ok((await page.locator('#srList .sr-manual [data-act="srManual"]').count()) === 1, 'manual entry offered under the online results');
   const jj = await page.evaluate(() => [...document.querySelectorAll('#srList [data-act="srPick"]')].findIndex((b) => /Blended Mixed Berry/.test(b.textContent)));
   await page.click(`#srList [data-act="srPick"][data-j="${jj}"]`); await page.waitForTimeout(250);
   pv = await page.textContent('#foodPreview');

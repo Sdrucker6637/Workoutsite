@@ -126,6 +126,7 @@
     t = t.replace(/\bw\/(?=\s)/g, 'with').replace(/\bw\/o\b/g, 'without');
     t = t.replace(/\b(?:without|no|minus)\s+(?:the\s+)?skin\b|\bskin\s*(?:off|removed)\b|\bremoved\s+(?:the\s+)?skin\b/g, ' skinless ');
     t = t.replace(/\bwith\s+(?:the\s+)?skin(?:\s+on)?\b|\bskin[\s-]+on\b/g, ' skin_on ');
+    t = t.replace(/\bsugarfree\b|\bsugar\s*-\s*free\b/g, 'sugar free').replace(/\bsf\s+(?=vanilla|caramel|hazelnut|mocha|cinnamon|syrup)/g, 'sugar free ');
     t = t.replace(/\bprotein\s+plus\b/g, 'protein_plus').replace(/\bensure\s+plus\b/g, 'ensure_plus');
     t = t.replace(/\bpb\s*(and|&)\s*j\b/g, 'pbj').replace(/([a-z0-9])\+/g, '$1_plus'); // "Protein+" is a name, not a list
     // brand names with number words ("Two Good", "ONE bar") are names, not amounts
@@ -983,7 +984,9 @@
     let best = null;
     entries.forEach((e) => {
       if (e.toks.length > toks.length) return;
-      const m = matchAt(toks.map((t, i) => (skip && skip.has(i) ? '\u0000' : t)), e.toks);
+      const masked = toks.map((t, i) => (skip && skip.has(i) ? '\u0000' : t));
+      // in order first; the same words in any order ("protein latte sugar free vanilla") rank just below
+      const m = matchAt(masked, e.toks) || (e.toks.length >= 3 ? matchAny(masked, e.toks) : null);
       if (!m) return;
       const score = e.toks.length * 10 - m.gaps * 3;
       if (!best || score > best.score) best = { score, idx: m.idx, e };
@@ -1307,6 +1310,15 @@
       const fb = N.parseItem(raw, { generic: true }); // a generic estimate is always an option
       return Object.assign({ id: WT.uid(), ambiguous: true, candidates: pm.ambiguous.map(N.candidateLabel), variant, brand: top.brand || '', fallback: fb.unknown || fb.parts ? null : fb }, base);
     }
+    // 3a. A café drink with modifiers ("grande iced protein latte with almond milk"): built from its ingredients
+    if (!pm && WT.estimate && CAFE_MODS.test(' ' + text.toLowerCase() + ' ')) {
+      const m0 = bestMatch(free.map((t) => t || '\u0000'), false);
+      const est = (!m0 || !m0.custom) && WT.estimate.drink(text);
+      if (est) {
+        const bn = brandIn(text);
+        return applyUsual(N.estimateItem(est, { text, qty: base.qty, phrase, brand: bn && !opts.generic ? bn.name : '', assumed: !typedAmount }), typedAmount);
+      }
+    }
     // 3. Homemade recipes and generic foods
     const m = bestMatch(free.map((t) => t || '\u0000'), !opts.noRecipe);
     if (!m) {
@@ -1381,7 +1393,27 @@
       match: custom ? 'exact' : generic || r.rough ? 'rough' : 'close', assumed: !typedAmount,
     };
     if (!typedAmount && food.dq && !custom) item.note = `Amount assumed (${N.fmtAmount(qty, r.unit)})${item.note ? ' · ' + item.note : ''}`;
+    // A café drink with modifiers the generic latte can't express (size, milk, syrup, protein, iced, a café brand):
+    // build it from its ingredients instead, with every assumption listed.
+    if (!custom && (food.id === 'latte' || food.id === 'coffee') && WT.estimate && (generic || brand || CAFE_MODS.test(' ' + text.toLowerCase() + ' '))) {
+      const est = WT.estimate.drink(text);
+      if (est) return applyUsual(N.estimateItem(est, { text, qty, phrase, brand: brand ? brand.name : '', assumed: !typedAmount }), typedAmount);
+    }
     return applyUsual(item, typedAmount);
+  };
+
+  const CAFE_MODS = /\b(?:iced|tall|grande|venti|oat|oatmilk|almond|soy|coconut|skim|nonfat|whole|protein|sugar free|skinny|vanilla|caramel|hazelnut|mocha|breve|shots?|pumps?)\b/;
+  /** An ingredient-based estimate (js/estimate.js) as a reviewable item. Always 'estimated'; the assumptions travel with it. */
+  N.estimateItem = function (est, o) {
+    o = o || {};
+    const brand = o.brand || '';
+    const assumptions = est.assumptions.slice();
+    if (brand) assumptions.unshift(`${brand}'s own recipe isn't on this device — a standard café build is assumed`);
+    return {
+      id: WT.uid(), text: o.text || '', name: `${brand ? brand + ' ' : ''}${est.name}`, qty: WT.round(o.qty || 1, 2), unit: 'drink', per: Object.assign({}, est.per),
+      foodId: WT.estimate.ref(o.text || est.name), src: 'estimate', conf: 'estimated', brand, generic: true, estimate: true, assumptions,
+      note: `Estimate from ingredients, not a published value · ${assumptions.join(' · ')}`, match: 'rough', phrase: o.phrase || '', assumed: !!o.assumed,
+    };
   };
 
   /** Parse free text into items. Unknown items carry `unknown: true` and are never logged as-is.
@@ -1493,6 +1525,12 @@
       if (!it) return item;
       it.match = 'exact';
       return keepUnit(it, item);
+    }
+    if (id.startsWith('e:')) {
+      const est = WT.estimate && WT.estimate.fromRef(id);
+      if (!est) return item;
+      const txt = decodeURIComponent(id.slice(2));
+      return Object.assign(N.estimateItem(est, { text: item.text || txt, qty: item.unknown ? 1 : item.qty || 1, phrase: item.phrase || '', brand: brandIn(txt) ? brandIn(txt).name : '' }), { id: item.id || WT.uid(), key: item.key });
     }
     if (id.startsWith('r:')) {
       const rr = N.restaurantRef(id);
@@ -2086,6 +2124,7 @@
       if (bt.length && bt.every((t) => C.includes(t))) brandsNamed.add(String(x.brand).toLowerCase());
     });
     const chainsNamed = new Set(chains().filter((c) => c.names.some((n) => n.every((t) => C.includes(t)))).map((c) => c.ch.id));
+    const typedAll = new Set(tokenize(normalize(q).replace(/_/g, ' ')).map(sing));
     const out = [];
     const push = (o, words, extra) => {
       const cv = cover(words);
@@ -2115,9 +2154,11 @@
       c.ch.items.forEach((it, i) => {
         const words = it.a.flatMap((a) => tokenize(a).map(sing)).concat(tokenize(it.n).map(sing), named ? c.names.flat() : []);
         const m = restPer(it, it.sizes ? it.def || 'medium' : null);
-        const o = { id: `r:${c.ch.id}:${it.id}`, kind: 'Restaurant', name: `${it.n.startsWith(c.ch.name) ? '' : c.ch.name + ' '}${it.n}`, brand: c.ch.name, serving: it.serv || (it.sizes ? (it.sizeNames && it.sizeNames[it.def || 'medium']) || 'Medium' : '1 serving'), p: m[1], cal: m[0], status: it.st || c.ch.status };
+        // fewer words you didn't type wins a tie ("vanilla protein latte" before "sugar-free …"; hot unless you said iced)
+        const extra = tokenize(it.n.replace(/[è]/g, 'e')).map(sing).filter((t) => !typedAll.has(t) && !c.names.some((n) => n.includes(t))).length;
+        const o = { id: `r:${c.ch.id}:${it.id}`, kind: 'Restaurant', name: `${it.n.startsWith(c.ch.name) ? '' : c.ch.name + ' '}${it.n}`, brand: c.ch.name, serving: it.sizes ? (it.sizeNames && it.sizeNames[it.def || 'medium']) || 'Medium' : it.serv || '1 serving', p: m[1], cal: m[0], status: it.st || c.ch.status };
         if (named && !rest.length) out.push(Object.assign(o, { s: 2.5 - i * 0.01 }));
-        else push(o, words, named ? 1.2 : -0.2);
+        else push(o, words, (named ? 1.2 : -0.2) - extra * 0.05 + (typedAll.has('iced') && /^iced\b/i.test(it.n) ? 0.05 : 0));
       });
     });
     // found online before (works offline)
@@ -2131,6 +2172,13 @@
       const sv = WT.lookup.servingOf(rec);
       push({ id: 'x:' + rec.id, kind: 'USDA reference (offline)', name: rec.name, brand: '', serving: sv.text, p: sv.per.p, cal: sv.per.cal, status: 'reference', remote: rec }, ptoks(rec.name), -0.15 - i * 0.01 - (brandsNamed.size || chainsNamed.size ? 1 : 0));
     });
+    // a café drink built from its ingredients — always labelled an estimate, listed below exact menu items
+    const est = WT.estimate && WT.estimate.drink(q);
+    if (est) {
+      const bn = brandIn(q);
+      const brand = bn ? bn.name : '';
+      out.push({ id: WT.estimate.ref(q), kind: 'Estimate from ingredients', name: `${brand ? brand + ' ' : ''}${est.name}`, brand, serving: '1 drink', p: est.per.p, cal: est.per.cal, status: 'estimated', estimate: est, s: chainsNamed.size ? 1.3 : 2.05 });
+    }
     // generic foods (brand searches still show the generic option, lower down)
     WT.FOODS.forEach((f) => {
       const exactName = f.a.some((a) => ptoks(a).join(' ') === joined);
