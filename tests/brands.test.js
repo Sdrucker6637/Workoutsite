@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
-for (const f of ['exercises.js', 'core.js', 'techniques.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js'])
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'engine.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'estimate.js', 'brands.js', 'nutrition.js', 'lookup.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT, N = WT.nut;
 let fails = 0, passes = 0;
@@ -217,8 +217,10 @@ section('The examples');
   ok(r.ambiguous && /which flavor/.test(r.askWhy) && r.candidates.some((c) => c.id === 'p:quest-bar-cccd') && r.candidates.some((c) => c.nodata), '“Quest bar”: flavors have different labels → asks which flavor');
   r = one('Oikos Triple Zero');
   ok(r.foodId === 'p:oikos-triple-zero' && r.flavorAssumed === 'Vanilla' && /Flavor not given/.test(r.note) && N.confidence(r).level !== 'high', '“Oikos Triple Zero” (flavors share protein): Vanilla values, said so, never “exact”');
-  for (const t of ['Chobani greek yogurt', 'Fage total 5%', 'a Ball Park hot dog', 'Kraft cheese', 'Jif peanut butter', 'fairlife milk', 'Kirkland protein bar', 'Starbucks egg bites'])
+  for (const t of ['Chobani greek yogurt', 'Fage total 5%', 'a Ball Park hot dog', 'Kraft cheese', 'Jif peanut butter', 'fairlife milk', 'Kirkland protein bar'])
     ok(one(t).ambiguous && !one(t).per, `“${t}”: brand known, product not → asks`);
+  r = one('Starbucks egg bites');
+  ok(r.foodId === 'r:starbucks:egg-bites-bacon' && r.conf === 'estimated', '“Starbucks egg bites”: now on the Starbucks menu, labelled estimated');
   r = one('Kirkland protein bar');
   ok(r.candidates.length === 1 && r.candidates[0].nodata && r.fallback, 'a brand with no catalog entry: search / label / labelled generic estimate');
 }

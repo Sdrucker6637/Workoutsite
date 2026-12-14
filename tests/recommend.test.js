@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 require('./clock').freezeAt(20, 0); // fixtures are 'N days ago at 17:00': pin the time of day (see tests/clock.js)
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = String(v)), removeItem: (k) => delete mem[k] };
-for (const f of ['exercises.js', 'core.js', 'techniques.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'brands.js', 'nutrition.js', 'lookup.js', 'feedback.js', 'engine.js', 'analytics.js', 'ingredients.js', 'meals.js', 'achievements.js'])
+for (const f of ['exercises.js', 'core.js', 'techniques.js', 'foods.js', 'fooddb.js', 'products.js', 'restaurants.js', 'estimate.js', 'brands.js', 'nutrition.js', 'lookup.js', 'feedback.js', 'engine.js', 'analytics.js', 'ingredients.js', 'meals.js', 'achievements.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), { filename: f });
 const WT = globalThis.WT;
 let pass = 0, fail = 0;

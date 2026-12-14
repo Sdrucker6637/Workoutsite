@@ -259,6 +259,7 @@
   L.offProductUrl = (code) => `${OFF}/api/v2/product/${encodeURIComponent(L.normCode(code))}.json?fields=${OFF_FIELDS}`;
 
   async function fdcSearch(q) {
+    noteFdcCall();
     const j = await getJSON(L.fdcUrl(q, 15));
     return (j.foods || []).map(L.fromFDC).filter(Boolean);
   }
@@ -275,30 +276,137 @@
     return list.map(L.fromOFFProduct).filter(Boolean);
   }
 
-  /** Search both services. Never throws. → { results, errors: [{src, text}], cached: bool } */
-  L.search = async function (q) {
-    const k = qkey(q);
-    if (!k || k.length < 2) return { results: [], errors: [], cached: false };
+  /* ───────── Query normalization ───────── */
+  // Words that describe how a product is ordered or prepared rather than which product it is. A search that finds
+  // nothing with every word is retried once without them ("starbucks sugar free vanilla protein latte" → "starbucks
+  // protein latte"); results from the shorter query are marked `relaxed` so they're never shown as an exact match.
+  const MODIFIERS = new Set(('sugar free sugarfree sf zero no low lite light diet skinny unsweetened sweetened iced hot cold warm tall grande venti short trenta small medium large regular ' +
+    'extra double triple single 2% nonfat skim whole fat reduced oat oatmilk almond soy coconut milk with without and of the a an flavor flavored vanilla caramel chocolate ' +
+    'strawberry hazelnut mocha cinnamon original classic plain cup bottle can serving oz ml g').split(' '));
+  /** Lower-case, punctuation-free, "sugar-free" → "sugar free". */
+  L.normQuery = (q) => String(q || '').toLowerCase().replace(/[’']/g, '').replace(/\bsugar\s*-?\s*free\b/g, 'sugar free').replace(/[^a-z0-9+% ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  /** The same words in any order give the same key, so reordered searches share one cached answer. */
+  L.queryKey = (q) => [...new Set(L.normQuery(q).split(' ').filter(Boolean))].sort().join(' ');
+  /** The query without order / preparation modifiers, or '' when nothing would change. */
+  L.relaxQuery = function (q) {
+    const toks = L.normQuery(q).split(' ').filter(Boolean);
+    const core = toks.filter((t) => !MODIFIERS.has(t) && !/^\d/.test(t));
+    return core.length && core.length < toks.length && core.join(' ').length >= 3 ? core.join(' ') : '';
+  };
+  /** Is this something we can search for at all? */
+  L.validQuery = (q) => /[a-z]{2}|\d{8,14}/.test(L.normQuery(q));
+
+  /* ───────── USDA demo-key budget ───────── */
+  // The shared DEMO_KEY allows about 30 requests an hour and 50 a day per IP address. Typing-pause searches spend it
+  // fast, so automatic searches skip USDA once the budget is nearly used, and a rate-limit answer pauses USDA for a
+  // while. A search you start yourself always tries.
+  const BUDGET_KEY = 'wt.fdcbudget.v1';
+  function budget() {
+    let b = null;
+    try {
+      b = JSON.parse(store.getItem(BUDGET_KEY));
+    } catch (e) {}
+    if (!b || !Array.isArray(b.calls)) b = { calls: [], pauseUntil: 0 };
+    const now = Date.now();
+    b.calls = b.calls.filter((t) => now - t < 864e5);
+    return b;
+  }
+  function saveBudget(b) {
+    try {
+      store.setItem(BUDGET_KEY, JSON.stringify(b));
+    } catch (e) {}
+  }
+  function noteFdcCall() {
+    const b = budget();
+    b.calls.push(Date.now());
+    saveBudget(b);
+  }
+  function pauseFdc(ms) {
+    const b = budget();
+    b.pauseUntil = Date.now() + ms;
+    saveBudget(b);
+  }
+  /** Why an automatic search should leave USDA out right now, or '' if it may use it. */
+  L.fdcHold = function () {
+    const b = budget(), now = Date.now();
+    if (b.pauseUntil > now) return 'paused';
+    if (!L.usingDemoKey()) return '';
+    const hour = b.calls.filter((t) => now - t < 36e5).length;
+    return hour >= 24 || b.calls.length >= 44 ? 'budget' : '';
+  };
+  L.resetBudget = () => saveBudget({ calls: [], pauseUntil: 0 });
+
+  const NAMES = { fdc: 'USDA FoodData Central', off: 'Open Food Facts' };
+  async function runProvider(src, q, skip) {
+    if (skip) return { src, state: 'skipped', results: [], why: skip };
+    const fn = src === 'fdc' ? fdcSearch : offSearch;
+    try {
+      let results = await fn(q);
+      let relaxed = '';
+      if (!results.length) {
+        const rq = L.relaxQuery(q);
+        if (rq && !(src === 'fdc' && L.fdcHold())) {
+          results = (await fn(rq)).map((r) => Object.assign(r, { relaxed: rq }));
+          if (results.length) relaxed = rq;
+        }
+      }
+      return { src, state: results.length ? 'ok' : 'empty', results, relaxed };
+    } catch (e) {
+      if (src === 'fdc' && e.kind === 'rate') pauseFdc(15 * 6e4);
+      return { src, state: 'failed', results: [], kind: e.kind || 'network', error: e };
+    }
+  }
+  /** One line about a provider that didn't answer, worded by whether another source did. */
+  L.providerText = function (p, othersAnswered) {
+    const who = NAMES[p.src];
+    if (p.state === 'skipped') return p.why === 'paused' ? `${who} paused for a few minutes after hitting its request limit.` : `${who} skipped to save the shared demo key’s hourly limit — tap Search online to include it${L.usingDemoKey() ? ', or add your own free key in Settings' : ''}.`;
+    if (p.state !== 'failed') return '';
+    if (p.kind === 'offline') return 'You’re offline — showing foods saved on this device.';
+    // a network failure while another service answered means the device is online: USDA itself refused or failed.
+    // With the demo key that is usually its rate limit, whose error reply browsers can't read.
+    if (p.src === 'fdc' && p.kind === 'network' && othersAnswered) return `${who} didn’t respond${L.usingDemoKey() ? ' (the shared demo key is often over its hourly limit — a free key in Settings avoids this)' : ''}.`;
+    return L.errorText(p.src, p.error || { kind: p.kind });
+  };
+
+  /**
+   * Search both services. Never throws.
+   * opts.auto: started by a typing pause — USDA is left out while the demo key's budget is nearly used.
+   * → { results, errors: [{src, text}], cached, outcome, providers: [{src, state, count, relaxed}], relaxed }
+   *   outcome: 'results' | 'none' (every source answered, nothing found) | 'unavailable' (no source answered)
+   *          | 'offline' | 'disabled' | 'invalid' (nothing searchable)
+   *   errors only name sources that failed or were skipped; "nothing found" is not an error.
+   */
+  L.search = async function (q, opts) {
+    opts = opts || {};
+    const k = L.queryKey(q);
+    if (!k || k.length < 2 || !L.validQuery(q)) return { results: [], errors: [], cached: false, outcome: 'invalid', providers: [] };
     const c = C();
     const hit = c.queries[k];
     const fromCache = () => (hit ? hit.ids.map((id) => c.items[id]).filter(Boolean) : []);
-    if (hit && Date.now() - hit.at < QUERY_TTL) return { results: fromCache(), errors: [], cached: true };
-    if (!L.enabled()) return { results: fromCache(), errors: [{ src: 'all', text: 'Online lookup is off (Settings → Nutrition).' }], cached: true };
-    const [a, b] = await Promise.allSettled([fdcSearch(q), offSearch(q)]);
-    const errors = [];
-    const results = [];
-    if (a.status === 'fulfilled') results.push(...a.value);
-    else errors.push({ src: 'fdc', text: L.errorText('fdc', a.reason) });
-    if (b.status === 'fulfilled') results.push(...b.value);
-    else errors.push({ src: 'off', text: L.errorText('off', b.reason) });
-    if (a.status === 'rejected' && b.status === 'rejected') {
-      // both failed: whatever we found before is still useful
-      return { results: fromCache(), errors: errors.slice(0, a.reason.kind === 'offline' ? 1 : 2), cached: true };
+    if (hit && Date.now() - hit.at < QUERY_TTL) {
+      const res = fromCache();
+      return { results: res, errors: [], cached: true, outcome: res.length ? 'results' : 'none', providers: [], relaxed: hit.relaxed || '' };
+    }
+    if (!L.enabled()) return { results: fromCache(), errors: [{ src: 'all', text: 'Online lookup is off (Settings → Nutrition).' }], cached: true, outcome: 'disabled', providers: [] };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { results: fromCache(), errors: [{ src: 'all', text: 'You’re offline — showing foods saved on this device.' }], cached: true, outcome: 'offline', providers: [] };
+    const hold = opts.auto ? L.fdcHold() : L.fdcHold() === 'paused' ? 'paused' : '';
+    const ps = await Promise.all([runProvider('fdc', q, hold), runProvider('off', q)]);
+    const answered = ps.filter((p) => p.state === 'ok' || p.state === 'empty');
+    const results = [].concat(...ps.map((p) => p.results));
+    const errors = ps.filter((p) => p.state === 'failed' || p.state === 'skipped').map((p) => ({ src: p.src, text: L.providerText(p, answered.length > 0), state: p.state, kind: p.kind }));
+    const providers = ps.map((p) => ({ src: p.src, state: p.state, count: p.results.length, relaxed: p.relaxed || '', kind: p.kind }));
+    const relaxed = (ps.find((p) => p.relaxed) || {}).relaxed || '';
+    if (!answered.length) {
+      // nothing answered: whatever we found before is still useful
+      const offline = ps.some((p) => p.kind === 'offline');
+      const res = fromCache();
+      return { results: res, errors: offline ? errors.filter((e) => e.kind === 'offline').slice(0, 1) : errors, cached: true, outcome: offline ? 'offline' : ps.every((p) => p.state === 'skipped') ? 'none' : 'unavailable', providers };
     }
     results.forEach(remember);
-    c.queries[k] = { at: Date.now(), ids: results.map((r) => r.id) };
+    // a partial answer (one source failed) is kept briefly, so the failed source is asked again soon
+    c.queries[k] = { at: errors.length ? Date.now() - QUERY_TTL + 30 * 6e4 : Date.now(), ids: results.map((r) => r.id), relaxed };
     persist();
-    return { results, errors, cached: false };
+    return { results, errors, cached: false, outcome: results.length ? 'results' : 'none', providers, relaxed };
   };
 
   /** Look up a barcode: your saved foods → Forge's bundled products → cache → Open Food Facts → USDA Branded. Never throws.

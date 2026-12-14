@@ -740,6 +740,7 @@
       else if (isNaN(v) || v < 0) return;
       else it.per[m] = v / (it.qty || 1);
       it.edited = true;
+      if (!it.origConf && it.conf !== 'user') it.origConf = it.conf; // remembered with the correction
       it.conf = 'user';
       if (ev.type === 'change') return WT.refreshSheet();
       return paintCard(i);
@@ -780,7 +781,7 @@
    */
   function openSearch(opts) {
     const L = WT.lookup;
-    const st = { q: opts.q || '', res: [], online: null, busy: false, errors: [], seq: 0, asked: '' };
+    const st = { q: opts.q || '', res: [], online: null, busy: false, errors: [], seq: 0, asked: '', outcome: '', relaxed: '', cached: false, shownQ: null };
     const srcTag = (r) => (r.remote ? (r.remote.src === 'fdc' ? 'USDA' : 'Open Food Facts') : '');
     // a macro the source didn't list reads "not listed" — never 0
     const mac = (v, unit) => (v == null ? `<span class="t3">not listed</span>` : `${unit === 'cal' ? cal(v) : N.rp(v)}${unit === 'cal' ? ' cal' : ' g'}`);
@@ -789,8 +790,20 @@
       + (r.remote && r.per
         ? `<div class="su tnum">Per ${esc(r.serving || 'serving')}: ${mac(r.per.cal, 'cal')} · P ${mac(r.per.p)} · C ${mac(r.per.c)} · F ${mac(r.per.f)}</div>${r.fit && r.fit.tags.length ? `<div class="sr-fit">${fitTags(r)}</div>` : ''}`
         : `<div class="su tnum">${esc(r.serving || '')}${r.cal != null ? ` · ${cal(r.cal)} cal` : ''} · ${r.p == null ? 'protein not listed' : N.rp(r.p) + ' g protein'}</div>`)
+      + (r.estimate ? `<div class="su t3 sr-assume">Built from ingredients: ${esc(r.estimate.assumptions.slice(0, 3).join('; '))}${r.estimate.assumptions.length > 3 ? '; …' : ''}. You can edit it before logging.</div>` : '')
       + `</div></button>`;
-    const localHtml = () => {
+    // one notice about the online search, inside the scrolling results (never above them, so nothing shifts)
+    const notice = () => {
+      const q = esc(st.q.trim());
+      const soft = st.errors.map((e) => `<p class="footnote t3">${esc(e.text)}</p>`).join('');
+      if (st.outcome === 'invalid') return `<div class="sr-note"><p class="footnote t3">Type at least two letters of a food or brand, or a barcode’s digits.</p></div>`;
+      if (st.outcome === 'unavailable') return `<div class="sr-note warn"><p class="footnote"><b>USDA and Open Food Facts didn’t respond.</b> The results here are from this device — pick one, an estimate, or enter it yourself.</p></div>`;
+      if (st.outcome === 'offline' || st.outcome === 'disabled') return `<div class="sr-note">${soft}</div>`;
+      if (st.outcome === 'none') return `<div class="sr-note"><p class="footnote t2">No online match for “${q}”.</p>${soft}</div>`;
+      if (st.relaxed || soft) return `<div class="sr-note">${st.relaxed ? `<p class="footnote t2">No online product matched every word — showing results for “${esc(st.relaxed)}”. Check it’s your product.</p>` : ''}${soft}</div>`;
+      return '';
+    };
+    const listHtml = () => {
       const fresh = new Set((st.online || []).map((r) => 'x:' + r.id));
       const local = N.searchAll(st.q, 24).filter((x) => !fresh.has(x.id)); // this search's online results get their own sections
       const online = (st.online || []).map((rec) => {
@@ -800,26 +813,48 @@
       // best fit first (exact barcode, same brand / line / flavor / package); each source keeps its own section
       online.sort((a, b) => (a.kind === b.kind ? b.fit.s - a.fit.s : a.kind.includes('USDA') ? 1 : -1));
       st.res = local.concat(online);
-      if (!st.res.length) return `<p class="footnote t3 sr-none">${st.q.trim().length < 2 ? 'Type a food, brand or restaurant item.' : 'Nothing on this device matches. Try fewer words, search online, or enter it from the label.'}</p>`;
+      const done = st.online || st.outcome;
+      const manual = (lead) => `<div class="sr-manual"><p class="footnote t3">${lead} Enter it yourself — Forge won’t use another product’s numbers.</p><button class="btn btn-secondary btn-sm" data-act="srManual">${I('edit', 14)}Enter calories &amp; macros</button></div>`;
+      if (!st.res.length) {
+        if (st.q.trim().length < 2) return `<p class="footnote t3 sr-none">Type a food, brand, product or restaurant item.</p>`;
+        return `${notice()}<p class="footnote t3 sr-none">${done ? 'Nothing found on this device or online.' : st.busy ? 'Nothing on this device yet — searching online…' : 'Nothing on this device matches. Try fewer words or search online.'}</p>${manual('No reliable match?')}`;
+      }
       let last = '';
-      const noExact = st.online && !online.some((r) => r.fit.s >= 50);
-      return `<div class="list inset sr-list">${st.res.map((r, j) => {
+      const noExact = st.online && !online.some((r) => r.fit.s >= 50) && !local.some((r) => r.s >= 3);
+      const rows = (list, from) => list.map((r, k) => {
         const h = r.kind !== last ? `<div class="label sr-kind">${esc(r.kind)}</div>` : '';
         last = r.kind;
-        return h + row(r, j);
-      }).join('')}</div>${st.online ? `<div class="sr-manual mt8"><p class="footnote t3">${noExact ? 'None of these is clearly your exact product.' : 'Not your exact product, flavor or size?'} Enter it from the label — Forge won’t use another product’s numbers.</p><button class="btn btn-secondary btn-sm" data-act="productAdd">${I('edit', 14)}Enter from the label</button></div>` : ''}`;
+        return h + row(r, from + k);
+      }).join('');
+      // the online note goes after this device's results (and before online ones), so its arrival never pushes
+      // what you're looking at down the screen
+      const n = notice();
+      return `${!local.length ? n : ''}${local.length ? `<div class="list inset sr-list">${rows(local, 0)}</div>` : ''}${local.length ? n : ''}${online.length ? `<div class="list inset sr-list mt8">${rows(online, local.length)}</div>` : ''}${manual(noExact ? 'None of these is clearly your exact product?' : 'Not your exact product, flavor or size?')}`;
     };
-    const onlineBar = () => {
+    // a single line of fixed height: the button keeps one label, the message is ellipsized
+    const barHtml = () => {
       if (!L) return '';
-      if (!L.enabled()) return `<p class="footnote t3">Online lookup is off. Turn it on in Settings → Nutrition to search USDA and Open Food Facts.</p>`;
-      const msg = st.busy ? 'Searching USDA and Open Food Facts…' : st.online ? `${st.online.length ? `${st.online.length} online result${st.online.length === 1 ? '' : 's'}` : 'No online results'}${st.cached ? ' (saved earlier)' : ''}` : 'USDA FoodData Central and Open Food Facts — free, optional';
-      return `<div class="row between sr-online"><span class="footnote t2">${msg}</span><button class="btn btn-secondary btn-sm" data-act="srOnline" ${st.busy || st.q.trim().length < 2 ? 'disabled' : ''}>${I('search', 14)}${st.online ? 'Search again' : 'Search online'}</button></div>
-        ${st.errors.map((e) => `<p class="footnote sr-err">${esc(e.text)}</p>`).join('')}`;
+      if (!L.enabled()) return `<span class="footnote t3 sr-msg">Online lookup is off (Settings → Nutrition)</span>`;
+      const n = (st.online || []).length;
+      const msg = st.busy ? 'Searching USDA and Open Food Facts…'
+        : st.outcome === 'unavailable' ? 'Online databases didn’t respond'
+        : st.outcome === 'offline' ? 'Offline — showing foods on this device'
+        : st.online || st.outcome ? `${n ? `${n} online result${n === 1 ? '' : 's'}` : 'No online results'}${st.cached ? ' (saved earlier)' : ''}`
+        : 'USDA FoodData Central and Open Food Facts — free, optional';
+      return `<span class="footnote t2 sr-msg">${msg}</span><button class="btn btn-secondary btn-sm" data-act="srOnline" ${st.busy || st.q.trim().length < 2 ? 'disabled' : ''}>${I('search', 14)}Search online</button>`;
     };
-    const paint = () => {
-      const a1 = document.getElementById('srList'), a2 = document.getElementById('srOnlineBar');
-      if (a1) a1.innerHTML = localHtml();
-      if (a2) a2.innerHTML = onlineBar();
+    const paint = (opt) => {
+      const list = document.getElementById('srList'), bar = document.getElementById('srOnlineBar');
+      if (list) {
+        const keep = opt && opt.keepScroll ? list.scrollTop : 0;
+        list.innerHTML = listHtml();
+        list.scrollTop = keep;
+        list.setAttribute('aria-busy', st.busy ? 'true' : 'false');
+      }
+      if (bar) {
+        bar.innerHTML = barHtml();
+        bar.classList.toggle('busy', !!st.busy);
+      }
     };
     async function goOnline(auto) {
       const q = st.q.trim();
@@ -829,38 +864,52 @@
       const my = ++st.seq;
       st.busy = true;
       st.errors = [];
-      paint();
-      const r = await L.search(q);
+      paint({ keepScroll: true });
+      const r = await L.search(q, { auto });
       if (my !== st.seq) return; // a newer search replaced this one
       st.busy = false;
       st.online = r.results;
       st.cached = r.cached;
       st.errors = r.errors;
-      paint();
+      st.outcome = r.outcome;
+      st.relaxed = r.relaxed || '';
+      paint({ keepScroll: true }); // results arrive below what's on screen; don't jump
     }
     WT.openSheet(() => ({
       eyebrow: opts.eyebrow || '',
       title: opts.title || 'Search foods',
-      body: `<input class="input" id="srQ" data-in="srQ" value="${esc(st.q)}" placeholder="Food, brand, product or restaurant item" autocomplete="off" aria-label="Search foods" enterkeyhint="search">
-        <div id="srOnlineBar" class="mt8">${onlineBar()}</div>
-        <div id="srList" class="mt8">${localHtml()}</div>`,
+      body: `<div class="sr-top"><input class="input" id="srQ" data-in="srQ" value="${esc(st.q)}" placeholder="Food, brand, product or restaurant item" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Search foods" enterkeyhint="search" type="search">
+        <div id="srOnlineBar" class="row between sr-online" aria-live="polite">${barHtml()}</div></div>
+        <div id="srList" class="sr-scroll" role="region" aria-label="Search results">${listHtml()}</div>`,
       foot: opts.foot || `<button class="btn btn-plain btn-sm" data-act="productAdd">${I('plus', 14)}Enter from a label</button><span class="grow"></span><button class="btn btn-secondary" data-act="closeSheet">Cancel</button>`,
       after: (sh) => {
         const q = sh.querySelector('#srQ');
-        if (q && !q.dataset.f) {
+        if (!q) return;
+        if (!q.dataset.f) {
           q.dataset.f = 1;
-          q.focus();
-          q.select();
+          // focus without letting the browser scroll the page or sheet to reveal it (it's already at the top)
+          q.focus({ preventScroll: true });
+          if (st.sel) q.setSelectionRange(st.sel[0], st.sel[1]);
+          else q.select();
           q.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), goOnline(false)));
+          // tapping "Search online" must not take focus from the field (on iPhone that would also drop the keyboard)
+          const bar = sh.querySelector('#srOnlineBar');
+          if (bar) bar.addEventListener('pointerdown', (e) => document.activeElement === q && e.target.closest('[data-act="srOnline"]') && e.preventDefault());
+          if (bar) bar.addEventListener('mousedown', (e) => document.activeElement === q && e.target.closest('[data-act="srOnline"]') && e.preventDefault());
+          q.addEventListener('blur', () => (st.sel = null));
+          q.addEventListener('keyup', () => (st.sel = [q.selectionStart, q.selectionEnd]));
         }
       },
-    }), { wide: true });
+    }), { wide: true, search: true });
     let qt = null, ot = null;
     WT.I.srQ = (el, ev) => {
       if (ev.type !== 'input') return;
       st.q = el.value;
+      st.sel = [el.selectionStart, el.selectionEnd];
       st.online = null;
       st.errors = [];
+      st.outcome = '';
+      st.relaxed = '';
       st.seq++;
       st.busy = false;
       clearTimeout(qt);
@@ -873,13 +922,19 @@
       }, 900);
     };
     A.srOnline = () => goOnline(false);
+    // manual entry: a name and your numbers, saved to My foods, then picked like any other result
+    A.srManual = () => {
+      const prefill = { line: WT.cap(st.q.trim()), unit: 'serving', status: 'user' };
+      if (opts.manualCtx) return productForm({ prefill, ctx: opts.manualCtx });
+      productForm({ prefill, onSaved: (saved) => opts.onPick({ id: 'my:' + saved.id, name: saved.name }) });
+    };
     A.srPick = (dd) => {
       const r = st.res[+dd.j];
       if (r) opts.onPick(r);
     };
     if (opts.q && opts.autoOnline) setTimeout(() => goOnline(true), 50);
     // the offline USDA copy (if built) loads on first use; refresh the list when it arrives
-    if (L && !L.offlineDB()) L.loadOffline().then((db) => db && db.foods.length && paint());
+    if (L && !L.offlineDB()) L.loadOffline().then((db) => db && db.foods.length && paint({ keepScroll: true }));
   }
   WT.openFoodSearch = openSearch;
 
@@ -889,6 +944,7 @@
     const cur = rvState().items[i];
     if (!cur) return;
     openSearch({
+      manualCtx: { text: cur.text, review: i },
       eyebrow: `Replace “${esc(cur.name || cur.text)}”`,
       q: cur.unknown || cur.ambiguous ? cur.phrase || cur.text : cur.phrase || cur.name,
       foot: `<button class="btn btn-plain btn-sm" data-act="productAdd" data-t="${esc(cur.text)}" data-i="${i}">${I('plus', 14)}Branded product from label</button><span class="grow"></span><button class="btn btn-secondary" data-act="closeSheet">Cancel</button>`,
@@ -911,7 +967,7 @@
         const it = N.resolveAs({ id: WT.uid(), text: r.name, qty: 1, phrase: '' }, r.id);
         if (!it || !it.per) return WT.toast('Couldn’t open that food', 'error');
         it.key = 'search:' + r.id;
-        it.match = it.src === 'restaurant' || it.src === 'product' || it.src === 'my' || it.src === 'online' ? 'exact' : it.match || 'close';
+        it.match = it.src === 'restaurant' || it.src === 'product' || it.src === 'my' || it.src === 'online' ? 'exact' : it.src === 'estimate' ? 'rough' : it.match || 'close';
         openReview([it]);
       },
     });
@@ -922,6 +978,7 @@
     const e = N.entry(d.id);
     if (!e) return;
     const form = { name: e.name, qty: e.qty, unit: e.unit, per: Object.assign({}, e.per), date: e.date, meal: e.meal, foodId: e.foodId };
+    const orig = { note: e.note, conf: e.conf, foodId: e.foodId }; // the entry is updated before the correction is saved
     const libRef = (e.foodId || '').startsWith('my:') ? WT.db.nutrition.foods.find((f) => f.id === e.foodId.slice(3)) : null;
     WT.openSheet(() => {
       const tot = N.itemTotals(form);
@@ -987,7 +1044,11 @@
       if (edited) {
         // Corrections to a product are kept: update its library entry, or save a branded item as your product
         let lib = N.correctLibrary(N.entry(e.id));
-        if (!lib && (e.brand || e.src === 'product' || e.src === 'restaurant')) {
+        if (!lib && (e.src === 'restaurant' || e.src === 'estimate')) {
+          // keeps where the values came from and never overwrites an unrelated food of yours with the same name
+          lib = N.saveCorrection({ name, brand: e.brand, unit: form.unit, per: form.per, foodId: orig.foodId, note: orig.note, origConf: orig.conf, assumptions: e.assumptions, text: e.text });
+          if (lib) N.updateEntry(e.id, { foodId: 'my:' + lib.id });
+        } else if (!lib && (e.brand || e.src === 'product')) {
           lib = N.saveFood({ name, brand: e.brand, unit: form.unit, qty: 1, per: form.per, status: 'user', source: { name: 'Corrected by you' } }, false);
           N.updateEntry(e.id, { foodId: 'my:' + lib.id });
           if (e.text) N.learn(e.text, 'my:' + lib.id);

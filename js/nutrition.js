@@ -126,6 +126,9 @@
     t = t.replace(/\bw\/(?=\s)/g, 'with').replace(/\bw\/o\b/g, 'without');
     t = t.replace(/\b(?:without|no|minus)\s+(?:the\s+)?skin\b|\bskin\s*(?:off|removed)\b|\bremoved\s+(?:the\s+)?skin\b/g, ' skinless ');
     t = t.replace(/\bwith\s+(?:the\s+)?skin(?:\s+on)?\b|\bskin[\s-]+on\b/g, ' skin_on ');
+    // "latte with oat milk" is one drink: the milk is part of it, not a second item
+    t = t.replace(/\b((?:latte|cappuccino|flat white|macchiato|mocha|americano|cold brew|iced coffee|chai|matcha)\b(?:[^,;]*?))\s+(?:with|w)\s+((?:oat|almond|soy|coconut|whole|skim|nonfat|2%|2 percent)\s*milk)\b/g, '$2 $1');
+    t = t.replace(/\bsugarfree\b|\bsugar\s*-\s*free\b/g, 'sugar free').replace(/\bsf\s+(?=vanilla|caramel|hazelnut|mocha|cinnamon|syrup)/g, 'sugar free ');
     t = t.replace(/\bprotein\s+plus\b/g, 'protein_plus').replace(/\bensure\s+plus\b/g, 'ensure_plus');
     t = t.replace(/\bpb\s*(and|&)\s*j\b/g, 'pbj').replace(/([a-z0-9])\+/g, '$1_plus'); // "Protein+" is a name, not a list
     // brand names with number words ("Two Good", "ONE bar") are names, not amounts
@@ -282,8 +285,12 @@
     const cat = x.cat || name.map((t) => (WT.PRODUCT_CATS || {})[t]).filter(Boolean).pop() || null;
     return { x, lib, brand, name, flav, flavors, phrases: ph, keys, all, cat, keyDistinct: keys.map(telling) };
   }
+  /** A food you saved by correcting a bundled restaurant item or an estimate. It stands in for exactly that item
+   * (see N.parseItem and N.searchAll), so it isn't matched loosely by brand or shared words. */
+  const isCorrection = (f) => !!f && /^(?:r|e):/.test(String(f.basedOn || ''));
+  N.correctionFor = (ref) => (ref ? LIB().filter((f) => f.basedOn === ref).sort((a, b) => String(b.lastUsed || b.createdAt || '').localeCompare(String(a.lastUsed || a.createdAt || '')))[0] || null : null);
   function productIndex() {
-    const lib = LIB();
+    const lib = LIB().filter((f) => !isCorrection(f));
     const shadow = new Set(lib.map((f) => f.productId).filter(Boolean));
     return lib.map((f) => describe(f, true)).concat((WT.PRODUCTS || []).filter((x) => !shadow.has(x.id)).map((x) => describe(x, false)));
   }
@@ -983,7 +990,9 @@
     let best = null;
     entries.forEach((e) => {
       if (e.toks.length > toks.length) return;
-      const m = matchAt(toks.map((t, i) => (skip && skip.has(i) ? '\u0000' : t)), e.toks);
+      const masked = toks.map((t, i) => (skip && skip.has(i) ? '\u0000' : t));
+      // in order first; the same words in any order ("protein latte sugar free vanilla") rank just below
+      const m = matchAt(masked, e.toks) || (e.toks.length >= 3 ? matchAny(masked, e.toks) : null);
       if (!m) return;
       const score = e.toks.length * 10 - m.gaps * 3;
       if (!best || score > best.score) best = { score, idx: m.idx, e };
@@ -1186,7 +1195,22 @@
     return { toks: out, fixes };
   }
 
+  /** Parse one item; where it lands on a bundled item or estimate you corrected before, your values are used. */
   N.parseItem = function (raw, opts) {
+    const r = parseItemRaw(raw, opts);
+    if (!r || (opts && opts.generic)) return r;
+    const swap = (it) => {
+      if (!it || !it.foodId || (it.src !== 'restaurant' && it.src !== 'estimate')) return it;
+      const c = N.correctionFor(it.foodId);
+      // your values are for the size you corrected (a Grande); another size keeps the bundled values
+      if (!c || (c.unit && it.unit && c.unit !== it.unit)) return it;
+      const mine = N.resolveAs(Object.assign({}, it), 'my:' + c.id);
+      return mine && mine.foodId === 'my:' + c.id ? Object.assign(mine, { key: it.key, partOf: it.partOf, phrase: it.phrase, text: it.text, note: `Your corrected values${mine.note ? ' · ' + mine.note : ''}` }) : it;
+    };
+    if (r.parts) r.parts = r.parts.map(swap);
+    return r.parts ? r : swap(r);
+  };
+  function parseItemRaw(raw, opts) {
     opts = opts || {};
     const text = raw.trim();
     let sizeMult = 1;
@@ -1307,6 +1331,15 @@
       const fb = N.parseItem(raw, { generic: true }); // a generic estimate is always an option
       return Object.assign({ id: WT.uid(), ambiguous: true, candidates: pm.ambiguous.map(N.candidateLabel), variant, brand: top.brand || '', fallback: fb.unknown || fb.parts ? null : fb }, base);
     }
+    // 3a. A café drink with modifiers ("grande iced protein latte with almond milk"): built from its ingredients
+    if (!pm && WT.estimate && CAFE_MODS.test(' ' + text.toLowerCase() + ' ')) {
+      const m0 = bestMatch(free.map((t) => t || '\u0000'), false);
+      const est = (!m0 || !m0.custom) && WT.estimate.drink(text);
+      if (est) {
+        const bn = brandIn(text);
+        return applyUsual(N.estimateItem(est, { text, qty: base.qty, phrase, brand: bn && !opts.generic ? bn.name : '', assumed: !typedAmount }), typedAmount);
+      }
+    }
     // 3. Homemade recipes and generic foods
     const m = bestMatch(free.map((t) => t || '\u0000'), !opts.noRecipe);
     if (!m) {
@@ -1381,7 +1414,27 @@
       match: custom ? 'exact' : generic || r.rough ? 'rough' : 'close', assumed: !typedAmount,
     };
     if (!typedAmount && food.dq && !custom) item.note = `Amount assumed (${N.fmtAmount(qty, r.unit)})${item.note ? ' · ' + item.note : ''}`;
+    // A café drink with modifiers the generic latte can't express (size, milk, syrup, protein, iced, a café brand):
+    // build it from its ingredients instead, with every assumption listed.
+    if (!custom && (food.id === 'latte' || food.id === 'coffee') && WT.estimate && (generic || brand || CAFE_MODS.test(' ' + text.toLowerCase() + ' '))) {
+      const est = WT.estimate.drink(text);
+      if (est) return applyUsual(N.estimateItem(est, { text, qty, phrase, brand: brand ? brand.name : '', assumed: !typedAmount }), typedAmount);
+    }
     return applyUsual(item, typedAmount);
+  }
+
+  const CAFE_MODS = /\b(?:iced|tall|grande|venti|oat|oatmilk|almond|soy|coconut|skim|nonfat|whole|protein|sugar free|skinny|vanilla|caramel|hazelnut|mocha|breve|shots?|pumps?)\b/;
+  /** An ingredient-based estimate (js/estimate.js) as a reviewable item. Always 'estimated'; the assumptions travel with it. */
+  N.estimateItem = function (est, o) {
+    o = o || {};
+    const brand = o.brand || '';
+    const assumptions = est.assumptions.slice();
+    if (brand) assumptions.unshift(`${brand}'s own recipe isn't on this device — a standard café build is assumed`);
+    return {
+      id: WT.uid(), text: o.text || '', name: `${brand ? brand + ' ' : ''}${est.name}`, qty: WT.round(o.qty || 1, 2), unit: 'drink', per: Object.assign({}, est.per),
+      foodId: WT.estimate.ref(o.text || est.name), src: 'estimate', conf: 'estimated', brand, generic: true, estimate: true, assumptions,
+      note: `Estimate from ingredients, not a published value · ${assumptions.join(' · ')}`, match: 'rough', phrase: o.phrase || '', assumed: !!o.assumed,
+    };
   };
 
   /** Parse free text into items. Unknown items carry `unknown: true` and are never logged as-is.
@@ -1493,6 +1546,12 @@
       if (!it) return item;
       it.match = 'exact';
       return keepUnit(it, item);
+    }
+    if (id.startsWith('e:')) {
+      const est = WT.estimate && WT.estimate.fromRef(id);
+      if (!est) return item;
+      const txt = decodeURIComponent(id.slice(2));
+      return Object.assign(N.estimateItem(est, { text: item.text || txt, qty: item.unknown ? 1 : item.qty || 1, phrase: item.phrase || '', brand: brandIn(txt) ? brandIn(txt).name : '' }), { id: item.id || WT.uid(), key: item.key });
     }
     if (id.startsWith('r:')) {
       const rr = N.restaurantRef(id);
@@ -1610,6 +1669,8 @@
     name: String(it.name || '').trim() || 'Food', qty: WT.round(+it.qty || 1, 2), unit: it.unit || 'serving', per: Object.assign({ p: 0, cal: null, c: null, f: null }, it.per),
     foodId: it.foodId || null, src: it.src || 'manual', generic: !!it.generic, note: it.note || '', text: it.text || '',
     conf: STATUSES.includes(it.conf) ? it.conf : it.src === 'db' ? 'estimated' : 'user', brand: it.brand || '', match: it.match || '', partOf: it.partOf || '',
+    // an estimate keeps the assumptions it was built from, as a list (they are also in the note)
+    ...(Array.isArray(it.assumptions) && it.assumptions.length ? { assumptions: it.assumptions.slice() } : {}),
   });
   N.addItems = function (items, date, meal, group) {
     const now = new Date();
@@ -1733,7 +1794,7 @@
     if (!name) return null;
     const existing = (src.id && S().foods.find((f) => f.id === src.id)) || S().foods.find((f) => f.name.toLowerCase() === name.toLowerCase());
     const data = { name, qty: WT.round(+src.qty || 1, 2), unit: src.unit || 'serving', per: Object.assign({ p: 0, cal: null, c: null, f: null }, src.per), fav: fav === undefined && existing ? existing.fav : fav !== false };
-    ['brand', 'flavor', 'serving', 'cat', 'g', 'units', 'approx', 'key', 'productId', 'basedOn', 'source', 'checked', 'code', 'remoteId', 'catLine', 'line', 'pkg'].forEach((k) => src[k] !== undefined && (data[k] = src[k]));
+    ['brand', 'flavor', 'serving', 'cat', 'g', 'units', 'approx', 'key', 'productId', 'basedOn', 'source', 'checked', 'code', 'remoteId', 'catLine', 'line', 'pkg', 'assumptions', 'correctedFrom'].forEach((k) => src[k] !== undefined && (data[k] = src[k]));
     ['brand', 'flavor', 'serving', 'cat'].forEach((k) => (data[k] = data[k] == null ? (existing && existing[k]) || '' : String(data[k])));
     data.status = src.status || (existing && existing.status) || 'user';
     data.aliases = [...new Set(((existing && existing.aliases) || []).concat(src.aliases || []).map((a) => String(a).trim().toLowerCase()).filter(Boolean))];
@@ -1758,6 +1819,33 @@
    * `learn` adds the words you typed as an alias (after you picked a match), so the same words resolve directly.
    * Returns the library entry, or null for generic foods.
    */
+  /**
+   * Your corrected values for a restaurant item or an estimate, saved to My foods so they win over the bundled
+   * values next time (library foods rank above menus and estimates, and the words you typed are learned).
+   * Keeps where it came from (basedOn + correctedFrom: source note, status, assumptions), its serving unit, and
+   * never overwrites an unrelated food of yours that happens to have the same name.
+   */
+  N.saveCorrection = function (it) {
+    if (!it || !it.per) return null;
+    const name = String(it.name || '').trim() || 'Food';
+    const basedOn = it.foodId && !String(it.foodId).startsWith('my:') ? it.foodId : undefined;
+    const same = S().foods.find((f) => f.name.toLowerCase() === name.toLowerCase());
+    const mine = same && basedOn && same.basedOn === basedOn ? same : null; // an earlier correction of the same item
+    let finalName = name;
+    if (same && !mine) {
+      let n = 2;
+      finalName = `${name} (your values)`;
+      while (S().foods.some((f) => f.name.toLowerCase() === finalName.toLowerCase())) finalName = `${name} (your values ${n++})`;
+    }
+    const lib = N.saveFood({
+      id: mine ? mine.id : undefined, name: finalName, brand: it.brand || '', unit: it.unit || 'serving', qty: 1,
+      per: { p: it.per.p, cal: it.per.cal, c: it.per.c, f: it.per.f }, status: 'user', basedOn,
+      source: { name: 'Corrected by you' }, correctedFrom: { ref: basedOn || '', note: it.note || '', status: it.origConf || (it.conf !== 'user' ? it.conf : '') || 'estimated' },
+      assumptions: Array.isArray(it.assumptions) && it.assumptions.length ? it.assumptions.slice() : undefined,
+    }, false);
+    if (lib && it.text) N.learn(it.text, 'my:' + lib.id);
+    return lib;
+  };
   N.remember = function (it) {
     let lib = null;
     const ref = it.foodId || '';
@@ -1773,6 +1861,9 @@
       lib = S().foods.find((f) => f.remoteId === x.id || (x.code && f.code && WT.lookup.sameCode(f.code, x.code)));
       // generic USDA foods stay in the lookup cache; branded products become yours so typing their name finds them
       if (!lib && (x.brand || x.code)) lib = N.saveFood({ name: `${x.brand ? x.brand + ' ' : ''}${x.line}`.trim(), brand: x.brand, unit: x.unit, serving: x.serv, g: x.g || undefined, units: x.units, per: { p: x.p, cal: x.cal, c: x.c, f: x.f }, qty: 1, status: x.status, source: x.src, code: x.code, remoteId: x.id, checked: N.dayKey() }, false);
+      if (!lib) return null;
+    } else if (it.edited && (it.src === 'restaurant' || it.src === 'estimate')) {
+      lib = N.saveCorrection(it);
       if (!lib) return null;
     } else if (it.src === 'manual' && it.save !== false) lib = N.saveFood({ name: it.name, unit: it.unit, qty: it.qty, per: it.per, status: 'user', source: { name: 'Entered by you' } }, false);
     if (!lib) return null;
@@ -2086,6 +2177,7 @@
       if (bt.length && bt.every((t) => C.includes(t))) brandsNamed.add(String(x.brand).toLowerCase());
     });
     const chainsNamed = new Set(chains().filter((c) => c.names.some((n) => n.every((t) => C.includes(t)))).map((c) => c.ch.id));
+    const typedAll = new Set(tokenize(normalize(q).replace(/_/g, ' ')).map(sing));
     const out = [];
     const push = (o, words, extra) => {
       const cv = cover(words);
@@ -2115,9 +2207,11 @@
       c.ch.items.forEach((it, i) => {
         const words = it.a.flatMap((a) => tokenize(a).map(sing)).concat(tokenize(it.n).map(sing), named ? c.names.flat() : []);
         const m = restPer(it, it.sizes ? it.def || 'medium' : null);
-        const o = { id: `r:${c.ch.id}:${it.id}`, kind: 'Restaurant', name: `${it.n.startsWith(c.ch.name) ? '' : c.ch.name + ' '}${it.n}`, brand: c.ch.name, serving: it.serv || (it.sizes ? (it.sizeNames && it.sizeNames[it.def || 'medium']) || 'Medium' : '1 serving'), p: m[1], cal: m[0], status: it.st || c.ch.status };
+        // fewer words you didn't type wins a tie ("vanilla protein latte" before "sugar-free …"; hot unless you said iced)
+        const extra = tokenize(it.n.replace(/[è]/g, 'e')).map(sing).filter((t) => !typedAll.has(t) && !c.names.some((n) => n.includes(t))).length;
+        const o = { id: `r:${c.ch.id}:${it.id}`, kind: 'Restaurant', name: `${it.n.startsWith(c.ch.name) ? '' : c.ch.name + ' '}${it.n}`, brand: c.ch.name, serving: it.sizes ? (it.sizeNames && it.sizeNames[it.def || 'medium']) || 'Medium' : it.serv || '1 serving', p: m[1], cal: m[0], status: it.st || c.ch.status };
         if (named && !rest.length) out.push(Object.assign(o, { s: 2.5 - i * 0.01 }));
-        else push(o, words, named ? 1.2 : -0.2);
+        else push(o, words, (named ? 1.2 : -0.2) - extra * 0.05 + (typedAll.has('iced') && /^iced\b/i.test(it.n) ? 0.05 : 0));
       });
     });
     // found online before (works offline)
@@ -2131,11 +2225,27 @@
       const sv = WT.lookup.servingOf(rec);
       push({ id: 'x:' + rec.id, kind: 'USDA reference (offline)', name: rec.name, brand: '', serving: sv.text, p: sv.per.p, cal: sv.per.cal, status: 'reference', remote: rec }, ptoks(rec.name), -0.15 - i * 0.01 - (brandsNamed.size || chainsNamed.size ? 1 : 0));
     });
+    // a café drink built from its ingredients — always labelled an estimate, listed below exact menu items
+    const est = WT.estimate && WT.estimate.drink(q);
+    if (est) {
+      const bn = brandIn(q);
+      const brand = bn ? bn.name : '';
+      out.push({ id: WT.estimate.ref(q), kind: 'Estimate from ingredients', name: `${brand ? brand + ' ' : ''}${est.name}`, brand, serving: '1 drink', p: est.per.p, cal: est.per.cal, status: 'estimated', estimate: est, s: chainsNamed.size ? 1.3 : 2.05 });
+    }
     // generic foods (brand searches still show the generic option, lower down)
     WT.FOODS.forEach((f) => {
       const exactName = f.a.some((a) => ptoks(a).join(' ') === joined);
       push({ id: f.id, kind: f.st === 'reference' ? 'USDA reference' : 'Generic estimate', name: f.n, brand: '', serving: `1 ${f.u}${f.g ? ` (${Math.round(f.g)} g)` : ''}`, p: f.p, cal: f.cal, status: f.st === 'reference' ? 'reference' : 'estimated' },
         f.a.flatMap((a) => ptoks(a)).concat(ptoks(f.n)), (exactName ? 1 : 0) + (f.st === 'reference' ? 0.1 : 0) - (brandsNamed.size || chainsNamed.size ? 1 : 0));
+    });
+    // a food you corrected ranks just above the bundled item or estimate it corrects
+    out.forEach((o) => {
+      if (o.lib || !/^(?:r|e):/.test(o.id)) return;
+      const c = N.correctionFor(o.id);
+      if (!c) return;
+      const mine = out.find((x) => x.id === 'my:' + c.id);
+      if (mine) mine.s = Math.max(mine.s, o.s + 0.05);
+      else out.push(Object.assign(N.candidateLabel(describe(c, true)), { kind: 'Your foods', brand: c.brand || '', lib: true, cal: c.per.cal, s: o.s + 0.05 }));
     });
     const seen = new Set();
     return out.sort((a, b) => b.s - a.s).filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, limit || 20);

@@ -137,8 +137,11 @@
   WT.openSheet = function (renderFn, opts) {
     opts = opts || {};
     const ov = document.createElement('div');
-    ov.className = 'scrim';
-    ov.innerHTML = `<div class="sheet ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true"></div>`;
+    // A search sheet keeps one fixed size, anchored to the visible screen above the keyboard, so results loading
+    // or the keyboard opening never move the search field (see trackViewport and .scrim.fixed in app.css).
+    ov.className = 'scrim' + (opts.search ? ' fixed' : '');
+    ov.innerHTML = `<div class="sheet ${opts.wide ? 'wide' : ''} ${opts.search ? 'search-sheet' : ''}" role="dialog" aria-modal="true"></div>`;
+    if (opts.search) trackViewport();
     document.body.appendChild(ov);
     const entry = { ov, renderFn, opts };
     sheets.push(entry);
@@ -159,6 +162,33 @@
     sheet.scrollTop = scroll;
     if (r.after) r.after(sheet);
   }
+  /** Mirror the visual viewport (the part of the screen the keyboard doesn't cover) into CSS variables. On iOS the
+   * keyboard shrinks only the visual viewport; fixed elements sized to it stay fully visible instead of being
+   * pushed up and down as the browser scrolls the page to reveal the focused field. */
+  let vvOn = false, vvW = 0, vvMax = 0;
+  function trackViewport() {
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    const sync = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      root.style.setProperty('--vvh', Math.round(h) + 'px');
+      root.style.setProperty('--vvtop', Math.round(vv ? vv.offsetTop : 0) + 'px');
+      // keyboard up (the visible area is much shorter than the window): search sheets drop their footer for room
+      // (the tallest height seen at this width stands for "no keyboard"; a new width — rotation — starts over)
+      const w = Math.round(vv ? vv.width : window.innerWidth);
+      if (w !== vvW) (vvW = w), (vvMax = 0);
+      vvMax = Math.max(vvMax, h, window.innerHeight);
+      root.classList.toggle('kb-open', !!vv && h < vvMax * 0.72);
+    };
+    sync();
+    if (vvOn) return;
+    vvOn = true;
+    if (vv) {
+      vv.addEventListener('resize', sync);
+      vv.addEventListener('scroll', sync);
+    } else window.addEventListener('resize', sync);
+  }
+  WT.trackViewport = trackViewport;
   WT.refreshSheet = function () {
     const top = sheets[sheets.length - 1];
     if (top) paint(top);
