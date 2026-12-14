@@ -187,6 +187,57 @@ const fresh = () => {
     ok(N.searchAll('local cafe oat cortado', 3)[0].id === 'my:' + saved.id, 'and is found by search next time');
   }
 
+  section('Provenance: source, status, serving, assumptions survive logging');
+  {
+    const before = JSON.stringify(WT.db.nutrition.entries);
+    const est = one('dunkin sugar free vanilla oat latte');
+    const rest = one('Starbucks sugar free vanilla protein latte');
+    const [ee, re] = N.addItems([est, rest], N.dayKey(), 'breakfast');
+    ok(ee.src === 'estimate' && ee.conf === 'estimated' && ee.unit === 'drink' && ee.foodId.startsWith('e:'), 'estimate entry keeps its kind, status and unit');
+    ok(Array.isArray(ee.assumptions) && ee.assumptions.length === est.assumptions.length && /not a published value/.test(ee.note), 'estimate entry keeps its assumptions as a list and in the note');
+    ok(re.src === 'restaurant' && re.conf === 'estimated' && re.unit === 'medium' && re.foodId === 'r:starbucks:sf-vanilla-protein-latte' && /Starbucks/.test(re.note), 'restaurant entry keeps its source, status and size');
+    ok(N.resolveAs({ id: 'z', text: '', qty: 1 }, ee.foodId).per.cal === ee.per.cal, 'the estimate can be rebuilt from the stored id');
+    ok(JSON.stringify(WT.db.nutrition.entries.slice(0, -2)) === before, 'earlier entries are untouched');
+  }
+
+  section('Your corrections win over bundled values, without overwriting your foods');
+  {
+    const q = 'Starbucks sugar free vanilla protein latte';
+    // a custom food you made earlier with exactly the item's name must not be replaced
+    const mineBefore = N.saveFood({ name: 'Starbucks Sugar-Free Vanilla Protein Latte (Grande)', unit: 'serving', qty: 1, per: { cal: 999, p: 1, c: 1, f: 1 }, status: 'user', source: { name: 'Entered by you' } }, false);
+    const snapshot = JSON.stringify(mineBefore);
+    const foodsBefore = WT.db.nutrition.foods.length;
+    ok(one(q).foodId === 'my:' + mineBefore.id, 'a custom food of yours with the same name already wins over the bundled item');
+    const it = N.resolveAs({ id: 'c1', text: q, qty: 1 }, 'r:starbucks:sf-vanilla-protein-latte');
+    const corrected = Object.assign({}, it, { per: Object.assign({}, it.per, { cal: 210, p: 31 }), edited: true, origConf: it.conf, conf: 'user', text: q });
+    const lib = N.remember(corrected);
+    ok(lib && lib.status === 'user' && lib.per.cal === 210 && lib.per.p === 31, 'the correction is saved to My foods as yours');
+    ok(lib.basedOn === 'r:starbucks:sf-vanilla-protein-latte' && lib.correctedFrom.status === 'estimated' && /Starbucks/.test(lib.correctedFrom.note), 'it records what it corrected (item, original status and source)');
+    ok(lib.unit === 'medium', 'it keeps the serving size (Grande)');
+    ok(JSON.stringify(WT.db.nutrition.foods.find((f) => f.id === mineBefore.id)) === snapshot && lib.id !== mineBefore.id && /your values/.test(lib.name), 'an existing custom food with the same name is left as it was: ' + lib.name);
+    ok(WT.db.nutrition.foods.length === foodsBefore + 1, 'exactly one food added');
+    const again = N.remember(Object.assign({}, corrected, { name: lib.name, per: Object.assign({}, corrected.per, { cal: 205 }) }));
+    ok(again.id === lib.id && again.per.cal === 205 && WT.db.nutrition.foods.length === foodsBefore + 1, 'correcting the same item again updates your correction, no duplicate');
+    WT.db.nutrition.foods = WT.db.nutrition.foods.filter((f) => f.id !== mineBefore.id); // (so the next checks see only the correction)
+    const p1 = one(q);
+    ok(p1.foodId === 'my:' + lib.id && p1.per.cal === 205, 'typing the same words now uses your values');
+    const top = N.searchAll('Starbucks protein latte sugar-free vanilla', 5);
+    const iMine = top.findIndex((r) => r.id === 'my:' + lib.id), iBundled = top.findIndex((r) => r.id === 'r:starbucks:sf-vanilla-protein-latte');
+    ok(iMine >= 0 && (iBundled < 0 || iMine < iBundled), 'search (any word order) lists your corrected food above the bundled estimate: ' + top.map((r) => r.name).join(' | '));
+    const venti = one('venti starbucks sugar free vanilla protein latte');
+    ok(venti.foodId === 'r:starbucks:sf-vanilla-protein-latte' && venti.unit === 'large', 'a Grande correction is not applied to a Venti (bundled Venti values, still labelled estimate)');
+    ok(one('starbucks egg bites').foodId === 'r:starbucks:egg-bites-bacon' && one('large iced protein latte').src === 'estimate', 'a correction never captures other items of the same brand or with shared words');
+    // an edited ingredient estimate keeps its assumptions
+    const e = one('large iced protein latte with almond milk');
+    const elib = N.remember(Object.assign({}, e, { per: Object.assign({}, e.per, { p: 30 }), edited: true, origConf: 'estimated', conf: 'user', text: 'large iced protein latte with almond milk' }));
+    ok(elib && elib.assumptions && elib.assumptions.length === e.assumptions.length && elib.basedOn.startsWith('e:') && elib.per.p === 30, 'a corrected estimate keeps the assumptions it started from');
+    ok(one('large iced protein latte with almond milk').foodId === 'my:' + elib.id, 'and is used next time');
+    ok(N.parse('large iced protein latte with almond milk').length === 1 && e.assumptions.some((a) => /almond milk/.test(a)) && /almond/.test(e.name), '“latte with almond milk” is one drink, not a latte plus a glass of milk: ' + e.name);
+    // an unedited restaurant item is not copied into My foods
+    const n = WT.db.nutrition.foods.length;
+    ok(N.remember(one('starbucks egg bites')) === null && WT.db.nutrition.foods.length === n, 'logging a bundled item unchanged adds nothing to My foods');
+  }
+
   console.log(`\n${passes} passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);
 })();

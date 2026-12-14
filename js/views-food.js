@@ -740,6 +740,7 @@
       else if (isNaN(v) || v < 0) return;
       else it.per[m] = v / (it.qty || 1);
       it.edited = true;
+      if (!it.origConf && it.conf !== 'user') it.origConf = it.conf; // remembered with the correction
       it.conf = 'user';
       if (ev.type === 'change') return WT.refreshSheet();
       return paintCard(i);
@@ -977,6 +978,7 @@
     const e = N.entry(d.id);
     if (!e) return;
     const form = { name: e.name, qty: e.qty, unit: e.unit, per: Object.assign({}, e.per), date: e.date, meal: e.meal, foodId: e.foodId };
+    const orig = { note: e.note, conf: e.conf, foodId: e.foodId }; // the entry is updated before the correction is saved
     const libRef = (e.foodId || '').startsWith('my:') ? WT.db.nutrition.foods.find((f) => f.id === e.foodId.slice(3)) : null;
     WT.openSheet(() => {
       const tot = N.itemTotals(form);
@@ -1042,7 +1044,11 @@
       if (edited) {
         // Corrections to a product are kept: update its library entry, or save a branded item as your product
         let lib = N.correctLibrary(N.entry(e.id));
-        if (!lib && (e.brand || e.src === 'product' || e.src === 'restaurant')) {
+        if (!lib && (e.src === 'restaurant' || e.src === 'estimate')) {
+          // keeps where the values came from and never overwrites an unrelated food of yours with the same name
+          lib = N.saveCorrection({ name, brand: e.brand, unit: form.unit, per: form.per, foodId: orig.foodId, note: orig.note, origConf: orig.conf, assumptions: e.assumptions, text: e.text });
+          if (lib) N.updateEntry(e.id, { foodId: 'my:' + lib.id });
+        } else if (!lib && (e.brand || e.src === 'product')) {
           lib = N.saveFood({ name, brand: e.brand, unit: form.unit, qty: 1, per: form.per, status: 'user', source: { name: 'Corrected by you' } }, false);
           N.updateEntry(e.id, { foodId: 'my:' + lib.id });
           if (e.text) N.learn(e.text, 'my:' + lib.id);

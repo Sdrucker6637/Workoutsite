@@ -68,6 +68,28 @@ Forge has no server, and the user asked for nothing paid. So the reliable improv
 - The review screen lets you edit calories and macros before logging. An edited value becomes *your numbers*.
 - Check: a 2% Grande latte estimate comes to 190 cal and 12.5 g protein; the published values are 190 cal and 13 g.
 
+## What every food keeps (data model)
+
+Logged entries and My foods only gain fields; nothing existing is renamed or removed, and `DATA_VERSION` is unchanged.
+
+| Kept | Where |
+|---|---|
+| Original source | entry `foodId` (`r:` menu item, `e:` estimate, `x:` online, `p:` bundled product, `my:` yours) and `note` (source text); library `source`, `basedOn` |
+| Verified vs. estimated | entry `conf` (`verified` / `reference` / `estimated` / `user`); library `status` |
+| Serving and units | entry `qty` + `unit` (e.g. `medium` = Grande, `drink`, `cookie`); library `unit`, `serving`, `units` |
+| Estimate assumptions | entry and library `assumptions` (a list), also written into `note` |
+| Your corrections | library food with `status: 'user'`, `source: Corrected by you`, `basedOn` (the item corrected) and `correctedFrom` (its source note and original status) |
+
+**Corrections win.** Changing an item's values in the review (before logging) or a logged entry's values saves your version to *My foods* (`N.saveCorrection`). After that:
+
+- Whenever parsing lands on the corrected menu item or estimate, your food is used, in any word order.
+- In search, your food is listed just above the item it corrects.
+- The words you typed are learned.
+
+A correction stands in for exactly the item it corrects. It doesn't capture other items from the same brand ("Starbucks egg bites" stays the menu item). A Grande correction isn't applied to a Venti.
+
+**Nothing of yours is overwritten.** If a custom food already has the same name and isn't an earlier correction of that same item, the correction is saved as "… (your values)" next to it. Correcting the same item again updates your earlier correction, so no duplicates build up. Logged entries are never rewritten by any of this. `search-ui.test.js` seeds a custom food and a diary entry and checks both are byte-for-byte unchanged afterwards.
+
 ## The search sheet
 
 **Why it jumped:**

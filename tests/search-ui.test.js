@@ -33,7 +33,16 @@ async function run(browser, name, ctxOpts) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   await page.goto(URL); await page.evaluate(() => { localStorage.clear(); });
+  // existing custom foods and history that must survive everything below untouched
   await page.goto(URL + '#/food'); await page.waitForTimeout(250);
+  const seeded = await page.evaluate(() => {
+    const N = WT.nut;
+    const f = N.saveFood({ name: 'Grandma oat cookies', unit: 'cookie', qty: 1, per: { cal: 140, p: 2, c: 20, f: 6 }, status: 'user', source: { name: 'Entered by you' } }, true);
+    N.addItems([{ name: 'Grandma oat cookies', qty: 2, unit: 'cookie', per: { cal: 140, p: 2, c: 20, f: 6 }, foodId: 'my:' + f.id, src: 'my', conf: 'user' }], '2026-12-01', 'snack');
+    WT.save(); WT.flush && WT.flush();
+    return { food: JSON.stringify(WT.db.nutrition.foods.find((x) => x.id === f.id)), entry: JSON.stringify(WT.db.nutrition.entries[0]) };
+  });
+  await page.reload(); await page.waitForTimeout(250);
 
   const geo = () => page.evaluate(() => {
     const q = document.getElementById('srQ'), sh = document.querySelector('.sheet.search-sheet'), list = document.getElementById('srList'), bar = document.getElementById('srOnlineBar');
@@ -129,6 +138,26 @@ async function run(browser, name, ctxOpts) {
   ok(await page.locator('.sheet [data-in="rvNum"][data-k="v-cal"]').count() >= 1, 'estimated calories are editable');
   await page.click('.sheet [data-act="closeSheet"]').catch(() => {});
 
+  if (name === 'iPhone 13') {
+    // a correction in the review is kept, keeps its origin, and wins next time
+    await page.click('[data-act="foodSearch"]'); await page.waitForSelector('#srQ'); await page.waitForTimeout(350);
+    await typeQ('Starbucks sugar free vanilla protein latte'); await page.waitForTimeout(300);
+    await page.click('#srList [data-act="srPick"][data-j="0"]'); await page.waitForTimeout(350);
+    await page.click('.sheet .rv[data-i="0"] .rv-fix summary');
+    await page.fill('.sheet [data-in="rvNum"][data-i="0"][data-k="v-cal"]', '215');
+    await page.dispatchEvent('.sheet [data-in="rvNum"][data-i="0"][data-k="v-cal"]', 'change'); await page.waitForTimeout(200);
+    await page.click('.sheet [data-act="rvLog"]'); await page.waitForTimeout(300);
+    const saved = await page.evaluate(() => WT.db.nutrition.foods.find((f) => f.basedOn === 'r:starbucks:sf-vanilla-protein-latte'));
+    ok(saved && saved.status === 'user' && Math.round(saved.per.cal) === 215 && saved.correctedFrom && saved.correctedFrom.status === 'estimated' && saved.unit === 'medium', 'review correction saved as yours, with its origin and Grande size');
+    await page.click('[data-act="foodSearch"]'); await page.waitForSelector('#srQ'); await page.waitForTimeout(350);
+    await typeQ('protein latte sugar-free vanilla starbucks'); await page.waitForTimeout(300);
+    const first = await page.locator('#srList [data-act="srPick"][data-j="0"]').innerText();
+    ok(/Your foods/.test(await page.locator('#srList .sr-kind').first().innerText()) && /Confirmed by you/.test(first) && /22[0-9] cal|21[0-9] cal/.test(first), 'next search (other word order) lists your corrected values first: ' + first.replace(/\s+/g, ' '));
+    await page.click('.sheet [data-act="closeSheet"]');
+  }
+  const after = await page.evaluate(() => ({ foods: WT.db.nutrition.foods.map((f) => JSON.stringify(f)), entries: WT.db.nutrition.entries.map((e) => JSON.stringify(e)) }));
+  ok(after.foods.includes(seeded.food), 'your existing custom food is unchanged');
+  ok(after.entries.includes(seeded.entry), 'your existing nutrition history is unchanged');
   ok(!errors.length, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
