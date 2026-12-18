@@ -19,6 +19,23 @@ functions Home uses and opens `scriptable:///run/Forge%20Widget?summary=…`. Th
 | Preview | `widget/preview.html` | Every state at real size, light and dark, drawn by the real script through `widget/scriptable-shim.js`. |
 | Tests | `tests/widget.test.js`, `tests/widget-ui.test.js` | `node tests/widget.test.js` · `node tests/run-browser.js widget-ui` |
 
+## Verified compatibility (18 Dec 2026)
+
+Checked against Apple's App Store lookup API and Scriptable's current documentation (scriptable.app/docs), not against
+reviews:
+
+- **Scriptable 1.8.5**, released 28 Nov 2026, free, by Simon Støvring. **Requires iOS 17.0 or later.** It's being
+  actively maintained.
+- `scriptable:///run/<Script Name>` runs a script, and its query parameters arrive in `args.queryParameters`. This is
+  exactly what Forge opens. The docs also list the universal link `https://open.scriptable.app/run/<Script Name>`,
+  a possible way to skip the "Open in Scriptable?" prompt. It's untested from a Home Screen web app, so it isn't used yet.
+- All the APIs the script uses are documented in 1.8.5: `ListWidget`, `WidgetStack` (`size` of 0 means "let the
+  widget decide"), `Color.dynamic` for light and dark, `refreshAfterDate`, `url`, and `FileManager.local()` with
+  `documentsDirectory`, `readString`, `writeString` and `fileExists`.
+- New in 1.8, available for later stages: `addProgress` (circular or linear progress, for small and Lock Screen
+  widgets), interactive `addButton` / `addToggle` / `addRefreshButton` (iOS 17+), and `backgroundStyle =
+  "transparent"` (iOS 27.2+). A refresh button can't bring in new data, which only Forge can send, so it isn't used.
+
 ## Setup on the iPhone
 
 1. Install **Scriptable** (free) from the App Store.
@@ -88,7 +105,7 @@ already opens on Home (Up next), or on the workout in progress.
 
 ## Checks only a real iPhone can do
 
-1. Scriptable runs on your iOS version, and the script's preview appears after **Send update**.
+1. The script's preview appears after **Send update** (Scriptable 1.8.5 needs iOS 17+).
 2. `scriptable:///run/Forge%20Widget?summary=…` finds the script. If it says the script doesn't exist, check the name.
 3. How often iOS asks "Open in Scriptable?".
 4. **◀ Forge** at the top left returns to the Home Screen app, not Safari.
