@@ -1,0 +1,122 @@
+/* Home Screen widget in the app (iPhone 13): Settings row and setup sheet, "Update widget" after saving a workout,
+ * the optional automatic update, Home's out-of-date row — and that what Forge sends is exactly what the Scriptable
+ * script accepts. Forge's own data (wt.data.v1) is never touched by any of it.
+ * Run: node tests/run-browser.js widget-ui */
+const { chromium, devices } = require('playwright');
+const fs = require('fs'), path = require('path');
+const URL = process.env.URL || 'http://localhost:8765/';
+const SHOTS = process.env.SHOTS || '/tmp/shots';
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗ FAIL:', m); } };
+
+(async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] }); await require('./serve').serve(ctx);
+  const page = await ctx.newPage();
+  const errors = [], sent = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|ERR_UNKNOWN_URL_SCHEME/.test(m.text()) && errors.push(m.text()));
+  page.on('request', (r) => r.url().startsWith('scriptable:') && sent.push(r.url()));
+  const settle = (ms = 350) => page.waitForTimeout(ms);
+  const store = () => page.evaluate(() => localStorage.getItem('wt.data.v1'));
+  const wstate = () => page.evaluate(() => JSON.parse(localStorage.getItem('forge.widget.v1') || 'null'));
+  const lastSent = async () => { for (let i = 0; i < 20 && !sent.length; i++) await settle(100); return sent[sent.length - 1]; };
+
+  await page.goto(URL); await page.evaluate(() => localStorage.clear());
+  await page.goto(URL + '#/dashboard'); await settle();
+
+  console.log('Before setup: nothing changes for people who don’t use it');
+  ok((await page.locator('.widget-stale').count()) === 0, 'Home: no widget row');
+  await page.goto(URL + '#/settings'); await settle();
+  const row = page.locator('#widget [data-act="widgetSetup"]');
+  ok((await row.count()) === 1 && /Not set up/.test(await row.innerText()), 'Settings: “Home Screen widget — Not set up”');
+  ok((await page.locator('#widget [data-act="widgetSend"]').count()) === 0, 'no “Update now” before setup');
+
+  console.log('\nSetup sheet');
+  await row.click(); await settle(500);
+  ok((await page.locator('.sheet .wstep').count()) === 4, 'four steps');
+  ok(/Forge Widget/.test(await page.locator('.sheet').innerText()), 'names the script exactly');
+  await page.screenshot({ path: path.join(SHOTS, 'widget-setup.png') });
+  const scriptLink = await page.locator('.sheet a[href="widget/forge-widget.js"]').count();
+  ok(scriptLink === 1, '“View the script” links to the served script');
+  const res = await page.evaluate(async () => { const r = await fetch('widget/forge-widget.js'); return { ok: r.ok, start: (await r.text()).slice(0, 40) }; });
+  ok(res.ok && res.start.startsWith('// Variables used by Scriptable.'), 'script is served with Scriptable’s header first');
+
+  console.log('\nFirst update');
+  const before = await store();
+  await page.click('.sheet [data-act="widgetSend"]');
+  const url1 = await lastSent();
+  ok(url1 && url1.startsWith('scriptable:///run/Forge%20Widget?summary='), 'opens scriptable:///run/Forge%20Widget?summary=…');
+  ok((await store()) === before, 'wt.data.v1 unchanged');
+  const st1 = await wstate();
+  ok(st1 && st1.setup === true && st1.auto === false && st1.sentAt, 'own state saved under forge.widget.v1');
+  // The Scriptable script, loaded into this page with the stand-in, accepts exactly what was sent
+  await page.addScriptTag({ path: path.join(__dirname, '..', 'widget', 'scriptable-shim.js') });
+  await page.addScriptTag({ path: path.join(__dirname, '..', 'widget', 'forge-widget.js') });
+  const acc = await page.evaluate((u) => { const v = ForgeWidget.validate(ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary'))); return { ok: v.ok, state: v.ok && ForgeWidget.model(v, Date.now()).state }; }, url1);
+  ok(acc.ok && acc.state === 'empty', 'widget accepts it: Forge has no workouts → “empty”, not “missing”');
+  await page.goto(URL + '#/settings'); await settle();
+  ok(/Up to date/.test(await page.locator('#widget [data-act="widgetSetup"]').innerText()), 'Settings: Up to date');
+  ok((await page.locator('#widget [data-act="widgetSend"]').count()) === 1, '“Update widget now” appears');
+
+  console.log('\nAfter a workout: “Update widget” on the saved sheet');
+  const startWorkout = () => page.evaluate(() => {
+    WT.ui.gen = WT.defaultSettings('push');
+    const w = WT.generate(WT.ui.gen);
+    WT.db.active = WT.sessionFromWorkout(w);
+    WT.db.active.startedAt = new Date(Date.now() - 40 * 60e3).toISOString();
+    WT.db.active.exercises.slice(0, 2).forEach((e) => e.sets.forEach((s) => Object.assign(s, { w: s.w || '30', r: s.r || '10', done: true })));
+    WT.save(true);
+  });
+  await startWorkout();
+  await page.goto(URL + '#/workout'); await settle();
+  await page.locator('[data-act="woFinish"]').first().click(); await settle();
+  const n0 = sent.length;
+  await page.click('[data-act="woSave"]'); await settle(500);
+  ok(sent.length === n0, 'auto is off → nothing opens by itself');
+  const upd = page.locator('.sheet [data-act="widgetSendClose"]');
+  ok((await upd.count()) === 1, '“Workout saved” offers Update widget');
+  await page.screenshot({ path: path.join(SHOTS, 'widget-saved.png') });
+  await upd.click();
+  const url2 = await lastSent();
+  ok(sent.length === n0 + 1, 'tapping it sends the summary');
+  const s2 = await page.evaluate((u) => ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary')), url2);
+  ok(s2.count === 1 && s2.last && s2.sessions.length === 1, 'the new summary includes the workout just saved');
+
+  console.log('\nHome: out-of-date row');
+  await page.goto(URL + '#/dashboard'); await settle();
+  ok((await page.locator('.widget-stale').count()) === 0, 'just updated → no row');
+  await page.evaluate(() => { const s = JSON.parse(JSON.stringify(WT.db.history[0])); s.id = 'copy1'; s.startedAt = new Date(Date.now() - 3 * 864e5).toISOString(); s.endedAt = s.startedAt; WT.db.history.push(s); WT.save(true); WT.rerender(); });
+  await settle();
+  const stale = page.locator('.widget-stale');
+  ok((await stale.count()) === 1 && /out of date/.test(await stale.innerText()), 'a change in Forge → “Home Screen widget is out of date”');
+  await page.screenshot({ path: path.join(SHOTS, 'widget-home-stale.png') });
+  const n1 = sent.length;
+  await stale.click(); await settle(600);
+  ok(sent.length === n1 + 1 && (await page.locator('.widget-stale').count()) === 0, 'tap → update sent, row gone');
+
+  console.log('\nOptional automatic update after each workout');
+  await page.goto(URL + '#/settings'); await settle();
+  await page.locator('#widget [data-act="widgetAuto"]').click(); await settle();
+  ok((await wstate()).auto === true, 'toggle turns auto on');
+  await startWorkout();
+  await page.goto(URL + '#/workout'); await settle();
+  await page.locator('[data-act="woFinish"]').first().click(); await settle();
+  const n2 = sent.length;
+  await page.click('[data-act="woSave"]'); await lastSent(); await settle(300);
+  ok(sent.length === n2 + 1, 'saving a workout sends the summary by itself');
+  ok((await page.locator('.sheet [data-act="widgetSendClose"]').count()) === 0, 'no extra button when auto is on');
+  const s3 = await page.evaluate((u) => ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary')), sent[sent.length - 1]);
+  ok(s3.count === 3 && s3.active === null, 'sent after the save: 3 workouts, none in progress');
+
+  console.log('\nForge’s data and reset');
+  const db = await page.evaluate(() => JSON.parse(localStorage.getItem('wt.data.v1')));
+  ok(!JSON.stringify(db).includes('forge.widget') && db.version === 8, 'nothing widget-related inside wt.data.v1 (still version 8)');
+  ok((await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)), 'no horizontal overflow');
+  ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+
+  console.log(`\n${pass} checks passed, ${fail} failed`);
+  await browser.close();
+  process.exit(fail ? 1 : 0);
+})();

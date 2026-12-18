@@ -564,6 +564,7 @@
         ${H.li({ title: 'Measurement unit', trail: H.seg([['in', 'in'], ['cm', 'cm']], p.lengthUnit || 'in', 'pfBodyUnit', 'lengthUnit', '') })}
         ${H.li({ act: 'logWeight', title: 'Log weight', sub: 'Optional — nothing in Forge requires it', chev: true })}`, 'Weigh-ins and measurements show in Progress → Body.', 'body')}
       ${WT.bodySettingsGroup()}
+      ${WT.widgetSettingsGroup ? WT.widgetSettingsGroup() : ''}
       ${grp('Recommendations & achievements', `
         ${H.li({ title: 'Learn from my workouts', sub: 'Exercises you skip come up less, types you prefer and how long you usually train shape suggestions. Calculated on this device only.', trail: H.toggle(p.adaptive !== false, 'pfToggleOn', 'data-k="adaptive"') })}
         ${H.li({ title: 'Achievements', sub: 'Milestones for consistency, progress and variety', trail: H.toggle(p.achievements !== false, 'pfToggleOn', 'data-k="achievements"') })}

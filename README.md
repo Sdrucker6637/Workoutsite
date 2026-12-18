@@ -358,6 +358,13 @@ Instructions, modifications and progressions were also added to the existing bod
 
 **Data:** version 7 adds `notes`, `forgotten` and `trials` to the `learn` store (standing exercise notes, dismissed note signals, and your answers on which joint-friendly modifications work), and makes wall / towel / foot anchor explicit equipment (kept ticked for existing profiles), and adds `variation` / `ownRest` / `ownRest` on plan and workout items. Nothing existing is rewritten.
 
+## Home Screen widget (iPhone, via Scriptable)
+
+A medium Home Screen widget shows up next, recovery, this week and your last workout. Forge hands a small summary to
+the free Scriptable app on the phone, which draws the widget. Nothing is uploaded, and no Mac or account is needed. It
+says "Not updated today" rather than showing an old suggestion as today's. Setup is in **Settings → Home Screen
+widget**; how it works, its limits and the device checks are in [docs/WIDGET.md](docs/WIDGET.md).
+
 ## Apple Health sync (RENPHO)
 
 > **Status: working on a real iPhone (first device test, 30 Nov – 1 Dec 2026).** Confirmed on the device: installing the signed shortcut, the token import question, Apple Health access (with *Allow Sharing Large Amounts of Data* on), creating the secret gist with the full history of all four types, connecting Forge with *Paste link*, and a real RENPHO weigh-in arriving in Forge through the *RENPHO → Is Closed* automation (the daily gist-update path). Not yet confirmed: the 9 PM backup automation, a deleted-gist recovery, and an expired-token notification.
