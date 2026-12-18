@@ -40,6 +40,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await page.screenshot({ path: path.join(SHOTS, 'widget-setup.png') });
   const scriptLink = await page.locator('.sheet a[href="widget/forge-widget.js"]').count();
   ok(scriptLink === 1, '“View the script” links to the served script');
+  ok((await page.locator('.sheet a[href="docs/WIDGET.html"]').count()) === 1 && (await page.locator('.sheet a[href$=".md"]').count()) === 0, '“Full guide” links to the rendered docs/WIDGET.html');
   const res = await page.evaluate(async () => { const r = await fetch('widget/forge-widget.js'); return { ok: r.ok, start: (await r.text()).slice(0, 40) }; });
   ok(res.ok && res.start.startsWith('// Variables used by Scriptable.'), 'script is served with Scriptable’s header first');
 
@@ -57,7 +58,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   const acc = await page.evaluate((u) => { const v = ForgeWidget.validate(ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary'))); return { ok: v.ok, state: v.ok && ForgeWidget.model(v, Date.now()).state }; }, url1);
   ok(acc.ok && acc.state === 'empty', 'widget accepts it: Forge has no workouts → “empty”, not “missing”');
   await page.goto(URL + '#/settings'); await settle();
-  ok(/Up to date/.test(await page.locator('#widget [data-act="widgetSetup"]').innerText()), 'Settings: Up to date');
+  const sentRow = await page.locator('#widget [data-act="widgetSetup"]').innerText();
+  ok(/Last sent today at \d/.test(sentRow) && !/Up to date/.test(sentRow), 'Settings: “Last sent today at …”, never “Up to date”: ' + sentRow.replace(/\s+/g, ' '));
+  ok((await page.locator('#widget [data-act="widgetSetup"] .sdot.ok').count()) === 0, 'neutral dot: a send isn’t shown as confirmed');
   ok((await page.locator('#widget [data-act="widgetSend"]').count()) === 1, '“Update widget now” appears');
 
   console.log('\nAfter a workout: “Update widget” on the saved sheet');
@@ -109,6 +112,20 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok((await page.locator('.sheet [data-act="widgetSendClose"]').count()) === 0, 'no extra button when auto is on');
   const s3 = await page.evaluate((u) => ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary')), sent[sent.length - 1]);
   ok(s3.count === 3 && s3.active === null, 'sent after the save: 3 workouts, none in progress');
+
+  console.log('\nA widget failure never blocks the “Workout saved” sheet');
+  await page.evaluate(() => WT.closeSheet(true)); await settle(); // the previous step's “Workout saved” sheet
+  await startWorkout();
+  await page.evaluate(() => { WT.widget._summary = WT.widget.summary; WT.widget.summary = () => { throw new Error('boom'); }; });
+  await page.goto(URL + '#/workout'); await settle();
+  await page.locator('[data-act="woFinish"]').first().click(); await settle();
+  const n3 = sent.length, h3 = await page.evaluate(() => WT.db.history.length);
+  await page.click('[data-act="woSave"]'); await settle(500);
+  ok(/Workout saved/.test(await page.locator('.sheet').innerText()), 'summary throws during the automatic update → “Workout saved” still opens');
+  ok((await page.evaluate(() => WT.db.history.length)) === h3 + 1 && (await page.evaluate(() => WT.db.active)) === null, 'the workout is saved');
+  ok(sent.length === n3, 'nothing half-sent');
+  ok(JSON.parse((await page.evaluate(() => localStorage.getItem('forge.widget.v1')))).sig !== (await page.evaluate(() => WT.widget.signature())), 'Forge records no send, so it shows as out of date');
+  await page.evaluate(() => { WT.widget.summary = WT.widget._summary; delete WT.widget._summary; WT.closeSheet(true); });
 
   console.log('\nForge’s data and reset');
   const db = await page.evaluate(() => JSON.parse(localStorage.getItem('wt.data.v1')));

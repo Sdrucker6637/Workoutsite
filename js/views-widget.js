@@ -11,8 +11,16 @@
   function status() {
     const s = W.state();
     if (!s.setup) return { tone: '', label: 'Not set up', sub: 'Up next, recovery, this week and your last workout on your Home Screen' };
-    if (W.outOfDate()) return { tone: 'warn', label: 'Out of date', sub: 'Your workouts changed since the last update' };
-    return { tone: 'ok', label: 'Up to date', sub: 'Last update ' + (WT.relTime ? WT.relTime(s.sentAt) : WT.fmtRelDay(s.sentAt)) };
+    if (W.outOfDate()) return { tone: 'warn', label: 'Out of date', sub: 'Your workouts changed since it was last sent' };
+    // "Sent", not "up to date": Forge can't see whether Scriptable opened and saved it (the widget shows its own date)
+    return { tone: '', label: 'Last sent ' + sentWhen(s.sentAt), sub: 'Check the widget if you cancelled the Scriptable prompt' };
+  }
+  /** "today at 7:42 PM", "yesterday at 7:42 PM", "Dec 12 at 7:42 PM" */
+  function sentWhen(iso) {
+    const d = new Date(iso);
+    const days = WT.daysBetween(d, new Date());
+    const day = days <= 0 ? 'today' : days === 1 ? 'yesterday' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return day + ' at ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
 
   /* ───────── Settings ───────── */
@@ -20,7 +28,7 @@
     const s = W.state();
     const st = status();
     const rows = `
-      ${H.li({ act: 'widgetSetup', lead: dot(st.tone), title: 'Home Screen widget', sub: esc(st.label + ' — ' + st.sub), chev: true })}
+      ${H.li({ act: 'widgetSetup', lead: dot(st.tone), title: 'Home Screen widget', sub: esc(st.label + ' · ' + st.sub), chev: true })}
       ${s.setup ? H.li({ act: 'widgetSend', title: 'Update widget now', sub: 'Opens Scriptable for a moment — come back with ◀ Forge at the top left', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
       ${s.setup ? H.li({ title: 'Update after each workout', sub: 'Opens Scriptable right after you save a workout', trail: H.toggle(s.auto, 'widgetAuto') }) : ''}`;
     return `<div class="group" id="widget"><div class="list-head">Home Screen widget</div><div class="list inset">${rows}</div><div class="list-foot">Uses the free Scriptable app. The summary goes straight from Forge to Scriptable on this iPhone — nothing is uploaded, and no account is needed.</div></div>`;
@@ -50,7 +58,7 @@
           ${step(4, 'Add the widget', 'Touch and hold the Home Screen → <b>Edit</b> → <b>Add Widget</b> → Scriptable → <b>medium</b>. Then tap the new widget and choose Script: <b>Forge Widget</b>.')}
         </ol>
         <div class="callout mt16">${I('info', 15)}<span>The widget only knows what Forge last sent. After a workout, tap <b>Update widget</b> (or turn on <i>Update after each workout</i>). When it hasn’t been updated today it says so instead of showing an old suggestion as today’s.</span></div>
-        <p class="footnote t3 mt12"><a class="btn-link" href="${SCRIPT_PATH}" target="_blank" rel="noopener">View the script</a> · <a class="btn-link" href="docs/WIDGET.md" target="_blank" rel="noopener">Full guide</a></p>`,
+        <p class="footnote t3 mt12"><a class="btn-link" href="${SCRIPT_PATH}" target="_blank" rel="noopener">View the script</a> · <a class="btn-link" href="docs/WIDGET.html" target="_blank" rel="noopener">Full guide</a></p>`,
       foot: `<button class="btn btn-secondary btn-lg grow" data-act="widgetCopy">Copy script</button><button class="btn btn-primary btn-lg grow" data-act="widgetSend">Send update</button>`,
     }));
   };
@@ -79,13 +87,19 @@
 
   /** Called by the "Workout saved" flow: the button for the summary sheet, and the optional automatic update. */
   WT.widgetAfterSave = function () {
-    const s = W.state();
-    if (!s.setup) return { button: '' };
-    if (s.auto) {
-      W.send();
+    // The workout is already saved when this runs; whatever goes wrong here, the "Workout saved" sheet still opens
+    try {
+      const s = W.state();
+      if (!s.setup) return { button: '' };
+      if (s.auto) {
+        W.send();
+        return { button: '' };
+      }
+      return { button: `<button class="btn btn-secondary btn-lg grow" data-act="widgetSendClose">${I('refresh', 17)}Update widget</button>` };
+    } catch (e) {
+      console.warn('Widget update skipped', e);
       return { button: '' };
     }
-    return { button: `<button class="btn btn-secondary btn-lg grow" data-act="widgetSendClose">${I('refresh', 17)}Update widget</button>` };
   };
   A.widgetSendClose = () => {
     W.send();
