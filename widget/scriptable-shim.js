@@ -66,6 +66,18 @@
       this.children.push(n);
       return n;
     }
+    /** Scriptable 1.8: a progress indicator (0–100). Returns a stack sized 120 pt wide for a bar, 40 × 40 for a ring. */
+    addProgress(value, options) {
+      const o = options || {};
+      const n = new Container('progress', false);
+      n.value = Math.max(0, Math.min(100, +value || 0));
+      n.style = o.style || 'circular';
+      n.progressColor = o.progressColor;
+      n.trackColor = o.trackColor;
+      n.size = n.style === 'linear' ? new Size(120, o.thickness || 4) : new Size(40, 40);
+      this.children.push(n);
+      return n;
+    }
     addDate(d) {
       return this.addText(String(d));
     }
@@ -115,6 +127,15 @@
       const st = d.style;
       if (n.kind === 'spacer') {
         st.flex = n.length == null ? '1 1 0' : `0 0 ${n.length}px`;
+        return d;
+      }
+      if (n.kind === 'progress') {
+        const h = n.size.height || 4;
+        Object.assign(st, { width: n.size.width + 'px', height: h + 'px', flex: '0 0 auto', borderRadius: h / 2 + 'px', overflow: 'hidden', background: n.trackColor ? n.trackColor.css(mode) : '#ddd' });
+        const f = doc.createElement('div');
+        Object.assign(f.style, { width: n.value + '%', height: '100%', borderRadius: h / 2 + 'px', background: n.progressColor ? n.progressColor.css(mode) : '#000' });
+        d.appendChild(f);
+        d.dataset.progress = n.value;
         return d;
       }
       if (n.kind === 'text') {
@@ -180,5 +201,5 @@
     });
   }
 
-  Object.assign(root, { Color, Font, Size, ListWidget, ScriptableShim: { texts, toHTML, fitText, SIZES } });
+  Object.assign(root, { Color, Font, Size, ListWidget, ScriptableShim: { texts, toHTML, fitText, SIZES, Container } });
 })(typeof window !== 'undefined' ? window : globalThis);

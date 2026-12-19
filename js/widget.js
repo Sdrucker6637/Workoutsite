@@ -1,13 +1,15 @@
 /* Home Screen widget handoff (docs/WIDGET.md).
  *
  * A web app's localStorage is sealed off from every other app on iOS, so no widget can read Forge's data. This file
- * builds a small, disposable SUMMARY of what Home already shows — up next, recovery, this week, last workout — and
+ * builds a small, disposable SUMMARY of what Home and Food already show — up next, recovery, this week, last workout,
+ * today's protein — and
  * hands it to the free Scriptable app, whose "Forge Widget" script (widget/forge-widget.js) saves it on the phone
  * and draws the widget from it.
  *
  * Isolation rules:
- *  - Read-only over WT.db: everything comes from functions Home already uses (WT.suggestNext, WT.trainingAnalysis,
- *    WT.muscleLoad, WT.sessions). Nothing here writes to WT.db, so the data model and its migrations are untouched.
+ *  - Read-only over WT.db: everything comes from functions Home and Food already use (WT.suggestNext,
+ *    WT.trainingAnalysis, WT.muscleLoad, WT.sessions, WT.nut.dayTotals, WT.nut.targets). Nothing here writes to
+ *    WT.db, so the data model and its migrations are untouched.
  *  - Its own small state (when a summary was last sent, the auto-update choice) lives under its OWN localStorage
  *    key, never inside wt.data.v1. A reset or a backup restore of Forge leaves it alone, and losing it costs nothing.
  *  - The summary leaves Forge only through a scriptable:// link on this phone. No network, no account, no token.
@@ -97,6 +99,33 @@
   }
 
   /**
+   * Today's protein, read through the Food screen's own functions — WT.nut.dayTotals for the local calendar day,
+   * WT.nut.targets for the target, WT.nut.rp for whole grams — so the widget shows exactly what Food shows. Nothing is
+   * recalculated or stored here. `n` is the number of entries: 0 means "nothing logged", never "0 g eaten".
+   *   left    — Food's "N g protein to go" (WT.nut.rp(target − total)); 0 once the target is reached
+   *   reached — at or above 100% of the target, as on the Food screen (not the 90% trend/achievement range)
+   *   pct     — whole percent; held at 99 until the target is actually reached, so "100%" always means reached
+   */
+  W.protein = function (now) {
+    const N = WT.nut;
+    if (!N || typeof N.dayTotals !== 'function' || typeof N.targets !== 'function' || !WT.db.nutrition) return null;
+    const day = N.dayKey(new Date(now || Date.now()));
+    const t = N.dayTotals(day);
+    const tg = +N.targets().p;
+    const target = isFinite(tg) && tg > 0 ? tg : null;
+    const reached = target ? t.p >= target : null;
+    return {
+      day,
+      g: N.rp(t.p),
+      n: t.n,
+      target,
+      left: target ? (reached ? 0 : N.rp(target - t.p)) : null,
+      pct: target ? (reached ? Math.round((t.p / target) * 100) : Math.min(99, Math.floor((t.p / target) * 100))) : null,
+      reached,
+    };
+  };
+
+  /**
    * The whole summary. Plain data, no functions, a few hundred bytes. `count` is the number of sessions in Forge, so the
    * widget can tell "Forge has no workouts" (count 0, a real fact) from "no summary yet" (no file at all).
    */
@@ -121,16 +150,25 @@
       active: active ? { title: String(active.title || 'Workout').slice(0, 40), startedAt: ms(active.startedAt) } : null,
       next: nextOf(WT.suggestNext()),
       recovering: W.recovery(now),
+      protein: W.protein(now),
     };
   };
 
-  /** What changed in Forge since the last send — workouts, goals, an in-progress session. Not the clock. */
+  /**
+   * What changed in Forge since the last send — workouts, goals, an in-progress session, today's food entries and the
+   * protein target. Food on other days doesn't count: the widget only shows today's protein. Only today's entries,
+   * not the date itself, go in, so a new day changes it only if the day before had food logged.
+   */
   W.signature = function () {
     const p = WT.db.profile || {};
     const ss = WT.db.history || [];
     const lastEdit = ss.reduce((a, s) => a + '|' + s.id + ':' + (s.endedAt || '') + ':' + doneSets(s), '');
+    const N = WT.nut;
+    const hasFood = N && typeof N.entriesFor === 'function' && WT.db.nutrition;
+    const food = hasFood ? N.entriesFor(N.dayKey()).map((e) => e.id + ':' + e.qty + ':' + (+(e.per && e.per.p) || 0)).join(',') : '';
+    const target = hasFood && typeof N.targets === 'function' ? N.targets().p : '';
     let h = 0;
-    const str = [ss.length, p.strengthPerWeek, p.runsPerWeek, p.preferredType, WT.db.active ? WT.db.active.id : '', lastEdit].join('#');
+    const str = [ss.length, p.strengthPerWeek, p.runsPerWeek, p.preferredType, WT.db.active ? WT.db.active.id : '', lastEdit, target, food].join('#');
     for (let i = 0; i < str.length; i++) h = (Math.imul(h, 31) + str.charCodeAt(i)) | 0;
     return 'h' + (h >>> 0).toString(36);
   };

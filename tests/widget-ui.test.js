@@ -1,6 +1,6 @@
 /* Home Screen widget in the app (iPhone 13): Settings row and setup sheet, "Update widget" after saving a workout,
- * the optional automatic update, Home's out-of-date row — and that what Forge sends is exactly what the Scriptable
- * script accepts. Forge's own data (wt.data.v1) is never touched by any of it.
+ * the optional automatic update, Home's and Food's out-of-date rows, today's protein — and that what Forge sends is
+ * exactly what the Scriptable script accepts. Forge's own data (wt.data.v1) is never touched by any of it.
  * Run: node tests/run-browser.js widget-ui */
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');
@@ -126,6 +126,56 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok(sent.length === n3, 'nothing half-sent');
   ok(JSON.parse((await page.evaluate(() => localStorage.getItem('forge.widget.v1')))).sig !== (await page.evaluate(() => WT.widget.signature())), 'Forge records no send, so it shows as out of date');
   await page.evaluate(() => { WT.widget.summary = WT.widget._summary; delete WT.widget._summary; WT.closeSheet(true); });
+
+
+  console.log('\nFood: protein in the summary, and a quiet out-of-date row (never opens Scriptable by itself)');
+  const decode = (u) => page.evaluate((x) => ForgeWidget.decode(new URL(x.replace('scriptable:', 'https:')).searchParams.get('summary')), u);
+  const foodP = () => page.evaluate(() => { const b = document.querySelector('.mac.p .mv b'); return b ? +b.textContent : null; });
+  await page.goto(URL + '#/food'); await page.waitForSelector('#foodInput'); await settle();
+  let frow = page.locator('.widget-stale');
+  ok((await frow.count()) === 1 && /doesn’t update by itself/.test(await frow.innerText()), 'Food (today) shows the row while the widget is behind, saying it needs a manual update');
+  let nf = sent.length;
+  await frow.click(); await lastSent(); await settle(400);
+  let sf = await decode(sent[sent.length - 1]);
+  ok(sent.length === nf + 1 && sf.protein && sf.protein.n === 0 && sf.protein.day === (await page.evaluate(() => WT.nut.dayKey())), 'tap → sent; nothing logged yet → protein n = 0 for today');
+  ok((await page.evaluate((x) => ForgeWidget.model(ForgeWidget.validate(x), Date.now()).protein.state, sf)) === 'empty', 'widget: “Nothing logged today”');
+  ok((await page.locator('.widget-stale').count()) === 0, 'row gone once sent');
+  nf = sent.length;
+  await page.fill('#foodInput', '3 eggs'); await settle(250);
+  await page.tap('#foodAddBtn'); await settle(500);
+  ok(sent.length === nf && (await page.evaluate(() => location.hash)) === '#/food', 'logging food opens nothing and stays on Food');
+  frow = page.locator('.widget-stale');
+  ok((await frow.count()) === 1, 'after logging → the row appears');
+  const below = await page.evaluate(() => { const r = document.querySelector('.widget-stale'), log = document.getElementById('foodLog'); return !!(log.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING) && [...document.querySelectorAll('.page > *')].indexOf(r) > [...document.querySelectorAll('.page > *')].indexOf(log) + 2; });
+  ok(below, 'the row sits below the diary entries, so it never moves the food input');
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
+  await frow.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS, 'widget-food-row.png') });
+  await page.fill('#foodInput', 'large iced protein latte with almond milk'); await settle(250);
+  await page.tap('#foodAddBtn'); await settle(500);
+  if (await page.locator('.sheet [data-act="rvLog"]').count()) { await page.tap('.sheet [data-act="rvLog"]'); await settle(400); }
+  const est = await page.evaluate(() => WT.nut.entriesFor(WT.nut.dayKey()).map((e) => e.conf));
+  ok(est.length === 2 && est.includes('estimated'), 'a rough café-drink estimate logged alongside: ' + est.join(', '));
+  ok(sent.length === nf, 'still nothing opened');
+  await page.locator('.widget-stale').click(); await lastSent(); await settle(400);
+  sf = await decode(sent[sent.length - 1]);
+  const shown = await foodP();
+  ok(sf.protein.n === 2 && sf.protein.g === shown, `summary protein = the Food screen’s total (${sf.protein.g} g = ${shown} g)`);
+  ok(sf.protein.target === (await page.evaluate(() => WT.nut.targets().p)), 'target = Food’s target (' + sf.protein.target + ' g)');
+  const wm = await page.evaluate((x) => ForgeWidget.model(ForgeWidget.validate(x), Date.now()).protein, sf);
+  ok(wm.main === shown + ' of ' + sf.protein.target + ' g', 'widget draws ' + wm.main + ' · ' + wm.right);
+  // a past day: no row there, and its food doesn't make today's widget stale
+  const yday = await page.evaluate(() => WT.nut.addDays(WT.nut.dayKey(), -1));
+  await page.goto(URL + '#/food/' + yday); await page.waitForSelector('#foodInput'); await settle();
+  await page.fill('#foodInput', '2 chicken breasts'); await settle(250);
+  await page.tap('#foodAddBtn'); await settle(500);
+  ok((await page.locator('.widget-stale').count()) === 0, 'logging on yesterday: no row there');
+  await page.goto(URL + '#/food'); await settle();
+  ok((await page.locator('.widget-stale').count()) === 0, '…and today is still up to date');
+  await page.evaluate(() => { const e = WT.nut.entriesFor(WT.nut.dayKey())[0]; WT.nut.deleteEntry(e.id); WT.rerender(); }); await settle();
+  ok((await page.locator('.widget-stale').count()) === 1, 'deleting today’s entry → row appears');
+  await page.goto(URL + '#/dashboard'); await settle();
+  ok((await page.locator('.widget-stale').count()) === 1, 'Home shows it too');
 
   console.log('\nForge’s data and reset');
   const db = await page.evaluate(() => JSON.parse(localStorage.getItem('wt.data.v1')));

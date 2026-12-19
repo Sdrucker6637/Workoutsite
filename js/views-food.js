@@ -212,6 +212,7 @@
       ${quickAdd(day)}
       <div class="list inset mt24">${H.li({ href: '#/meals', lead: `<span class="ach-ic" aria-hidden="true">${I('sparkles', 16)}</span>`, title: 'Meal plan & groceries', sub: 'Plan the week’s recipes and get one consolidated grocery list', chev: true })}</div>
       ${N.MEALS.map(([k]) => mealSection(day, k)).join('')}
+      ${isToday && WT.widgetFoodRow ? WT.widgetFoodRow() : ''}
       <p class="footnote t3 mt16">Tags show where values come from: <b>Verified</b> (manufacturer), <b>Reference data</b> (USDA or the restaurant’s published values), <b>Confirmed by you</b>, or <b>Estimate</b>. Tap any item to correct it.</p>
     </div>`;
   };

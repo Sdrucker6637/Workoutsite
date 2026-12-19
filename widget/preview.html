@@ -40,15 +40,18 @@
       active: null,
       next: { kind: 'strength', type: 'push', name: 'Push', load: 'light', reason: 'Your chest is furthest behind this week’s target, so it comes first.', duration: 45, alt: null },
       recovering: [{ g: 'legs', name: 'Legs', until: now + 9 * H }],
+      protein: { day: ForgeWidget._.dayKey(now), g: 96, n: 5, target: 150, left: 54, pct: 64, reached: false },
     };
     const clone = (o, patch) => Object.assign(JSON.parse(JSON.stringify(o)), patch || {});
     const cases = [
       ['Up next · today', base, now],
-      ['Fully recovered', clone(base, { recovering: [], next: Object.assign({}, base.next, { name: 'Upper Body', load: 'normal', duration: 50 }) }), now],
-      ['Rest day', clone(base, { next: { kind: 'recovery', type: 'pull', name: 'Recovery', load: 'normal', reason: '', alt: 'Pull' } }), now],
+      ['Fully recovered · protein reached', clone(base, { recovering: [], next: Object.assign({}, base.next, { name: 'Upper Body', load: 'normal', duration: 50 }), protein: Object.assign({}, base.protein, { g: 168, n: 7, left: 0, pct: 112, reached: true }) }), now],
+      ['Rest day · no food logged yet', clone(base, { next: { kind: 'recovery', type: 'pull', name: 'Recovery', load: 'normal', reason: '', alt: 'Pull' }, protein: Object.assign({}, base.protein, { g: 0, n: 0, left: 150, pct: 0 }) }), now],
       ['Not updated today', base, now + D],
       ['Out of date (8 days)', base, now + 8 * D],
       ['No workouts yet', clone(base, { count: 0, sessions: [], last: null, recovering: [], next: { kind: 'strength', type: 'full', name: 'Full Body', load: 'normal', duration: 45 } }), now],
+      ['No target in the summary', clone(base, { protein: Object.assign({}, base.protein, { target: null, left: null, pct: null, reached: null }) }), now],
+      ['Older summary (no protein)', clone(base, { protein: undefined }), now],
       ['Not connected', null, now],
     ];
     const grid = document.getElementById('grid');

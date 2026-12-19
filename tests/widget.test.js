@@ -1,7 +1,8 @@
 /* Home Screen widget: node tests/widget.test.js
  * Part A drives js/widget.js (the summary Forge hands to Scriptable) through real WT.db history.
  * Part B drives widget/forge-widget.js's view model: missing vs empty vs fresh vs stale vs expired, recovery that ages
- * without a new summary, the Monday rollover. Part C draws every state through the Scriptable stand-in.
+ * without a new summary, the Monday rollover. Part C draws every state through the Scriptable stand-in. Part D covers
+ * today's protein: Food's own totals and target, the out-of-date check, midnight, empty days and missing data.
  * Run at other times of day too: FORGE_TEST_TIME=00:10 / 23:50 node tests/widget.test.js */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const clock = require('./clock').freezeAt(20, 0);
@@ -208,11 +209,198 @@ for (const [name, p] of Object.entries(states))
 const drawn = S.texts(FW.build(fresh, 'medium'));
 ok(drawn.includes('UP NEXT') && drawn.includes(fresh.hero.title) && drawn.includes(fresh.readiness.text), 'medium shows up next and readiness: ' + drawn.join(' | '));
 ok(drawn.includes('THIS WEEK') && drawn.includes(String(fresh.week.done)) && drawn.includes('of ' + fresh.week.goal), 'medium shows this week (' + fresh.week.done + ' of ' + fresh.week.goal + ')');
-ok(drawn.some((t) => t.startsWith('Last: ' + fresh.last.text)), 'medium shows the last workout');
+ok(drawn.includes(fresh.last.short) && /^Last: Legs · (today|\w{3})$/.test(fresh.last.short), 'medium shows the last workout in the week column: ' + fresh.last.short);
 const staleDrawn = S.texts(FW.build(stale, 'medium'));
 ok(staleDrawn.includes('NOT UPDATED TODAY') && !staleDrawn.includes('UP NEXT'), 'stale never draws “UP NEXT”');
 const expiredDrawn = S.texts(FW.build(expired, 'medium'));
 ok(!expiredDrawn.includes(sum.next.name) && expiredDrawn.includes('–'), 'out of date: no suggestion, no count');
 
+
+/* ═════════ D. Today's protein ═════════ */
+const N = WT.nut;
+const realNow = Date.now;
+const at = (t) => (Date.now = () => t); // time travel (tests/clock.js keeps new Date() in step)
+const back = () => (Date.now = realNow);
+const today = () => N.dayKey();
+const yesterday = () => N.addDays(N.dayKey(), -1);
+const manual = (name, p, qty) => ({ name, qty: qty || 1, unit: 'serving', per: { p, cal: 100, c: 0, f: 0 }, src: 'manual', conf: 'user' });
+const proteinTexts = (m) => { const w = FW.build(m, 'medium'); return S.texts(w); };
+// The Food screen's own numbers (js/views-food.js summary(): N.dayTotals, N.targets, N.rp)
+const food = (day) => { const t = N.dayTotals(day || today()); const tg = N.targets(); return { g: N.rp(t.p), n: t.n, target: tg.p, left: t.p < tg.p ? N.rp(tg.p - t.p) : 0, reached: t.p >= tg.p }; };
+
+section('D1 · totals are the Food screen’s, including fractional amounts and rough estimates');
+reset(hist);
+let parsedFood = N.parse('2 chicken breasts, a protein shake').filter((x) => !x.unknown && !x.ambiguous);
+ok(parsedFood.length === 2, 'parsed two foods from text: ' + parsedFood.map((x) => x.name).join(', '));
+N.addItems(parsedFood, today(), 'lunch');
+N.addItems([manual('Cottage cheese', 21.3, 1.5)], today(), 'snack'); // 31.95 g
+const est = N.parse('large iced protein latte with almond milk').filter((x) => !x.unknown && !x.ambiguous);
+ok(est.length === 1 && est[0].conf === 'estimated', 'a café drink is a rough estimate (conf: estimated): ' + (est[0] && est[0].name));
+N.addItems(est, today(), 'breakfast');
+N.addItems([manual('Yesterday’s steak', 60)], yesterday(), 'dinner');
+const entriesBefore = JSON.stringify(WT.db.nutrition);
+let pr = W.protein();
+const f1 = food();
+ok(JSON.stringify(WT.db.nutrition) === entriesBefore, 'reading protein changes no food entry, estimate or correction');
+ok(pr.day === today() && pr.n === 4 && f1.n === 4, 'today’s 4 entries only (yesterday’s steak excluded): ' + pr.day);
+ok(pr.g === f1.g && pr.target === f1.target && pr.left === f1.left && pr.reached === f1.reached, `same as the Food screen: ${pr.g} of ${pr.target} g, ${pr.left} g to go`);
+const rawSum = N.entriesFor(today()).reduce((a, e) => a + e.per.p * e.qty, 0);
+ok(pr.g === Math.round(rawSum), 'whole grams of the raw sum (' + rawSum.toFixed(2) + ' → ' + pr.g + ')');
+ok(W.summary().protein && JSON.stringify(W.summary().protein) === JSON.stringify(pr), 'the summary carries it as `protein`');
+m = FW.model(parsed(W.summary()), Date.now());
+ok(m.protein.state === (pr.reached ? 'reached' : 'progress') && m.protein.main === pr.g + ' of ' + pr.target + ' g', 'widget: ' + m.protein.main + ' · ' + m.protein.right);
+ok(m.protein.right === (pr.reached ? 'Target reached · ' + pr.pct + '%' : pr.pct + '% · ' + pr.left + ' g to go'), 'remaining and percent as Forge computed them');
+
+section('D2 · nothing logged is not “0 g”');
+reset(hist);
+N.addItems([manual('Old lunch', 40)], yesterday(), 'lunch');
+pr = W.protein();
+ok(pr.n === 0 && pr.g === 0, 'Forge: n = 0 today (yesterday had food)');
+m = FW.model(parsed(W.summary()), Date.now());
+let tx = proteinTexts(m);
+ok(m.protein.state === 'empty' && m.protein.bar === null && tx.includes('Nothing logged today'), 'widget: “Nothing logged today”, no bar fill');
+ok(!tx.some((t) => /^0( g|%| of)|\b0 g\b|0%/.test(t)), 'no “0 g”, “0 of” or “0%” anywhere: ' + tx.slice(-3).join(' | '));
+ok(tx.includes('Target ' + N.targets().p + ' g'), 'the target is still shown');
+
+section('D3 · logging, editing, deleting, copying and moving food mark the widget out of date');
+reset(hist);
+W.send({ dryRun: true });
+ok(!W.outOfDate(), 'just sent → up to date');
+const [e1] = N.addItems([manual('Greek yogurt', 17)], today(), 'breakfast');
+ok(W.outOfDate(), 'logging food today → out of date');
+W.send({ dryRun: true });
+N.updateEntry(e1.id, { qty: 2 });
+ok(W.outOfDate() && W.protein().g === 34, 'editing the amount → out of date, next summary has 34 g');
+W.send({ dryRun: true });
+N.updateEntry(e1.id, { per: Object.assign({}, e1.per, { p: 20 }) });
+ok(W.outOfDate() && W.protein().g === 40, 'correcting its protein → out of date, next summary has 40 g');
+W.send({ dryRun: true });
+N.updateEntry(e1.id, { name: 'Skyr', meal: 'snack' });
+ok(!W.outOfDate(), 'renaming it or changing its meal doesn’t change protein → still up to date');
+const [old] = N.addItems([manual('Chicken', 30)], yesterday(), 'dinner');
+ok(!W.outOfDate(), 'logging food on an earlier day → still up to date');
+N.updateEntry(old.id, { qty: 3 });
+ok(!W.outOfDate(), 'editing an earlier day → still up to date');
+N.copyEntries([old.id], today(), 'lunch');
+ok(W.outOfDate() && W.protein().g === 40 + 90, 'copying it into today → out of date, total 130 g');
+W.send({ dryRun: true });
+const [old2] = N.addItems([manual('Tuna', 25)], yesterday(), 'lunch');
+N.updateEntry(old2.id, { date: today() });
+ok(W.outOfDate() && W.protein().g === 155 && W.protein().n === 3, 'moving an entry into today → out of date, 155 g from 3 entries');
+W.send({ dryRun: true });
+N.updateEntry(old2.id, { date: yesterday() });
+ok(W.outOfDate() && W.protein().g === 130, 'moving it back out of today → out of date, 130 g');
+W.send({ dryRun: true });
+N.deleteEntry(e1.id);
+ok(W.outOfDate() && W.protein().g === 90, 'deleting an entry → out of date, 90 g');
+W.send({ dryRun: true });
+N.deleteEntry(old.id);
+ok(!W.outOfDate(), 'deleting an earlier day’s entry → still up to date');
+WT.db.profile.proteinTarget = 160;
+ok(W.outOfDate() && W.protein().target === 160, 'changing the protein target → out of date, target 160');
+W.send({ dryRun: true });
+const nutBefore = JSON.stringify(WT.db.nutrition);
+W.signature(); W.summary(); W.send({ dryRun: true });
+ok(JSON.stringify(WT.db.nutrition) === nutBefore, 'none of this writes to the food log');
+
+section('D4 · midnight: yesterday’s protein is never shown as today’s');
+reset(hist);
+const day0 = WT.startOfDay(new Date(NOW)).getTime();
+const t2359 = day0 + 23 * H + 59 * 60e3, t0001 = day0 + DAY + 60e3;
+at(t2359);
+N.addItems([manual('Late shake', 30)], N.dayKey(), 'snack');
+const sumBefore = W.summary(t2359);
+W.send({ dryRun: true });
+ok(sumBefore.protein.day === N.dayKey(new Date(t2359)) && sumBefore.protein.g === 30, 'sent at 23:59: 30 g for ' + sumBefore.protein.day);
+ok(FW.model(parsed(sumBefore), t2359).protein.main.startsWith('30 of'), 'widget at 23:59: 30 g');
+const mAfter = FW.model(parsed(sumBefore), t0001);
+tx = proteinTexts(mAfter);
+ok(mAfter.protein.state === 'stale' && mAfter.protein.main === 'Not updated today' && mAfter.protein.bar === null, 'widget at 00:01, same summary: “Not updated today”');
+const prRow = tx.slice(tx.indexOf('PROTEIN'));
+ok(!prRow.some((t) => /\b30\b/.test(t)), 'yesterday’s 30 g isn’t drawn in the protein row after midnight: ' + prRow.join(' | '));
+ok(FW.model(parsed(sumBefore), t2359).refreshAt.getTime() <= day0 + DAY + 60e3, 'at 23:59 the widget asks iOS to redraw just after midnight');
+at(t0001);
+ok(W.outOfDate(), 'Forge at 00:01: out of date (yesterday’s food is no longer today’s)');
+const sumNext = W.summary(t0001);
+ok(sumNext.protein.day === N.dayKey(new Date(t0001)) && sumNext.protein.n === 0, 'a summary made at 00:01 is for the new day, with nothing logged');
+ok(FW.model(parsed(sumNext), t0001).protein.state === 'empty', 'widget: “Nothing logged today”, not 30 g');
+N.addItems([manual('Breakfast eggs', 19)], N.dayKey(), 'breakfast');
+ok(FW.model(parsed(W.summary(t0001 + 7 * H)), t0001 + 7 * H).protein.main.startsWith('19 of'), 'mAfter logging on the new day: 19 g');
+back();
+reset(hist);
+at(t2359); W.send({ dryRun: true }); at(t0001);
+ok(!W.outOfDate(), 'nothing logged on either day → Forge doesn’t nag at midnight (the widget itself says “Not updated today”)');
+back();
+
+section('D5 · missing target, older summaries, malformed protein');
+reset(hist);
+WT.db.profile.proteinTarget = 0; // Forge treats a missing target as its own default (core.js / N.targets) — not the widget’s
+ok(W.protein().target === N.targets().p, 'Forge’s summary uses Forge’s own target (' + N.targets().p + ' g), the one Food shows');
+WT.db.profile.proteinTarget = 150;
+N.addItems([manual('Chicken', 40)], today(), 'lunch');
+sum = W.summary();
+const noTarget = JSON.parse(JSON.stringify(sum)); Object.assign(noTarget.protein, { target: null, left: null, pct: null, reached: null });
+m = FW.model(parsed(noTarget), Date.now());
+tx = proteinTexts(m);
+ok(m.protein.state === 'notarget' && m.protein.bar === null && tx.includes('No target set') && tx.includes('g today'), 'no target → grams only, “No target set”, no bar');
+ok(!tx.some((t) => /%/.test(t)), 'no percentage without a target');
+const older = JSON.parse(JSON.stringify(sum)); delete older.protein;
+m = FW.model(parsed(older), Date.now());
+ok(m.state === 'fresh' && m.hero.kicker === 'UP NEXT' && m.protein.state === 'absent' && proteinTexts(m).includes('Update from Forge to show protein'), 'older summary without protein: workout part unchanged, protein row asks for an update');
+const bad = JSON.parse(JSON.stringify(sum)); bad.protein = { day: 'today', g: 'lots', n: 1 };
+const vb = parsed(bad);
+ok(vb.ok && FW.model(vb, Date.now()).protein.state === 'absent', 'malformed protein is dropped; the summary still loads');
+const neg = JSON.parse(JSON.stringify(sum)); neg.protein.g = -5;
+ok(FW.model(parsed(neg), Date.now()).protein.state === 'absent', 'negative grams rejected');
+
+section('D6 · rounding and totals above target');
+const proteinAt = (list, target) => { reset(hist); WT.db.profile.proteinTarget = target; N.addItems(list, today(), 'lunch'); return W.protein(); };
+pr = proteinAt([manual('A', 49.8, 3)], 150); // 149.4
+ok(pr.g === 149 && !pr.reached && pr.pct === 99 && pr.left === 1, '149.4 of 150 → 149 g, 99%, 1 g to go');
+pr = proteinAt([manual('A', 49.9, 3)], 150); // 149.7
+ok(pr.g === 150 && !pr.reached && pr.pct === 99 && pr.left === food().left, '149.7 of 150 → shows 150 g but not reached; 99%, ' + pr.left + ' g to go, as Food says');
+pr = proteinAt([manual('A', 50, 3)], 150);
+ok(pr.reached && pr.pct === 100 && pr.left === 0, 'exactly 150 → reached, 100%');
+m = FW.model(parsed(W.summary()), Date.now());
+ok(m.protein.right === 'Target reached · 100%' && m.protein.bar === 100, 'widget: Target reached · 100%');
+pr = proteinAt([manual('A', 56, 3)], 150);
+m = FW.model(parsed(W.summary()), Date.now());
+ok(pr.reached && pr.pct === 112 && m.protein.bar === 100 && m.protein.right === 'Target reached · 112%' && m.protein.main === '168 of 150 g', 'above target: 168 of 150 g, bar full, “Target reached · 112%”');
+pr = proteinAt([manual('A', 67.5, 2)], 150); // 135 g = 90%: inside Forge's trend band, but not reached
+ok(!pr.reached && pr.pct === 90, '90% is not “reached” (the Food screen’s 100% rule, not the 90% trend band)');
+pr = proteinAt([manual('A', 0.3)], 150);
+m = FW.model(parsed(W.summary()), Date.now());
+ok(pr.n === 1 && pr.g === 0 && m.protein.state === 'progress' && m.protein.main === '0 of 150 g', 'food logged with ~0 g protein is a real 0 g (logged), unlike an empty day');
+
+section('D7 · drawing the protein row');
+reset(hist);
+N.addItems([manual('Chicken', 96)], today(), 'lunch');
+m = FW.model(parsed(W.summary()), Date.now());
+let w = FW.build(m, 'medium');
+const find = (n, k) => (n.kind === k ? [n] : []).concat((n.children || []).reduce((a, c) => a.concat(find(c, k)), []));
+const prog = find(w, 'progress');
+ok(prog.length === 1 && prog[0].value === 64 && prog[0].style === 'linear' && prog[0].size.width === FW._.contentWidth(), 'native linear progress at 64%, full content width (' + prog[0].size.width + ' pt)');
+tx = S.texts(w);
+ok(['PROTEIN', '96', 'of 150 g', '64% · 54 g to go'].every((t) => tx.includes(t)), 'PROTEIN · 96 of 150 g · 64% · 54 g to go');
+ok(tx.indexOf('UP NEXT') < tx.indexOf('THIS WEEK') && tx.indexOf('THIS WEEK') < tx.indexOf('PROTEIN'), 'order: workout, week, protein');
+const proto = S.Container.prototype, addProgress = proto.addProgress;
+delete proto.addProgress; // Scriptable sumBefore 1.8
+w = FW.build(m, 'medium');
+const bars = find(w, 'stack').filter((s) => s.size && s.size.height === 6);
+ok(!find(w, 'progress').length && bars.length === 2 && Math.abs(bars[1].size.width / bars[0].size.width - 0.64) < 0.01, 'without addProgress: a drawn bar, filled to 64%');
+const emptyM = FW.model(parsed(Object.assign(JSON.parse(JSON.stringify(W.summary())), { protein: Object.assign({}, W.summary().protein, { n: 0, g: 0 }) })), Date.now());
+w = FW.build(emptyM, 'medium');
+ok(find(w, 'stack').filter((s) => s.size && s.size.height === 6).length === 1, '…and an empty day draws only the track');
+proto.addProgress = addProgress;
+ok(S.texts(FW.build(FW.model(FW.parse(null), Date.now()), 'medium')).every((t) => t !== 'PROTEIN'), 'not connected → no protein row');
+reset(hist);
+const big = [];
+for (let i = 0; i < 25; i++) big.push(manual('Food ' + i, 7.3, 1.25));
+N.addItems(big, today(), 'snack');
+const many2 = [];
+for (let i = 0; i < 60; i++) many2.push(i % 3 === 0 ? run(i * 20 * H + 3 * H) : push(i * 20 * H + 3 * H));
+WT.db.history = many2;
+ok(W.url().length < 4000, 'URL still under 4,000 characters with 60 workouts and 25 foods today: ' + W.url().length);
+reset([]);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

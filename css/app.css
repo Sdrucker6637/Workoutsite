@@ -5965,6 +5965,7 @@ button.callout.widget-stale {
   margin-top: 12px;
 }
 .widget-stale svg { color: var(--burn); }
+.widget-stale-sub { display: block; margin-top: 2px; }
 .wsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .wstep { display: flex; gap: 12px; align-items: flex-start; }
 .wstep-n {

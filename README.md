@@ -360,9 +360,9 @@ Instructions, modifications and progressions were also added to the existing bod
 
 ## Home Screen widget (iPhone, via Scriptable)
 
-A medium Home Screen widget shows up next, recovery, this week and your last workout. Forge hands a small summary to
-the free Scriptable app on the phone, which draws the widget. Nothing is uploaded, and no Mac or account is needed. It
-says "Not updated today" rather than showing an old suggestion as today's. Setup is in **Settings → Home Screen
+A medium Home Screen widget shows up next, recovery, this week, your last workout and today's protein. Forge hands a
+small summary to the free Scriptable app on the phone, which draws the widget. Nothing is uploaded, and no Mac or
+account is needed. It says "Not updated today" rather than showing an old suggestion or yesterday's protein as today's. Setup is in **Settings → Home Screen
 widget**; how it works, its limits and the device checks are in [docs/WIDGET.md](docs/WIDGET.md).
 
 ## Apple Health sync (RENPHO)
