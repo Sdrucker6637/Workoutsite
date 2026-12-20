@@ -22,6 +22,7 @@
  *
  * Protein (Forge's Food screen numbers, for the calendar day they were sent):
  *  - sent today, food logged  → "96 of 150 g", bar, "64% · 54 g to go" (or "Target reached · 112%")
+ *  - within half a gram       → "150 of 150 g", "Under 1 g to go" — reached only at 100%, as on Food
  *  - sent today, nothing yet  → "Nothing logged today" — never "0 g"
  *  - sent on an earlier day   → "Not updated today" — yesterday's grams are never shown
  *  - no target in the summary → grams only, "No target set"
@@ -72,6 +73,7 @@ const FW = (function () {
       left: target && num(p.left) && p.left >= 0 ? Math.round(p.left) : null,
       pct: target && num(p.pct) && p.pct >= 0 ? Math.round(p.pct) : null,
       reached: target && typeof p.reached === 'boolean' ? p.reached : null,
+      close: !!target && p.close === true,
     };
   }
   function parse(text) {
@@ -188,7 +190,14 @@ const FW = (function () {
     const title = String(l.title || 'Workout');
     const n = daysBetween(l.at, now);
     // Fits the week column: "Last: Push · today" / "Last: Push · Fri"; a week or more ago, the date alone: "Last workout 12 Dec"
-    const short = n < 7 ? 'Last: ' + title + ' · ' + (n <= 0 ? 'today' : weekday(l.at)) : 'Last workout ' + dayMonth(l.at);
+    // Shorten at a word boundary (a word cut in half is dropped), then drop trailing punctuation
+    const clip = (t, max) => {
+      if (t.length <= max) return t;
+      let c = t.slice(0, max - 1);
+      if (/\S/.test(t.charAt(max - 1)) && /\s/.test(c)) c = c.replace(/\s+\S*$/, '');
+      return c.replace(/[\s,:;·-]+$/, '') + '…';
+    };
+    const short = n < 7 ? 'Last: ' + clip(title, 15) + ' · ' + (n <= 0 ? 'today' : weekday(l.at)) : 'Last workout ' + dayMonth(l.at);
     return { title, when: relDay(l.at, now), min: l.min > 0 ? l.min : null, sets: l.sets || 0, prs: l.prs || 0, text: title + ' · ' + relDay(l.at, now), short };
   }
   function heroOf(sum, state, now) {
@@ -222,7 +231,10 @@ const FW = (function () {
     if (!p.n) return { state: 'empty', g: null, main: 'Nothing logged today', right: tgtText, bar: null };
     if (!tgt) return { state: 'notarget', g: p.g, target: null, main: p.g + ' g today', right: 'No target set', bar: null };
     const reached = p.reached != null ? p.reached : p.g >= tgt;
-    const pct = p.pct != null ? p.pct : reached ? Math.round((p.g / tgt) * 100) : Math.min(99, Math.floor((p.g / tgt) * 100));
+    // Within half a gram: the grams already read as the target, so say how close instead of "99% · 0 g to go"
+    if (!reached && (p.close || p.g >= tgt))
+      return { state: 'progress', g: p.g, target: tgt, pct: null, left: null, reached: false, main: p.g + ' of ' + tgt + ' g', right: 'Under 1 g to go', bar: 99 };
+    const pct = p.pct != null ? p.pct : Math.floor((p.g / tgt) * 100);
     const left = p.left != null ? p.left : Math.max(0, tgt - p.g);
     return {
       state: reached ? 'reached' : 'progress',
@@ -334,7 +346,7 @@ const FW = (function () {
     text(stack, h.title, Font.boldSystemFont(22), h.dim ? col('text3') : col('text'), { scale: 0.6 });
     stack.addSpacer(1);
     text(stack, h.sub, Font.systemFont(13), col('text2'), { scale: 0.75 });
-    stack.addSpacer(6);
+    stack.addSpacer(4);
     // statusRow keeps text at 80%+ of its size and truncates beyond that: readable beats complete on a widget
     if (m.readiness) statusRow(stack, readyCol(m.readiness.tone), false, m.readiness.text, col('text2'));
     else if (m.state === 'empty') statusRow(stack, col('text3'), true, 'Log your first workout in Forge', col('text2'));
@@ -376,7 +388,7 @@ const FW = (function () {
     b.addSpacer(4);
     weekDots(b, week, 12, 8);
     if (last) {
-      b.addSpacer(5);
+      b.addSpacer(3);
       right((r) => text(r, last.short, Font.mediumSystemFont(11), col('text3'), { scale: 0.8 }));
     }
     return b;
@@ -394,20 +406,20 @@ const FW = (function () {
         const k = keys.filter((x) => x <= pw).pop();
         if (pw === 375 && Math.max(s.width, s.height) < 700) w = 321; // 4.7-inch phones
         else if (pw === 414 && Math.max(s.width, s.height) < 800) w = 348; // 5.5-inch Plus phones
+        else if (pw > 440) w = 305; // iPad: medium widgets there can be narrower than on a phone; never overflow
         else if (k) w = MEDIUM_WIDTH[k];
       }
     } catch (e) {}
     return w - 32;
   }
-  /** A thin bar: Scriptable 1.8's native linear progress where available, otherwise two stacks. `pct` null = empty. */
+  /**
+   * A thin bar from two stacks (track and fill). Scriptable 1.8's addProgress would also work, but how it sizes a
+   * linear bar is only described, not shown; stacks behave the same in every version and exactly as in the preview.
+   * `pct` null = empty track.
+   */
   function bar(stack, pct, width) {
     const h = 6;
     const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
-    if (typeof stack.addProgress === 'function') {
-      const p = stack.addProgress(v, { style: 'linear', progressColor: col('accent'), trackColor: col('track'), thickness: h });
-      p.size = new Size(width, h);
-      return p;
-    }
     const track = stack.addStack();
     track.layoutHorizontally();
     track.size = new Size(width, h);
@@ -442,7 +454,7 @@ const FW = (function () {
     } else text(row, pr.main, Font.mediumSystemFont(12), pr.state === 'stale' || pr.state === 'absent' ? toneCol('warn') : col('text2'), { scale: 0.75 });
     row.addSpacer();
     if (pr.right) text(row, pr.right, Font.mediumSystemFont(12), pr.reached ? col('accent') : col('text2'), { scale: 0.75 });
-    box.addSpacer(5);
+    box.addSpacer(4);
     bar(box, pr.bar, contentWidth());
     return box;
   }

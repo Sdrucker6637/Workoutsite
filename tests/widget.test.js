@@ -325,7 +325,7 @@ const sumNext = W.summary(t0001);
 ok(sumNext.protein.day === N.dayKey(new Date(t0001)) && sumNext.protein.n === 0, 'a summary made at 00:01 is for the new day, with nothing logged');
 ok(FW.model(parsed(sumNext), t0001).protein.state === 'empty', 'widget: “Nothing logged today”, not 30 g');
 N.addItems([manual('Breakfast eggs', 19)], N.dayKey(), 'breakfast');
-ok(FW.model(parsed(W.summary(t0001 + 7 * H)), t0001 + 7 * H).protein.main.startsWith('19 of'), 'mAfter logging on the new day: 19 g');
+ok(FW.model(parsed(W.summary(t0001 + 7 * H)), t0001 + 7 * H).protein.main.startsWith('19 of'), 'after logging on the new day: 19 g');
 back();
 reset(hist);
 at(t2359); W.send({ dryRun: true }); at(t0001);
@@ -358,7 +358,11 @@ const proteinAt = (list, target) => { reset(hist); WT.db.profile.proteinTarget =
 pr = proteinAt([manual('A', 49.8, 3)], 150); // 149.4
 ok(pr.g === 149 && !pr.reached && pr.pct === 99 && pr.left === 1, '149.4 of 150 → 149 g, 99%, 1 g to go');
 pr = proteinAt([manual('A', 49.9, 3)], 150); // 149.7
-ok(pr.g === 150 && !pr.reached && pr.pct === 99 && pr.left === food().left, '149.7 of 150 → shows 150 g but not reached; 99%, ' + pr.left + ' g to go, as Food says');
+ok(pr.g === 150 && !pr.reached && pr.close && pr.pct === null && pr.left === null, '149.7 of 150 → Food’s 150 g, not reached (Food’s rule), marked close');
+m = FW.model(parsed(W.summary()), Date.now());
+ok(m.protein.main === '150 of 150 g' && m.protein.right === 'Under 1 g to go' && m.protein.bar === 99, 'widget: “150 of 150 g · Under 1 g to go” — never “99% · 0 g to go”');
+pr = proteinAt([manual('A', 2.5)], 150);
+ok(pr.g === 3 && pr.left === 147 && pr.pct === 2, '2.5 g → 3 g shown, 147 g to go, 2%: the numbers shown add up');
 pr = proteinAt([manual('A', 50, 3)], 150);
 ok(pr.reached && pr.pct === 100 && pr.left === 0, 'exactly 150 → reached, 100%');
 m = FW.model(parsed(W.summary()), Date.now());
@@ -379,19 +383,17 @@ m = FW.model(parsed(W.summary()), Date.now());
 let w = FW.build(m, 'medium');
 const find = (n, k) => (n.kind === k ? [n] : []).concat((n.children || []).reduce((a, c) => a.concat(find(c, k)), []));
 const prog = find(w, 'progress');
-ok(prog.length === 1 && prog[0].value === 64 && prog[0].style === 'linear' && prog[0].size.width === FW._.contentWidth(), 'native linear progress at 64%, full content width (' + prog[0].size.width + ' pt)');
+ok(prog.length === 0, 'the bar is drawn from stacks, not addProgress');
 tx = S.texts(w);
 ok(['PROTEIN', '96', 'of 150 g', '64% · 54 g to go'].every((t) => tx.includes(t)), 'PROTEIN · 96 of 150 g · 64% · 54 g to go');
 ok(tx.indexOf('UP NEXT') < tx.indexOf('THIS WEEK') && tx.indexOf('THIS WEEK') < tx.indexOf('PROTEIN'), 'order: workout, week, protein');
-const proto = S.Container.prototype, addProgress = proto.addProgress;
-delete proto.addProgress; // Scriptable sumBefore 1.8
-w = FW.build(m, 'medium');
 const bars = find(w, 'stack').filter((s) => s.size && s.size.height === 6);
-ok(!find(w, 'progress').length && bars.length === 2 && Math.abs(bars[1].size.width / bars[0].size.width - 0.64) < 0.01, 'without addProgress: a drawn bar, filled to 64%');
+ok(bars.length === 2 && bars[0].size.width === FW._.contentWidth() && Math.abs(bars[1].size.width / bars[0].size.width - 0.64) < 0.01, 'a drawn bar, full content width, filled to 64%');
 const emptyM = FW.model(parsed(Object.assign(JSON.parse(JSON.stringify(W.summary())), { protein: Object.assign({}, W.summary().protein, { n: 0, g: 0 }) })), Date.now());
 w = FW.build(emptyM, 'medium');
 ok(find(w, 'stack').filter((s) => s.size && s.size.height === 6).length === 1, '…and an empty day draws only the track');
-proto.addProgress = addProgress;
+const longLast = FW.model(parsed(Object.assign(JSON.parse(JSON.stringify(W.summary())), { last: { title: 'Custom: Chest, Shoulders, Triceps', at: Date.now() - 26 * H, min: 60 } })), Date.now());
+ok(/^Last: .{1,15} · \w{3}$/.test(longLast.last.short) && longLast.last.short.includes('…'), 'a long last-workout title is shortened and keeps its day: ' + longLast.last.short);
 ok(S.texts(FW.build(FW.model(FW.parse(null), Date.now()), 'medium')).every((t) => t !== 'PROTEIN'), 'not connected → no protein row');
 reset(hist);
 const big = [];

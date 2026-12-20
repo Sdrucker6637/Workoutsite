@@ -102,9 +102,12 @@
    * Today's protein, read through the Food screen's own functions — WT.nut.dayTotals for the local calendar day,
    * WT.nut.targets for the target, WT.nut.rp for whole grams — so the widget shows exactly what Food shows. Nothing is
    * recalculated or stored here. `n` is the number of entries: 0 means "nothing logged", never "0 g eaten".
-   *   left    — Food's "N g protein to go" (WT.nut.rp(target − total)); 0 once the target is reached
+   *   g       — Food's whole grams (WT.nut.rp)
    *   reached — at or above 100% of the target, as on the Food screen (not the 90% trend/achievement range)
-   *   pct     — whole percent; held at 99 until the target is actually reached, so "100%" always means reached
+   *   left    — target − g, so the grams shown and the grams to go always add up to the target; 0 once reached
+   *   pct     — from the grams shown; at most 99 until the target is reached, so "100%" always means reached
+   *   close   — within half a gram of the target: g already reads as the target, but it isn't reached yet
+   *             (left and pct are null; the widget says "Under 1 g to go")
    */
   W.protein = function (now) {
     const N = WT.nut;
@@ -113,15 +116,18 @@
     const t = N.dayTotals(day);
     const tg = +N.targets().p;
     const target = isFinite(tg) && tg > 0 ? tg : null;
+    const g = N.rp(t.p);
     const reached = target ? t.p >= target : null;
+    const close = !!target && !reached && g >= target;
     return {
       day,
-      g: N.rp(t.p),
+      g,
       n: t.n,
       target,
-      left: target ? (reached ? 0 : N.rp(target - t.p)) : null,
-      pct: target ? (reached ? Math.round((t.p / target) * 100) : Math.min(99, Math.floor((t.p / target) * 100))) : null,
+      left: !target || close ? null : reached ? 0 : target - g,
+      pct: !target || close ? null : reached ? Math.floor((g / target) * 100) : Math.min(99, Math.floor((g / target) * 100)),
       reached,
+      close,
     };
   };
 

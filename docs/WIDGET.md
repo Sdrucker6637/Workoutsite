@@ -32,9 +32,10 @@ reviews:
 - All the APIs the script uses are documented in 1.8.5: `ListWidget`, `WidgetStack` (`size` of 0 means "let the
   widget decide"), `Color.dynamic` for light and dark, `refreshAfterDate`, `url`, and `FileManager.local()` with
   `documentsDirectory`, `readString`, `writeString` and `fileExists`.
-- New in 1.8, available for later stages: `addProgress` (circular or linear progress, for small and Lock Screen
-  widgets), interactive `addButton` / `addToggle` / `addRefreshButton` (iOS 17+), and `backgroundStyle =
-  "transparent"` (iOS 27.2+). A refresh button can't bring in new data, which only Forge can send, so it isn't used.
+- New in 1.8, available for later stages: `addProgress` (circular or linear progress, possibly for small and Lock
+  Screen widgets; the medium widget's bar uses plain stacks instead), interactive `addButton` / `addToggle` /
+  `addRefreshButton` (iOS 17+), and `backgroundStyle = "transparent"` (iOS 27.2+). A refresh button can't bring in
+  new data, which only Forge can send, so it isn't used.
 
 ## Setup on the iPhone
 
@@ -89,12 +90,20 @@ The bottom row shows today's protein: "96 of 150 g", a bar, and "64% · 54 g to 
 built with the same functions: `WT.nut.dayTotals` over today's local calendar day (entries carry a `YYYY-MM-DD` day),
 `WT.nut.targets().p` for the target (the one set on Food and in Settings; Forge itself defaults it to 150 g), and
 `WT.nut.rp` for whole grams. Rough estimates and your corrections are already in each entry's values, so they count
-exactly as on Food. The summary carries `protein: { day, g, n, target, left, pct, reached }`, where `n` is the number of
-entries.
+exactly as on Food. The summary carries `protein: { day, g, n, target, left, pct, reached, close }`, where `n` is the
+number of entries.
+
+**Rounding.** The grams are Food's whole grams (`WT.nut.rp`), and "reached" is Food's rule, decided on the exact total.
+The other two numbers are worked out from the grams shown, so the row always adds up: grams to go is the target minus
+the grams shown (96 + 54 = 150), and the percentage is the grams shown over the target, rounded down and held at 99%
+until the target is reached, so "100%" always means reached. One case can't add up: within half a gram of the target
+(149.5 to 149.9 g of 150), Food already rounds the total to 150 g but the target isn't reached. The widget then shows
+**150 of 150 g · Under 1 g to go**, with the bar almost full, never "99% · 0 g to go". Food's own screen is unchanged.
 
 | Situation | What it shows |
 |---|---|
 | Sent today, food logged | **96 of 150 g**, bar, **64% · 54 g to go**. "Reached" means at or above 100% of the target, as on Food (not the 90% band used by trends and achievements). The percentage stays at 99% until the target is actually reached. |
+| Less than half a gram short | **150 of 150 g**, bar almost full, **Under 1 g to go**. |
 | Above target | **Target reached · 112%**, bar full. |
 | Sent today, nothing logged | **Nothing logged today**, an empty track. Never "0 g" or "0%". Food logged with no protein in it is a real 0 g. |
 | Sent on an earlier day (after midnight) | **Not updated today**. Yesterday's grams are never shown. |
@@ -107,8 +116,12 @@ today. Renaming an entry or changing its meal doesn't change protein, so it does
 the check, not the date: after midnight Forge says "out of date" only if the day before had food logged. The widget
 itself shows "Not updated today" either way.
 
-**The bar.** Scriptable 1.8's native linear progress (`addProgress`), sized to the widget's width for the phone's
-screen size; on older Scriptable versions, two plain stacks. The device check list below covers how it looks.
+**The bar.** Two plain stacks: a track the width of the widget's content and a fill proportional to the percentage (at
+least as wide as it is tall, so a small amount still shows; full at 100% and above). Its width comes from a table of
+medium-widget sizes for the phone's screen size; a phone missing from the table gets the nearest smaller size, and on an
+iPad-sized screen it is capped at 273 pt so it never runs past the edge. Scriptable's `addProgress` isn't used: its docs
+don't show how a linear bar is sized, while stacks behave the same in every Scriptable version and exactly as in the
+preview. The device check list below covers how it looks.
 
 ## Shortcuts: can updating be more automatic?
 
@@ -149,7 +162,8 @@ already opens on Home (Up next), or on the workout in progress.
 6. Light, dark and tinted Home Screen appearance.
 7. Tap behaviour: the options in "Tapping the widget".
 8. The protein bar spans the full width and isn't clipped (its width comes from a table of medium-widget sizes per
-   screen size; a phone missing from the table gets the nearest smaller size).
+   screen size; a phone missing from the table gets the nearest smaller size; on iPad it's capped at 273 pt). A long
+   last-workout title is shortened at a word ("Last: Custom: Chest… · Fri") so the day stays visible.
 
 ## Stages
 
