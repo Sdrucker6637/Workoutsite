@@ -2264,7 +2264,6 @@
     WT.save(true);
     WT.closeSheet(true);
     WT.go('history', s.id);
-    const widget = WT.widgetAfterSave ? WT.widgetAfterSave() : { button: '' }; // js/views-widget.js (opt-in)
     WT.openSheet(() => ({
       title: 'Workout saved',
       body: `<div class="summary">
@@ -2272,7 +2271,7 @@
           <div class="metric"><div class="v">${s.totals.sets}</div><div class="k">Sets</div></div>
           <div class="metric"><div class="v">${s.prs.length}</div><div class="k">Personal records</div></div></div>
         ${s.prs.length ? `<div class="list inset mt24">${s.prs.map((r) => H.li({ title: esc(WT.ex(r.exId).name), sub: r.kind, trail: `<span class="tnum strong">${esc(r.value)}</span>` })).join('')}</div>` : `<p class="t2 mt24">Next time, each exercise will suggest where to go from today’s numbers.</p>`}`,
-      foot: widget.button ? `${widget.button}<button class="btn btn-primary btn-lg grow" data-act="closeSheet">Done</button>` : `<button class="btn btn-primary btn-lg btn-block" data-act="closeSheet">Done</button>`,
+      foot: `<button class="btn btn-primary btn-lg btn-block" data-act="closeSheet">Done</button>`,
     }));
   };
 })();

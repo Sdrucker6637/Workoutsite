@@ -14,7 +14,7 @@ functions Home uses and opens `scriptable:///run/Forge%20Widget?summary=…`. Th
 | Part | File | Notes |
 |---|---|---|
 | Summary builder | `js/widget.js` | Read-only over `WT.db`. Own state under the `forge.widget.v1` key, never inside `wt.data.v1`. |
-| Forge UI | `js/views-widget.js` | Settings → Home Screen widget, the "Update widget" button after saving a workout, the out-of-date row on Home and Food. |
+| Forge UI | `js/views-widget.js` | Settings → Home Screen widget, the out-of-date row on Home and Food. |
 | Widget | `widget/forge-widget.js` | The Scriptable script. Pure view model plus drawing. |
 | Preview | `widget/preview.html` | Every state at real size, light and dark, drawn by the real script through `widget/scriptable-shim.js`. |
 | Tests | `tests/widget.test.js`, `tests/widget-ui.test.js` | `node tests/widget.test.js` · `node tests/run-browser.js widget-ui` |
@@ -55,11 +55,10 @@ and simply doesn't draw protein. A new script with an old summary shows "Update 
 
 ## Keeping it current
 
-The widget knows only what Forge last sent. There are three ways to send, all inside a tap, because iOS lets a page
+The widget knows only what Forge last sent. Every send happens inside a tap, because iOS lets a page
 open another app only in response to one:
 
-- **After saving a workout**, the "Workout saved" sheet has an **Update widget** button.
-- **Settings → Update after each workout** (off by default) sends automatically when you tap *Save workout*.
+- **Settings → Update widget now** sends at any time. Saving a workout never opens Scriptable or sends anything.
 - **Home** shows "Home Screen widget is out of date" whenever workouts, goals, an in-progress workout, today's
   food or the protein target changed since the last send. This covers recorded runs, edits and deletions. Tap it to
   update.
@@ -137,8 +136,6 @@ What was investigated, and what was decided for reliability:
 - **Shortcuts automations** ("When an app is opened") can't read Forge's data either. They are not used.
 - **Where Shortcuts can help: tapping the widget** (below).
 
-The most automatic reliable option is the opt-in *Update after each workout*. It rides on the *Save workout* tap.
-
 ## Tapping the widget
 
 Set `TAP_URL` at the top of the script. Left empty, a tap opens Scriptable.
@@ -169,6 +166,6 @@ already opens on Home (Up next), or on the workout in progress.
 
 1. Summary in Forge (`js/widget.js`) and tests. ✔
 2. Medium widget, preview page, view-model tests. ✔
-3. Forge UI: Settings, after-save button, Home row, optional auto-update. ✔
+3. Forge UI: Settings, Home row. ✔
 4. Daily protein in the medium widget, Food's out-of-date row. ✔
 5. Next: small and large layouts, Lock Screen widgets, tap behaviour based on the device checks.

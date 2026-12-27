@@ -6,7 +6,7 @@
  * Setup and the full story: docs/WIDGET.md in the Forge repository.
  *
  * How it works
- *  - Forge (Settings → Home Screen widget, or the "Update widget" button after a workout) opens
+ *  - Forge (Settings → Home Screen widget, or the out-of-date row on Home or Food) opens
  *    scriptable:///run/Forge%20Widget?summary=… — this script saves that summary on this phone and shows a preview.
  *  - On the Home Screen, the widget reads the saved summary and redraws from it. Week, "days since" and recovery
  *    are recomputed from the saved dates every time iOS refreshes the widget, so they stay right as days pass.

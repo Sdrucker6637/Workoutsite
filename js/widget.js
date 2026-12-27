@@ -10,7 +10,7 @@
  *  - Read-only over WT.db: everything comes from functions Home and Food already use (WT.suggestNext,
  *    WT.trainingAnalysis, WT.muscleLoad, WT.sessions, WT.nut.dayTotals, WT.nut.targets). Nothing here writes to
  *    WT.db, so the data model and its migrations are untouched.
- *  - Its own small state (when a summary was last sent, the auto-update choice) lives under its OWN localStorage
+ *  - Its own small state (when a summary was last sent) lives under its OWN localStorage
  *    key, never inside wt.data.v1. A reset or a backup restore of Forge leaves it alone, and losing it costs nothing.
  *  - The summary leaves Forge only through a scriptable:// link on this phone. No network, no account, no token.
  */
@@ -35,7 +35,6 @@
     return {
       sentAt: typeof s.sentAt === 'string' && !isNaN(Date.parse(s.sentAt)) ? s.sentAt : null,
       sig: typeof s.sig === 'string' ? s.sig : null,
-      auto: s.auto === true,
       setup: s.setup === true,
     };
   };

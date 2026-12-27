@@ -29,8 +29,7 @@
     const st = status();
     const rows = `
       ${H.li({ act: 'widgetSetup', lead: dot(st.tone), title: 'Home Screen widget', sub: esc(st.label + ' · ' + st.sub), chev: true })}
-      ${s.setup ? H.li({ act: 'widgetSend', title: 'Update widget now', sub: 'Opens Scriptable for a moment — come back with ◀ Forge at the top left', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}
-      ${s.setup ? H.li({ title: 'Update after each workout', sub: 'Opens Scriptable right after you save a workout', trail: H.toggle(s.auto, 'widgetAuto') }) : ''}`;
+      ${s.setup ? H.li({ act: 'widgetSend', title: 'Update widget now', sub: 'Opens Scriptable for a moment — come back with ◀ Forge at the top left', trail: `<span class="t3">${I('refresh', 16)}</span>` }) : ''}`;
     return `<div class="group" id="widget"><div class="list-head">Home Screen widget</div><div class="list inset">${rows}</div><div class="list-foot">Uses the free Scriptable app. The summary goes straight from Forge to Scriptable on this iPhone — nothing is uploaded, and no account is needed.</div></div>`;
   };
 
@@ -65,7 +64,7 @@
           ${step(3, 'Send the first update', 'Tap <b>Send update</b>. iOS asks to open Scriptable; it saves the summary and shows the widget. Come back with <b>◀ Forge</b> at the top left.')}
           ${step(4, 'Add the widget', 'Touch and hold the Home Screen → <b>Edit</b> → <b>Add Widget</b> → Scriptable → <b>medium</b>. Then tap the new widget and choose Script: <b>Forge Widget</b>.')}
         </ol>
-        <div class="callout mt16">${I('info', 15)}<span>The widget only knows what Forge last sent. After a workout, tap <b>Update widget</b> (or turn on <i>Update after each workout</i>). After logging food, tap <b>Update</b> on the Food screen. When it hasn’t been updated today it says so instead of showing an old suggestion or yesterday’s protein as today’s.</span></div>
+        <div class="callout mt16">${I('info', 15)}<span>The widget only knows what Forge last sent. After a workout, tap <b>Update</b> on Home. After logging food, tap <b>Update</b> on the Food screen. When it hasn’t been updated today it says so instead of showing an old suggestion or yesterday’s protein as today’s.</span></div>
         <p class="footnote t3 mt12"><a class="btn-link" href="${SCRIPT_PATH}" target="_blank" rel="noopener">View the script</a> · <a class="btn-link" href="docs/WIDGET.html" target="_blank" rel="noopener">Full guide</a></p>`,
       foot: `<button class="btn btn-secondary btn-lg grow" data-act="widgetCopy">Copy script</button><button class="btn btn-primary btn-lg grow" data-act="widgetSend">Send update</button>`,
     }));
@@ -87,30 +86,5 @@
     W.send();
     WT.closeSheet(true);
     WT.rerender(); // the page stays put while Scriptable runs; when you come back it already shows the new state
-  };
-  A.widgetAuto = () => {
-    W.setState({ auto: !W.state().auto });
-    WT.rerender();
-  };
-
-  /** Called by the "Workout saved" flow: the button for the summary sheet, and the optional automatic update. */
-  WT.widgetAfterSave = function () {
-    // The workout is already saved when this runs; whatever goes wrong here, the "Workout saved" sheet still opens
-    try {
-      const s = W.state();
-      if (!s.setup) return { button: '' };
-      if (s.auto) {
-        W.send();
-        return { button: '' };
-      }
-      return { button: `<button class="btn btn-secondary btn-lg grow" data-act="widgetSendClose">${I('refresh', 17)}Update widget</button>` };
-    } catch (e) {
-      console.warn('Widget update skipped', e);
-      return { button: '' };
-    }
-  };
-  A.widgetSendClose = () => {
-    W.send();
-    WT.closeSheet(true);
   };
 })();

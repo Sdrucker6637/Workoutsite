@@ -1,5 +1,5 @@
-/* Home Screen widget in the app (iPhone 13): Settings row and setup sheet, "Update widget" after saving a workout,
- * the optional automatic update, Home's and Food's out-of-date rows, today's protein — and that what Forge sends is
+/* Home Screen widget in the app (iPhone 13): Settings row and setup sheet, nothing sent when saving a workout,
+ * Home's and Food's out-of-date rows, today's protein — and that what Forge sends is
  * exactly what the Scriptable script accepts. Forge's own data (wt.data.v1) is never touched by any of it.
  * Run: node tests/run-browser.js widget-ui */
 const { chromium, devices } = require('playwright');
@@ -51,7 +51,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok(url1 && url1.startsWith('scriptable:///run/Forge%20Widget?summary='), 'opens scriptable:///run/Forge%20Widget?summary=…');
   ok((await store()) === before, 'wt.data.v1 unchanged');
   const st1 = await wstate();
-  ok(st1 && st1.setup === true && st1.auto === false && st1.sentAt, 'own state saved under forge.widget.v1');
+  ok(st1 && st1.setup === true && st1.sentAt, 'own state saved under forge.widget.v1');
   // The Scriptable script, loaded into this page with the stand-in, accepts exactly what was sent
   await page.addScriptTag({ path: path.join(__dirname, '..', 'widget', 'scriptable-shim.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'widget', 'forge-widget.js') });
@@ -63,7 +63,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   ok((await page.locator('#widget [data-act="widgetSetup"] .sdot.ok').count()) === 0, 'neutral dot: a send isn’t shown as confirmed');
   ok((await page.locator('#widget [data-act="widgetSend"]').count()) === 1, '“Update widget now” appears');
 
-  console.log('\nAfter a workout: “Update widget” on the saved sheet');
+  console.log('\nSaving a workout never touches the widget');
   const startWorkout = () => page.evaluate(() => {
     WT.ui.gen = WT.defaultSettings('push');
     const w = WT.generate(WT.ui.gen);
@@ -77,15 +77,19 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await page.locator('[data-act="woFinish"]').first().click(); await settle();
   const n0 = sent.length;
   await page.click('[data-act="woSave"]'); await settle(500);
-  ok(sent.length === n0, 'auto is off → nothing opens by itself');
-  const upd = page.locator('.sheet [data-act="widgetSendClose"]');
-  ok((await upd.count()) === 1, '“Workout saved” offers Update widget');
+  ok(sent.length === n0, 'nothing opens by itself');
+  ok((await page.locator('.sheet [data-act^="widget"]').count()) === 0 && !/widget/i.test(await page.locator('.sheet').innerText()), '“Workout saved” has no widget button');
   await page.screenshot({ path: path.join(SHOTS, 'widget-saved.png') });
-  await upd.click();
+  await page.click('.sheet [data-act="closeSheet"].btn'); await settle();
+  await page.goto(URL + '#/dashboard'); await settle();
+  ok((await page.locator('.widget-stale').count()) === 1, 'Home offers the update instead');
+  await page.locator('.widget-stale').click();
   const url2 = await lastSent();
   ok(sent.length === n0 + 1, 'tapping it sends the summary');
   const s2 = await page.evaluate((u) => ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary')), url2);
   ok(s2.count === 1 && s2.last && s2.sessions.length === 1, 'the new summary includes the workout just saved');
+  await page.goto(URL + '#/settings'); await settle();
+  ok((await page.locator('#widget [data-act="widgetAuto"]').count()) === 0, 'Settings: no “Update after each workout”');
 
   console.log('\nHome: out-of-date row');
   await page.goto(URL + '#/dashboard'); await settle();
@@ -99,38 +103,10 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
   await stale.click(); await settle(600);
   ok(sent.length === n1 + 1 && (await page.locator('.widget-stale').count()) === 0, 'tap → update sent, row gone');
 
-  console.log('\nOptional automatic update after each workout');
-  await page.goto(URL + '#/settings'); await settle();
-  await page.locator('#widget [data-act="widgetAuto"]').click(); await settle();
-  ok((await wstate()).auto === true, 'toggle turns auto on');
-  await startWorkout();
-  await page.goto(URL + '#/workout'); await settle();
-  await page.locator('[data-act="woFinish"]').first().click(); await settle();
-  const n2 = sent.length;
-  await page.click('[data-act="woSave"]'); await lastSent(); await settle(300);
-  ok(sent.length === n2 + 1, 'saving a workout sends the summary by itself');
-  ok((await page.locator('.sheet [data-act="widgetSendClose"]').count()) === 0, 'no extra button when auto is on');
-  const s3 = await page.evaluate((u) => ForgeWidget.decode(new URL(u.replace('scriptable:', 'https:')).searchParams.get('summary')), sent[sent.length - 1]);
-  ok(s3.count === 3 && s3.active === null, 'sent after the save: 3 workouts, none in progress');
-
-  console.log('\nA widget failure never blocks the “Workout saved” sheet');
-  await page.evaluate(() => WT.closeSheet(true)); await settle(); // the previous step's “Workout saved” sheet
-  await startWorkout();
-  await page.evaluate(() => { WT.widget._summary = WT.widget.summary; WT.widget.summary = () => { throw new Error('boom'); }; });
-  await page.goto(URL + '#/workout'); await settle();
-  await page.locator('[data-act="woFinish"]').first().click(); await settle();
-  const n3 = sent.length, h3 = await page.evaluate(() => WT.db.history.length);
-  await page.click('[data-act="woSave"]'); await settle(500);
-  ok(/Workout saved/.test(await page.locator('.sheet').innerText()), 'summary throws during the automatic update → “Workout saved” still opens');
-  ok((await page.evaluate(() => WT.db.history.length)) === h3 + 1 && (await page.evaluate(() => WT.db.active)) === null, 'the workout is saved');
-  ok(sent.length === n3, 'nothing half-sent');
-  ok(JSON.parse((await page.evaluate(() => localStorage.getItem('forge.widget.v1')))).sig !== (await page.evaluate(() => WT.widget.signature())), 'Forge records no send, so it shows as out of date');
-  await page.evaluate(() => { WT.widget.summary = WT.widget._summary; delete WT.widget._summary; WT.closeSheet(true); });
-
-
   console.log('\nFood: protein in the summary, and a quiet out-of-date row (never opens Scriptable by itself)');
   const decode = (u) => page.evaluate((x) => ForgeWidget.decode(new URL(x.replace('scriptable:', 'https:')).searchParams.get('summary')), u);
   const foodP = () => page.evaluate(() => { const b = document.querySelector('.mac.p .mv b'); return b ? +b.textContent : null; });
+  await page.evaluate(() => { const s = JSON.parse(JSON.stringify(WT.db.history[0])); s.id = 'copy2'; s.startedAt = s.endedAt = new Date(Date.now() - 2 * 864e5).toISOString(); WT.db.history.push(s); WT.save(true); });
   await page.goto(URL + '#/food'); await page.waitForSelector('#foodInput'); await settle();
   let frow = page.locator('.widget-stale');
   ok((await frow.count()) === 1 && /doesn’t update by itself/.test(await frow.innerText()), 'Food (today) shows the row while the widget is behind, saying it needs a manual update');
