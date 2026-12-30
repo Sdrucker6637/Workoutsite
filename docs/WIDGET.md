@@ -1,8 +1,19 @@
 # Forge Home Screen widget
 
-A medium Home Screen widget that shows what Forge's Home and Food screens show: **up next**, **recovery**, **this
+Home Screen widgets (small, medium, large) and Lock Screen widgets that show what Forge's Home and Food screens show: **up next**, **recovery**, **this
 week**, your **last workout** and **today's protein**. It is drawn by the free [Scriptable](https://scriptable.app) app from a small summary that Forge
 hands it on this iPhone. No Mac, no account, no server, nothing uploaded.
+
+| Size | Shows |
+|---|---|
+| **Small** | Up next, this week's count and dots, today's protein. |
+| **Medium** | Up next, recovery, this week, last workout, today's protein. |
+| **Large** | The medium widget's content, plus why it's next, strength sessions in each of the last six weeks against your goal, the last workout in full and each recovering muscle group. |
+| **Lock Screen, rectangular** | Up next, this week, today's protein. |
+| **Lock Screen, circular** | This week as a ring. With Parameter `protein`: today's protein. |
+| **Lock Screen, inline** (by the date) | Up next and this week. With Parameter `protein`: today's protein. |
+
+All sizes read the same saved summary, so one update from Forge serves every widget you've placed.
 
 ## Why it works this way
 
@@ -16,7 +27,7 @@ functions Home uses and opens `scriptable:///run/Forge%20Widget?summary=…`. Th
 | Summary builder | `js/widget.js` | Read-only over `WT.db`. Own state under the `forge.widget.v1` key, never inside `wt.data.v1`. |
 | Forge UI | `js/views-widget.js` | Settings → Home Screen widget, the out-of-date row on Home and Food. |
 | Widget | `widget/forge-widget.js` | The Scriptable script. Pure view model plus drawing. |
-| Preview | `widget/preview.html` | Every state at real size, light and dark, drawn by the real script through `widget/scriptable-shim.js`. |
+| Preview | `widget/preview.html` | `?family=small`, `medium`, `large` or `lock`. Every state at real size, light and dark, drawn by the real script through `widget/scriptable-shim.js`. |
 | Tests | `tests/widget.test.js`, `tests/widget-ui.test.js` | `node tests/widget.test.js` · `node tests/run-browser.js widget-ui` |
 
 ## Verified compatibility (18 Dec 2026)
@@ -32,8 +43,8 @@ reviews:
 - All the APIs the script uses are documented in 1.8.5: `ListWidget`, `WidgetStack` (`size` of 0 means "let the
   widget decide"), `Color.dynamic` for light and dark, `refreshAfterDate`, `url`, and `FileManager.local()` with
   `documentsDirectory`, `readString`, `writeString` and `fileExists`.
-- New in 1.8, available for later stages: `addProgress` (circular or linear progress, possibly for small and Lock
-  Screen widgets; the medium widget's bar uses plain stacks instead), interactive `addButton` / `addToggle` /
+- New in 1.8, available for later stages: `addProgress` (circular or linear progress, for Lock
+  Screen widgets; the Lock Screen ring uses it, the protein bars use plain stacks instead), interactive `addButton` / `addToggle` /
   `addRefreshButton` (iOS 17+), and `backgroundStyle = "transparent"` (iOS 27.2+). A refresh button can't bring in
   new data, which only Forge can send, so it isn't used.
 
@@ -44,8 +55,14 @@ reviews:
    name it exactly **Forge Widget**. Alternatively, open `widget/forge-widget.js` on the site and copy it from there.
 3. In Forge tap **Send update**. Allow "Open in Scriptable?". The script saves the summary and shows the medium
    widget. Come back with **◀ Forge** at the top left.
-4. Touch and hold the Home Screen → **Edit** → **Add Widget** → **Scriptable** → **medium** → **Add Widget**. Tap the
+4. Touch and hold the Home Screen → **Edit** → **Add Widget** → **Scriptable** → **small**, **medium** or **large** → **Add Widget**. Tap the
    new widget while still editing and set **Script: Forge Widget**.
+
+5. Lock Screen: touch and hold it → **Customize** → **Lock Screen** → tap the widget area → **Scriptable** → pick a shape,
+   tap it and set **Script: Forge Widget**. For protein in the circular or inline one, set **Parameter** to `protein`.
+
+**Already using the medium widget?** Copy the script again and replace the old text in Scriptable. Until then, every
+size draws the medium layout. No new update from Forge is needed: the summary format hasn't changed.
 
 To update the script later, replace its text in Scriptable with the new file. The saved summary is kept.
 
@@ -79,6 +96,8 @@ says it is recovered. The widget asks iOS to redraw at midnight and at those mom
 | Summary from today | **UP NEXT**, recovery, this week, last workout, today’s protein. |
 | Summary from an earlier day | **NOT UPDATED TODAY**. The old suggestion is dimmed and dated ("Suggested Tue"). Recovery reads "As of Tue: …". Counts are marked "As of Tue". A rest day or an in-progress workout is never carried over. |
 | Summary from before this week | Week count shows "–" and **NOT UPDATED THIS WEEK**, never a false "0 of 4". |
+| Lock Screen, any earlier day | **Not updated today** / **Out of date**, or "– update" in the circle. No numbers at all, since there's no room to date them. |
+| Large, a past week the summary doesn't fully cover | "–", never a count that may be low. |
 | 7+ days old | **OUT OF DATE**. No suggestion and no recovery. The last workout stays, since it's still a fact. |
 
 ## Daily protein
@@ -161,6 +180,9 @@ already opens on Home (Up next), or on the workout in progress.
 8. The protein bar spans the full width and isn't clipped (its width comes from a table of medium-widget sizes per
    screen size; a phone missing from the table gets the nearest smaller size; on iPad it's capped at 273 pt). A long
    last-workout title is shortened at a word ("Last: Custom: Chest… · Fri") so the day stays visible.
+9. Small and large: nothing is cut off at the bottom, and the six week columns line up.
+10. Lock Screen: the ring shows with its number centred, text is readable on your wallpaper, and Parameter `protein`
+    switches the circular and inline ones.
 
 ## Stages
 
@@ -168,4 +190,5 @@ already opens on Home (Up next), or on the workout in progress.
 2. Medium widget, preview page, view-model tests. ✔
 3. Forge UI: Settings, Home row. ✔
 4. Daily protein in the medium widget, Food's out-of-date row. ✔
-5. Next: small and large layouts, Lock Screen widgets, tap behaviour based on the device checks.
+5. Small and large layouts, Lock Screen widgets. ✔
+6. Next: tap behaviour based on the device checks.

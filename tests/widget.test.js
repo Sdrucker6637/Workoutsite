@@ -395,6 +395,42 @@ ok(find(w, 'stack').filter((s) => s.size && s.size.height === 6).length === 1, '
 const longLast = FW.model(parsed(Object.assign(JSON.parse(JSON.stringify(W.summary())), { last: { title: 'Custom: Chest, Shoulders, Triceps', at: Date.now() - 26 * H, min: 60 } })), Date.now());
 ok(/^Last: .{1,15} · \w{3}$/.test(longLast.last.short) && longLast.last.short.includes('…'), 'a long last-workout title is shortened and keeps its day: ' + longLast.last.short);
 ok(S.texts(FW.build(FW.model(FW.parse(null), Date.now()), 'medium')).every((t) => t !== 'PROTEIN'), 'not connected → no protein row');
+
+section('E · small, large and Lock Screen');
+reset([legs(26 * H), push(80 * H), push(9 * DAY), push(10 * DAY), run(9.5 * DAY)]);
+N.addItems([manual('Chicken', 96)], today(), 'lunch');
+{
+  const now = Date.now(), s1 = W.summary();
+  const f = FW.model(parsed(s1), now);
+  const T = (mm, fam, param) => S.texts(FW.build(mm, fam, param));
+  const all = ['small', 'large', 'extraLarge', 'accessoryCircular', 'accessoryRectangular', 'accessoryInline'];
+  const cases = Object.assign({}, states, { fresh: parsed(s1), old: parsed(Object.assign(JSON.parse(JSON.stringify(s1)), { protein: undefined })) });
+  for (const [name, p] of Object.entries(cases))
+    for (const t of [now, now + DAY, now + 8 * DAY])
+      for (const fam of all) for (const param of [null, 'protein']) {
+        let tx2 = null, err = null;
+        try { tx2 = T(FW.model(p, t), fam, param); } catch (e) { err = e; }
+        ok(tx2 && tx2.length && !tx2.some((x) => /undefined|null|NaN/.test(x)), `${name} +${Math.round((t - now) / DAY)}d ${fam} ${param || ''} draws: ${err ? err.message : (tx2 || []).join(' | ')}`);
+      }
+  const sm = T(f, 'small');
+  ok(sm.includes('UP NEXT') && sm.includes(f.hero.title) && sm.includes(f.week.done + ' of ' + f.week.goal) && sm.includes('96 of 150 g'), 'small: up next, week, protein: ' + sm.join(' | '));
+  const lg = T(f, 'large');
+  ok(['LAST 6 WEEKS', 'LAST WORKOUT', 'RECOVERY', 'PROTEIN', f.hero.reason].every((x) => lg.includes(x)), 'large adds the reason, six weeks, last workout and recovery');
+  ok(f.weeks.length === 6 && f.weeks[5].done === f.week.done, 'the current week’s column equals the week count');
+  const byForge = f.weeks.map((_, i) => { const a = WT.startOfWeek(new Date(now)); a.setDate(a.getDate() - 7 * (5 - i)); const b = new Date(a); b.setDate(b.getDate() + 7); return WT.sessions().filter((x) => x.type !== 'cardio' && new Date(x.startedAt) >= a && new Date(x.startedAt) < b).length; });
+  ok(JSON.stringify(byForge) === JSON.stringify(f.weeks.map((x) => x.done)), 'week columns match Forge’s history, runs left out: ' + byForge);
+  // Next Monday, with a summary at most six days old: the week it was sent in may be missing later workouts
+  const mon = WT.startOfWeek(new Date(now)); mon.setDate(mon.getDate() + 7); mon.setHours(9);
+  const later = FW.model(parsed(s1), mon.getTime());
+  ok(later.state === 'expired' || (later.weeks[5].done === null && later.weeks[4].done === null && later.weeks[3].done === f.weeks[4].done), 'weeks the summary doesn’t fully cover are unknown, not low');
+  const next = FW.model(parsed(s1), now + DAY);
+  for (const fam of ['accessoryCircular', 'accessoryRectangular', 'accessoryInline'])
+    for (const param of [null, 'protein']) ok(!T(next, fam, param).some((x) => /\d/.test(x) || x.includes(f.hero.title)), `the day after, Lock Screen ${fam} ${param || ''} shows no old number or suggestion`);
+  ok(T(f, 'accessoryCircular', 'Protein ').includes('96g') && T(f, 'accessoryCircular').includes(f.week.done + '/' + f.week.goal), 'Parameter “protein” switches the circle');
+  ok(!T(next, 'small').some((x) => x.includes('96')) && !T(next, 'large').includes('96'), 'yesterday’s protein never shows in small or large');
+  const ring = find(FW.build(f, 'accessoryCircular', 'protein'), 'progress');
+  ok(ring.length === 1 && ring[0].value === 64, 'the protein ring is at 64');
+}
 reset(hist);
 const big = [];
 for (let i = 0; i < 25; i++) big.push(manual('Food ' + i, 7.3, 1.25));

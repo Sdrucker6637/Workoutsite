@@ -17,6 +17,7 @@
     .case .cap { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
     .case > div:last-child { box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.10); }
     .dark .case > div:last-child { box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    .lock { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 16px; background: linear-gradient(160deg, #3d5a4c, #22332b); }
   </style>
 </head>
 <body>
@@ -33,6 +34,8 @@
     // Two strength days and a run earlier this week (clamped to days that have passed)
     const past = (i) => Math.min(i, Math.max(0, todayIdx - 1));
     const sessions = [[at(past(0), 7), at(past(0), 7.9), 1, 0], [at(past(1), 18), at(past(1), 18.5), 0, 1], [at(past(2), 7), at(past(2), 7.8), 1, 0]].filter((s) => s[0] < now);
+    // Five earlier weeks for the large widget: 3, 4, 2, 5 and 4 strength sessions
+    [3, 4, 2, 5, 4].forEach((n, w) => { for (let i = 0; i < n; i++) sessions.push([at(-7 * (5 - w) + i, 7), at(-7 * (5 - w) + i, 7.8), 1, 0]); });
     const base = {
       app: 'forge', v: 1, generatedAt: new Date(now - 20 * 60e3).toISOString(), count: 41,
       goals: { strength: 4, runs: 1 }, sessions,
@@ -55,7 +58,13 @@
       ['Not connected', null, now],
     ];
     const grid = document.getElementById('grid');
-    const only = new URLSearchParams(location.search).get('case');
+    // ?family=small|medium|large|lock (default medium) · ?case=3 for one case · ?screen=320|375x667 for a compact phone
+    const q = new URLSearchParams(location.search);
+    const only = q.get('case');
+    const family = q.get('family') || 'medium';
+    const COMPACT = { '320': [[320, 693], { small: [141, 141], medium: [292, 141], large: [292, 311] }], '375x667': [[375, 667], { small: [148, 148], medium: [321, 148], large: [321, 324] }] };
+    const compact = COMPACT[q.get('screen')];
+    if (compact) globalThis.Device = { screenSize: () => new Size(compact[0][0], compact[0][1]) };
     ['light', 'dark'].forEach((mode) => {
       const pane = document.createElement('div');
       pane.className = 'pane ' + mode;
@@ -65,9 +74,14 @@
         c.className = 'case';
         c.innerHTML = `<div class="cap">${cap}</div>`;
         const parsed = sum ? ForgeWidget.validate(clone(sum)) : ForgeWidget.parse(null);
-        const w = ForgeWidget.build(ForgeWidget.model(parsed, t), 'medium');
-        const el = ScriptableShim.toHTML(w, { mode, family: 'medium' });
-        c.appendChild(el);
+        const m = ForgeWidget.model(parsed, t);
+        const draw = (fam, param) => ScriptableShim.toHTML(ForgeWidget.build(m, fam, param), { mode, family: fam, size: compact && compact[1][fam] });
+        if (family === 'lock') {
+          const l = document.createElement('div');
+          l.className = 'lock';
+          [['accessoryCircular'], ['accessoryCircular', 'protein'], ['accessoryRectangular'], ['accessoryInline'], ['accessoryInline', 'protein']].forEach((a) => l.appendChild(draw(a[0], a[1])));
+          c.appendChild(l);
+        } else c.appendChild(draw(family));
         pane.appendChild(c);
       });
       grid.appendChild(pane);

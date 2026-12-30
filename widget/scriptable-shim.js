@@ -17,7 +17,9 @@
     }
     css(mode) {
       const c = this.light ? (mode === 'dark' ? this.dark : this.light) : this;
-      return c.hex;
+      if (c.alpha >= 1) return c.hex;
+      const v = parseInt(c.hex.slice(1), 16);
+      return `rgba(${v >> 16}, ${(v >> 8) & 255}, ${v & 255}, ${c.alpha})`;
     }
   }
   class Font {
@@ -74,6 +76,7 @@
       n.style = o.style || 'circular';
       n.progressColor = o.progressColor;
       n.trackColor = o.trackColor;
+      n.thickness = o.thickness || 4;
       n.size = n.style === 'linear' ? new Size(120, o.thickness || 4) : new Size(40, 40);
       this.children.push(n);
       return n;
@@ -118,7 +121,7 @@
   }
 
   /* ───────── HTML (preview only) ───────── */
-  const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354] };
+  const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354], accessoryCircular: [72, 72], accessoryRectangular: [160, 72], accessoryInline: [234, 26] };
   function toHTML(w, opts) {
     const mode = opts.mode || 'light';
     const doc = root.document;
@@ -127,6 +130,13 @@
       const st = d.style;
       if (n.kind === 'spacer') {
         st.flex = n.length == null ? '1 1 0' : `0 0 ${n.length}px`;
+        return d;
+      }
+      if (n.kind === 'progress' && n.style === 'circular') {
+        const D = n.size.width, t = n.thickness, r = (D - t) / 2, c = 2 * Math.PI * r;
+        Object.assign(st, { width: D + 'px', height: D + 'px', flex: '0 0 auto', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' });
+        d.innerHTML = `<svg width="${D}" height="${D}" style="position:absolute;inset:0;transform:rotate(-90deg)" fill="none" stroke-width="${t}"><circle cx="${D / 2}" cy="${D / 2}" r="${r}" stroke="${n.trackColor.css(mode)}"/>${n.value ? `<circle cx="${D / 2}" cy="${D / 2}" r="${r}" stroke="${n.progressColor.css(mode)}" stroke-linecap="round" stroke-dasharray="${(c * n.value) / 100} ${c}"/>` : ''}</svg>`;
+        n.children.forEach((k) => d.appendChild(el(k, false, false)));
         return d;
       }
       if (n.kind === 'progress') {
@@ -139,7 +149,9 @@
         return d;
       }
       if (n.kind === 'text') {
-        st.whiteSpace = 'pre';
+        const lines = n.lineLimit || 1;
+        st.whiteSpace = lines > 1 ? 'normal' : 'pre';
+        if (lines > 1) Object.assign(st, { display: '-webkit-box', webkitLineClamp: lines, webkitBoxOrient: 'vertical' });
         st.maxWidth = '100%';
         st.overflow = 'hidden';
         st.textOverflow = 'ellipsis';
@@ -167,8 +179,10 @@
       if (n.cornerRadius) st.borderRadius = n.cornerRadius + 'px';
       if (n.borderWidth && n.borderColor) st.boxShadow = `inset 0 0 0 ${n.borderWidth}px ${n.borderColor.css(mode)}`;
       if (isRoot) {
-        const [W, H] = SIZES[opts.family] || SIZES.medium;
-        Object.assign(st, { width: W + 'px', height: H + 'px', borderRadius: '22px', overflow: 'hidden', flex: 'none' });
+        const acc = /^accessory/.test(opts.family || '');
+        const [W, H] = opts.size || SIZES[opts.family] || SIZES.medium;
+        if (acc) Object.assign(st, { justifyContent: 'center', background: n.addAccessoryWidgetBackground ? 'rgba(255,255,255,.16)' : 'none' });
+        Object.assign(st, { width: W + 'px', height: H + 'px', borderRadius: opts.family === 'accessoryCircular' ? '50%' : acc ? '0' : '22px', overflow: 'hidden', flex: 'none' });
       } else {
         st.flex = '0 1 auto';
         if (n.size && n.size.width) Object.assign(st, { width: n.size.width + 'px', flex: '0 0 auto' });

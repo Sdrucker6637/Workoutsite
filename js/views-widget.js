@@ -62,8 +62,9 @@
           ${step(1, 'Install Scriptable', 'Free on the App Store, by Simon B. Støvring.')}
           ${step(2, 'Add the Forge Widget script', 'Tap <b>Copy script</b> below, open Scriptable, tap <b>+</b>, paste, then tap the title and name it exactly <b>Forge Widget</b>.')}
           ${step(3, 'Send the first update', 'Tap <b>Send update</b>. iOS asks to open Scriptable; it saves the summary and shows the widget. Come back with <b>◀ Forge</b> at the top left.')}
-          ${step(4, 'Add the widget', 'Touch and hold the Home Screen → <b>Edit</b> → <b>Add Widget</b> → Scriptable → <b>medium</b>. Then tap the new widget and choose Script: <b>Forge Widget</b>.')}
+          ${step(4, 'Add the widget', 'Touch and hold the Home Screen → <b>Edit</b> → <b>Add Widget</b> → Scriptable → <b>small</b>, <b>medium</b> or <b>large</b>. Then tap the new widget and choose Script: <b>Forge Widget</b>. On the Lock Screen: touch and hold → <b>Customize</b> → add a Scriptable widget and choose the script the same way. For protein in the round one, set Parameter to <b>protein</b>.')}
         </ol>
+        <p class="footnote t2 mt12" style="line-height:1.5">Already have the script? Copy it again and replace the old text in Scriptable to get the small, large and Lock Screen sizes.</p>
         <div class="callout mt16">${I('info', 15)}<span>The widget only knows what Forge last sent. After a workout, tap <b>Update</b> on Home. After logging food, tap <b>Update</b> on the Food screen. When it hasn’t been updated today it says so instead of showing an old suggestion or yesterday’s protein as today’s.</span></div>
         <p class="footnote t3 mt12"><a class="btn-link" href="${SCRIPT_PATH}" target="_blank" rel="noopener">View the script</a> · <a class="btn-link" href="docs/WIDGET.html" target="_blank" rel="noopener">Full guide</a></p>`,
       foot: `<button class="btn btn-secondary btn-lg grow" data-act="widgetCopy">Copy script</button><button class="btn btn-primary btn-lg grow" data-act="widgetSend">Send update</button>`,

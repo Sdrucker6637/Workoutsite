@@ -27,6 +27,9 @@
  *  - sent on an earlier day   → "Not updated today" — yesterday's grams are never shown
  *  - no target in the summary → grams only, "No target set"
  *  - older Forge, no protein  → "Update from Forge"
+ *
+ * Sizes: small, medium and large on the Home Screen; circular, rectangular and inline on the Lock Screen. The circular
+ * and inline ones show this week, or today's protein when the widget's Parameter is set to: protein
  */
 
 // Optional: what tapping the widget opens. Leave empty to open Scriptable. See docs/WIDGET.md → "Tapping the widget".
@@ -200,6 +203,37 @@ const FW = (function () {
     const short = n < 7 ? 'Last: ' + clip(title, 15) + ' · ' + (n <= 0 ? 'today' : weekday(l.at)) : 'Last workout ' + dayMonth(l.at);
     return { title, when: relDay(l.at, now), min: l.min > 0 ? l.min : null, sets: l.sets || 0, prs: l.prs || 0, text: title + ' · ' + relDay(l.at, now), short };
   }
+  /**
+   * Strength sessions in each of the last six weeks, oldest first (large widget). The summary carries 42 days, which
+   * always covers them. A week the summary doesn't fully cover has done: null (unknown), never a count that may be low;
+   * the current week is the exception, since its label says how recent it is.
+   */
+  function weeksOf(sum, state, now) {
+    if (state === 'expired' || !sum.count) return null;
+    const thisWeek = startOfWeek(now);
+    const out = [];
+    for (let i = 5; i >= 0; i--) {
+      const start = addDays(thisWeek, -7 * i);
+      const end = addDays(start, 7);
+      const known = i === 0 ? sum.generatedAt >= start : sum.generatedAt >= end;
+      out.push({
+        label: i ? dayMonth(start) : 'Now',
+        current: i === 0,
+        done: known ? sum.sessions.filter((s) => s[2] && s[0] >= start && s[0] < end).length : null,
+      });
+    }
+    return out;
+  }
+  /** Each muscle group still recovering, soonest first, with when it's done (large widget). */
+  function recoveryListOf(sum, now) {
+    return sum.recovering
+      .filter((r) => r.until > now)
+      .sort((a, b) => a.until - b.until)
+      .map((r) => {
+        const n = daysBetween(now, r.until);
+        return { name: r.name, until: n <= 0 ? clock(r.until) : n === 1 ? 'tomorrow' : weekday(r.until) };
+      });
+  }
   function heroOf(sum, state, now) {
     const n = sum.next;
     if (state === 'expired')
@@ -276,6 +310,9 @@ const FW = (function () {
       hero: heroOf(sum, fr, now),
       readiness: readinessOf(sum, fr, now),
       week: weekOf(sum, fr, now),
+      weeks: weeksOf(sum, fr, now),
+      recovering: fr === 'expired' ? [] : recoveryListOf(sum, now),
+      asOf: fr === 'fresh' ? null : 'As of ' + whenShort(sum.generatedAt, now),
       last: lastOf(sum, now),
       protein: proteinOf(sum, now),
       updated: { at: sum.generatedAt, text: daysBetween(sum.generatedAt, now) <= 0 ? 'Updated ' + clock(sum.generatedAt) : 'Updated ' + whenShort(sum.generatedAt, now) },
@@ -317,7 +354,7 @@ const FW = (function () {
     }
     return d;
   }
-  function weekDots(stack, week, size, gap) {
+  function weekDots(stack, week, size, gap, noLetters) {
     const row = stack.addStack();
     row.layoutHorizontally();
     week.days.forEach((d, i) => {
@@ -325,11 +362,13 @@ const FW = (function () {
       const c = row.addStack();
       c.layoutVertically();
       c.centerAlignContent();
-      const lr = c.addStack();
-      lr.size = new Size(size, 0);
-      lr.centerAlignContent();
-      text(lr, d.letter, Font.semiboldSystemFont(9), d.today ? col('text') : col('text3'), { scale: 1 });
-      c.addSpacer(3);
+      if (!noLetters) {
+        const lr = c.addStack();
+        lr.size = new Size(size, 0);
+        lr.centerAlignContent();
+        text(lr, d.letter, Font.semiboldSystemFont(9), d.today ? col('text') : col('text3'), { scale: 1 });
+        c.addSpacer(3);
+      }
       if (d.state === 'done') dot(c, size, col('accent'));
       else if (d.state === 'run') dot(c, size, null, col('accent'), 2);
       else if (d.today) dot(c, size, null, col('text'), 1.5);
@@ -339,15 +378,17 @@ const FW = (function () {
   }
 
   /** Left column: kicker, what's up next, its detail, then readiness (or what to do instead). */
-  function header(stack, m) {
+  const shortSub = (sub) => sub.replace(' session ·', ' ·').replace(' · open Forge', '');
+  function header(stack, m, opts) {
     const h = m.hero;
     text(stack, h.kicker, Font.semiboldSystemFont(11), toneCol(h.tone), { scale: 0.8 });
     stack.addSpacer(2);
     text(stack, h.title, Font.boldSystemFont(22), h.dim ? col('text3') : col('text'), { scale: 0.6 });
     stack.addSpacer(1);
-    text(stack, h.sub, Font.systemFont(13), col('text2'), { scale: 0.75 });
+    text(stack, opts && opts.noStatus ? shortSub(h.sub) : h.sub, Font.systemFont(13), col('text2'), { scale: 0.75 });
     stack.addSpacer(4);
     // statusRow keeps text at 80%+ of its size and truncates beyond that: readable beats complete on a widget
+    if (opts && opts.noStatus) return;
     if (m.readiness) statusRow(stack, readyCol(m.readiness.tone), false, m.readiness.text, col('text2'));
     else if (m.state === 'empty') statusRow(stack, col('text3'), true, 'Log your first workout in Forge', col('text2'));
     else if (m.state === 'expired') statusRow(stack, col('warn'), false, 'Recovery unknown', col('text2')); // the hero already says “Update in Forge”
@@ -394,23 +435,27 @@ const FW = (function () {
     return b;
   }
 
-  /** Width of the medium widget's content (widget width − 2 × 16 pt padding), from the screen's point width. */
+  const SMALL_PAD = 14;
+  /** Width of a Home Screen widget's content (widget width − padding), from the screen's point width. Large = medium. */
   const MEDIUM_WIDTH = { 320: 292, 360: 329, 375: 329, 390: 338, 393: 338, 402: 338, 414: 360, 428: 364, 430: 364, 440: 364 };
-  function contentWidth() {
-    let w = 338;
+  const SMALL_WIDTH = { 320: 141, 360: 155, 375: 155, 390: 158, 393: 158, 402: 158, 414: 169, 428: 170, 430: 170, 440: 170 };
+  function contentWidth(family) {
+    const small = family === 'small';
+    const table = small ? SMALL_WIDTH : MEDIUM_WIDTH;
+    let w = small ? 158 : 338;
     try {
       if (typeof Device !== 'undefined' && Device.screenSize) {
         const s = Device.screenSize();
         const pw = Math.round(Math.min(s.width, s.height));
-        const keys = Object.keys(MEDIUM_WIDTH).map(Number).sort((x, y) => x - y);
+        const keys = Object.keys(table).map(Number).sort((x, y) => x - y);
         const k = keys.filter((x) => x <= pw).pop();
-        if (pw === 375 && Math.max(s.width, s.height) < 700) w = 321; // 4.7-inch phones
-        else if (pw === 414 && Math.max(s.width, s.height) < 800) w = 348; // 5.5-inch Plus phones
-        else if (pw > 440) w = 305; // iPad: medium widgets there can be narrower than on a phone; never overflow
-        else if (k) w = MEDIUM_WIDTH[k];
+        if (pw === 375 && Math.max(s.width, s.height) < 700) w = small ? 148 : 321; // 4.7-inch phones
+        else if (pw === 414 && Math.max(s.width, s.height) < 800) w = small ? 157 : 348; // 5.5-inch Plus phones
+        else if (pw > 440) w = small ? 141 : 305; // iPad: medium widgets there can be narrower than on a phone; never overflow
+        else if (k) w = table[k];
       }
     } catch (e) {}
-    return w - 32;
+    return w - 2 * (small ? SMALL_PAD : 16);
   }
   /**
    * A thin bar from two stacks (track and fill). Scriptable 1.8's addProgress would also work, but how it sizes a
@@ -483,18 +528,221 @@ const FW = (function () {
     if (m.protein) proteinBlock(w, m.protein);
   }
 
-  function build(m, family) {
+  /**
+   * Small — the essentials: what's up next, this week's count and dots, today's protein.
+   */
+  function small(w, m) {
+    const h = m.hero;
+    const width = contentWidth('small');
+    text(w, h.kicker, Font.semiboldSystemFont(11), toneCol(h.tone), { scale: 0.75 });
+    w.addSpacer(1);
+    text(w, h.title, Font.boldSystemFont(20), h.dim ? col('text3') : col('text'), { scale: 0.6 });
+    w.addSpacer(1);
+    // Without week and protein there's room for the whole instruction
+    text(w, shortSub(h.sub), Font.systemFont(12), col('text2'), { scale: 0.75, lines: m.week ? 1 : 3 });
+    w.addSpacer();
+    if (!m.week) return;
+    const label = (str, strCol) => {
+      const row = w.addStack();
+      row.layoutHorizontally();
+      row.bottomAlignContent();
+      text(row, str, Font.semiboldSystemFont(10), strCol, { scale: 0.75 });
+      row.addSpacer(6);
+      row.addSpacer();
+      return row;
+    };
+    // An unknown week shows "–"; the kicker above already says the widget isn't up to date
+    const wk = label(m.week.known && m.week.note ? m.week.note.toUpperCase() : 'THIS WEEK', m.week.known && m.week.note ? toneCol('warn') : col('text3'));
+    text(wk, (m.week.done == null ? '–' : m.week.done) + ' of ' + m.week.goal, Font.semiboldRoundedSystemFont(12), col('text'), { scale: 0.8 });
+    w.addSpacer(3);
+    weekDots(w, m.week, 10, Math.floor((width - 70) / 6), true);
+    w.addSpacer();
+    const pr = m.protein;
+    if (pr.state === 'stale' || pr.state === 'absent') label(pr.state === 'stale' ? 'PROTEIN NOT UPDATED' : 'UPDATE FOR PROTEIN', toneCol('warn'));
+    else {
+      const r = label('PROTEIN', col('text3'));
+      const val = pr.state === 'empty' ? 'None yet' : pr.right === 'Under 1 g to go' ? '<1 g to go' : pr.target ? pr.main : pr.g + ' g';
+      text(r, val, Font.semiboldRoundedSystemFont(12), pr.reached ? col('accent') : pr.g == null ? col('text2') : col('text'), { scale: 0.75 });
+    }
+    w.addSpacer(3);
+    bar(w, pr.bar, width);
+  }
+
+  /** Large — the medium widget, plus why it's next, the last six weeks, the last workout in full and each recovering area. */
+  function large(w, m) {
+    const width = contentWidth('large');
+    const top = w.addStack();
+    top.layoutHorizontally();
+    top.topAlignContent();
+    const hero = top.addStack();
+    hero.layoutVertically();
+    header(hero, m, { noStatus: !!m.week }); // recovery has its own section below
+    top.addSpacer(10);
+    top.addSpacer();
+    if (m.week) weekBlock(top, m.week, null);
+    if (!m.week) return w.addSpacer();
+    if (m.hero.reason) {
+      w.addSpacer(6);
+      text(w, m.hero.reason, Font.systemFont(12), col('text2'), { lines: 2, scale: 0.9 });
+    }
+    if (m.state === 'empty') {
+      // No history to show yet: keep what there is together at the top
+      w.addSpacer(16);
+      proteinBlock(w, m.protein);
+      return w.addSpacer();
+    }
+    w.addSpacer();
+    proteinBlock(w, m.protein);
+    w.addSpacer();
+    if (m.weeks) {
+      weeksBlock(w, m.weeks, m.week.goal, width);
+      w.addSpacer();
+    }
+    const foot = w.addStack();
+    foot.layoutHorizontally();
+    foot.topAlignContent();
+    const gap = 12;
+    const column = (cw, title, lines) => {
+      const c = foot.addStack();
+      c.layoutVertically();
+      c.size = new Size(cw, 0);
+      const line = (str, font, color) => {
+        const r = c.addStack(); // a row with a spacer keeps the text at the leading edge
+        r.layoutHorizontally();
+        text(r, str, font, color, { scale: 0.8 });
+        r.addSpacer();
+      };
+      line(title, Font.semiboldSystemFont(11), col('text3'));
+      c.addSpacer(2);
+      lines.forEach((l) => line(l[0], l[1] ? Font.semiboldSystemFont(13) : Font.systemFont(12), col(l[1] ? 'text' : 'text2')));
+    };
+    const l = m.last;
+    const n = (k, one) => k + ' ' + one + (k === 1 ? '' : 's');
+    const detail = l && [l.min ? l.min + ' min' : null, l.sets ? n(l.sets, 'set') : null, l.prs ? n(l.prs, 'PR') : null].filter(Boolean).join(' · ');
+    const leftW = Math.floor((width - gap) * 0.52);
+    column(leftW, 'LAST WORKOUT', l ? [[l.title, true], [l.when, false]].concat(detail ? [[detail, false]] : []) : [['None logged', false]]);
+    foot.addSpacer(gap);
+    const rs = m.recovering;
+    const shown = rs.slice(0, rs.length > 3 ? 2 : 3).map((r) => [r.name + ' · ' + r.until, false]);
+    if (rs.length > 3) shown.push(['+ ' + (rs.length - 2) + ' more', false]);
+    const none = m.state === 'expired' ? 'Unknown' : 'Fully recovered';
+    column(width - gap - leftW, 'RECOVERY' + (m.asOf && m.state !== 'expired' ? ' · ' + m.asOf.replace('As of ', '').toUpperCase() : ''), shown.length ? shown : [[none, false]]);
+  }
+  /** Six columns, one per week: the count, a bar that is full at the weekly goal, and the Monday it starts. */
+  function weeksBlock(stack, weeks, goal, width) {
+    const head = stack.addStack();
+    head.layoutHorizontally();
+    text(head, 'LAST 6 WEEKS', Font.semiboldSystemFont(11), col('text3'), { scale: 0.8 });
+    head.addSpacer();
+    if (goal) text(head, 'Goal ' + goal + ' a week', Font.mediumSystemFont(11), col('text3'), { scale: 0.8 });
+    stack.addSpacer(4);
+    const row = stack.addStack();
+    row.layoutHorizontally();
+    const gap = 8;
+    const cw = Math.floor((width - gap * 5) / 6);
+    const h = width < 300 ? 22 : 34; // compact phones have a shorter large widget
+    const full = goal || Math.max.apply(null, weeks.map((x) => x.done || 0).concat(1));
+    weeks.forEach((wk, i) => {
+      if (i) row.addSpacer(gap);
+      const c = row.addStack();
+      c.layoutVertically();
+      const mid = (str, font, color) => {
+        const r = c.addStack();
+        r.layoutHorizontally();
+        r.size = new Size(cw, 0);
+        r.addSpacer();
+        text(r, str, font, color, { scale: 0.7 });
+        r.addSpacer();
+      };
+      mid(wk.done == null ? '–' : String(wk.done), Font.semiboldRoundedSystemFont(12), wk.current ? col('text') : col('text2'));
+      c.addSpacer(2);
+      const track = c.addStack();
+      track.layoutVertically();
+      track.size = new Size(cw, h);
+      track.cornerRadius = 4;
+      track.backgroundColor = col('track');
+      track.addSpacer();
+      if (wk.done) {
+        const fill = track.addStack();
+        fill.size = new Size(cw, Math.max(4, Math.round(h * Math.min(1, wk.done / full))));
+        fill.cornerRadius = 4;
+        fill.backgroundColor = col('accent');
+      }
+      c.addSpacer(2);
+      mid(wk.label, Font.mediumSystemFont(9), wk.current ? col('text') : col('text3'));
+    });
+  }
+
+  /* ───────── Lock Screen ─────────
+   * iOS tints these itself, so they use only white at two strengths. There is no room for "as of Tue" beside a number, so
+   * the numbers appear only while the summary is from today; after that they say to update. */
+  const lock = (strong) => new Color('#ffffff', strong ? 1 : 0.7);
+  /** What the Lock Screen widgets say, as plain words (pure). `what`: 'week' or 'protein'. */
+  function lockModel(m, what) {
+    const pr = m.protein;
+    const connected = !!m.week;
+    const fresh = connected && !m.stale;
+    const nextLine = m.hero.kicker === 'IN PROGRESS' ? 'Now: ' + m.hero.title : m.hero.title === 'Recovery' ? 'Rest day' : 'Next: ' + m.hero.title;
+    if (!connected) return { lines: [m.hero.title, m.state === 'missing' ? 'Settings → Widget' : 'Send it again', ''], ring: null, big: '–', small: 'Forge', inline: m.hero.title };
+    const old = m.state === 'expired' ? 'Forge: out of date' : 'Forge: not updated today';
+    if (!fresh) return { lines: [m.state === 'expired' ? 'Out of date' : 'Not updated today', 'Open Forge and', 'tap Update'], ring: null, big: '–', small: 'update', inline: old };
+    const week = m.week.done + ' of ' + m.week.goal + ' this week';
+    const prLine = pr.state === 'empty' ? 'No protein logged' : pr.state === 'absent' ? 'Protein: send again' : pr.right === 'Under 1 g to go' ? 'Protein: <1 g to go' : 'Protein ' + (pr.target ? pr.main : pr.g + ' g');
+    const lines = [nextLine, week, prLine];
+    if (what === 'protein') return { lines, ring: pr.bar, big: pr.g == null ? '–' : pr.g + 'g', small: 'protein', inline: prLine };
+    return { lines, ring: m.week.goal ? Math.min(100, (m.week.done / m.week.goal) * 100) : null, big: m.week.done + '/' + m.week.goal, small: 'week', inline: nextLine + ' · ' + m.week.done + ' of ' + m.week.goal };
+  }
+  function accessory(w, m, family, what) {
+    const k = lockModel(m, what);
+    if (family === 'accessoryInline') return void text(w, k.inline, Font.systemFont(14), lock(true));
+    if (family === 'accessoryRectangular') {
+      k.lines.filter(Boolean).forEach((l, i) => text(w, l, i ? Font.mediumSystemFont(13) : Font.semiboldSystemFont(15), lock(!i), { scale: 0.7 }));
+      return;
+    }
+    // Circle: a ring with the number inside. A Scriptable older than 1.8 has no ring, so only the number is drawn.
+    const D = 54;
+    const row = w.addStack();
+    row.layoutHorizontally();
+    row.addSpacer();
+    let holder;
+    if (typeof row.addProgress === 'function') {
+      holder = row.addProgress(k.ring || 0, { style: 'circular', progressColor: lock(true), trackColor: new Color('#ffffff', 0.25), thickness: 5 });
+      holder.size = new Size(D, D);
+    } else holder = row.addStack();
+    row.addSpacer();
+    const inner = holder.addStack();
+    inner.layoutVertically();
+    [[k.big, Font.semiboldRoundedSystemFont(15), true], [k.small, Font.mediumSystemFont(9), false]].forEach((x) => {
+      const r = inner.addStack();
+      r.layoutHorizontally();
+      r.size = new Size(38, 0);
+      r.addSpacer();
+      text(r, x[0], x[1], lock(x[2]), { scale: 0.6 });
+      r.addSpacer();
+    });
+  }
+
+  /** `parameter` is the widget's Parameter field in iOS: "protein" switches the circular and inline widgets. */
+  function build(m, family, parameter) {
     const w = new ListWidget();
-    w.backgroundColor = col('bg');
-    w.setPadding(16, 16, 16, 16);
     w.refreshAfterDate = m.refreshAt;
     if (TAP_URL) w.url = TAP_URL;
-    // Small and large come later (docs/WIDGET.md → Stages); until then every size draws the medium layout's content
-    medium(w, m);
+    if (/^accessory/.test(family || '')) {
+      w.setPadding(0, 0, 0, 0);
+      if (family === 'accessoryCircular') w.addAccessoryWidgetBackground = true;
+      accessory(w, m, family, /protein/i.test(String(parameter || '')) ? 'protein' : 'week');
+      return w;
+    }
+    w.backgroundColor = col('bg');
+    const pad = family === 'small' ? SMALL_PAD : 16;
+    w.setPadding(pad, pad, pad, pad);
+    if (family === 'small') small(w, m);
+    else if (/^(large|extraLarge)/.test(family || '')) large(w, m);
+    else medium(w, m);
     return w;
   }
 
-  return { VERSION, FILE, decode, validate, parse, model, build, _: { startOfWeek, daysBetween, relDay, freshness, dayKey, contentWidth } };
+  return { VERSION, FILE, decode, validate, parse, model, build, _: { startOfWeek, daysBetween, relDay, freshness, dayKey, contentWidth, lockModel } };
 })();
 
 /* ───────── Scriptable entry point ───────── */
@@ -515,8 +763,8 @@ async function main() {
   }
   const saved = fm.fileExists(path) ? fm.readString(path) : null;
   const m = FW.model(FW.parse(saved), Date.now());
-  const w = FW.build(m, config.widgetFamily || 'medium');
-  if (config.runsInWidget) Script.setWidget(w);
+  const w = FW.build(m, config.widgetFamily || 'medium', typeof args !== 'undefined' ? args.widgetParameter : null);
+  if (config.runsInWidget || config.runsInAccessoryWidget) Script.setWidget(w);
   else {
     if (note) {
       const a = new Alert();
