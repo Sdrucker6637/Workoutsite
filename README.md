@@ -2,7 +2,7 @@
 
 A free, private, offline-first fitness app. It generates workouts from your goals, equipment and recent training, tracks every set and run, and recommends progressive overload from your logged numbers. A food diary turns plain sentences (“Chipotle chicken bowl with rice, beans and guac”) into calories and macros. A Progress dashboard covers strength, cardio, consistency, nutrition and body composition, and explains trends from your own data.
 
-- **No accounts, no servers, no paid APIs.** Your data lives in your browser's local storage. Online food lookup (USDA FoodData Central and Open Food Facts, both free) is optional.
+- **No accounts, no servers, no paid APIs.** Your data lives in your browser's local storage. Online food lookup (USDA FoodData Central and Open Food Facts, both free) is optional. Also optional: paste a link in Settings → 2027 Passport and Forge sends each 2027 workout's date, title and length to your own Passport app.
 - **Works offline** once it has loaded. YouTube videos are the only thing that needs a connection.
 - **Installable on iPhone** as a home-screen app (a PWA).
 - **No build step.** It is plain HTML, CSS and JavaScript. The charts and icons are written from scratch, so there are no external libraries or CDNs.

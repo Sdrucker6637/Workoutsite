@@ -561,6 +561,7 @@
       window.addEventListener('focus', () => WT.bodyAutoSync('resume'));
       window.addEventListener('online', () => WT.bodyAutoSync('online'));
     }
+    if (WT.passport) WT.passport.init();
     if (WT.ach) WT.ach.schedule();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

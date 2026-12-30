@@ -570,6 +570,7 @@
         ${H.li({ title: 'Achievements', sub: 'Milestones for consistency, progress and variety', trail: H.toggle(p.achievements !== false, 'pfToggleOn', 'data-k="achievements"') })}
         ${p.achievements !== false ? H.li({ title: 'Celebrate new achievements', sub: 'A small notification when one is earned', trail: H.toggle(p.achCelebrate !== false, 'pfToggleOn', 'data-k="achCelebrate"') }) : ''}
         ${p.achievements !== false ? H.li({ href: '#/achievements', title: 'View achievements', trail: `<span class="footnote t2">${WT.ach.counts().earned} / ${WT.ach.counts().total}</span>`, chev: true }) : ''}`, 'Nothing about your training or meals leaves this device.')}
+      ${WT.passport ? grp('2027 Passport', WT.passport.settings(H), 'Sends the date, title and length of each 2027 workout and run to your own 2027 Passport. Nothing else is sent.', 'passport') : ''}
       ${grp('Data', `
         ${H.li({ act: 'exportJson', title: 'Export backup', sub: `Last backup: ${p.lastBackup ? WT.fmtRelDay(p.lastBackup) : 'never'}`, trail: `<span class="t3">${I('download', 16)}</span>` })}
         <label class="li" style="cursor:pointer"><div class="grow"><div class="ti">Import or restore</div><div class="su">From a Forge JSON backup</div></div><span class="t3">${I('upload', 16)}</span><input type="file" accept="application/json,.json" data-in="importFile" hidden></label>
